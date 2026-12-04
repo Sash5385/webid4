@@ -30,8 +30,8 @@ jobs:
       - name: Спільні модулі слотів синхронізовані (functions → src/shared)
         run: npm run check-shared
 
-      - name: Auto-slots tests
-        run: node --test functions/autoSlots.test.js
+      - name: Auto-slots + slot rules tests (запис, скасування, перенесення)
+        run: node --test functions/autoSlots.test.js functions/slotRules.test.js
 
       - name: Install rules test dependencies
         run: npm ci
