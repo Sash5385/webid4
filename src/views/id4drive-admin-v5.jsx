@@ -4176,6 +4176,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             status: b.status, hours: b.hoursDone || 0,
             createdAt: Date.now(), createdBy: "admin",
             ...(b.note && { note: b.note }),
+            ...(b.debtAmount > 0 && { debtAmount: b.debtAmount }),
+            ...(b.tag && { tag: b.tag, tagManual: true }),
           };
           if (b.userId) {
             update(ref(db, `bookings/${b.userId}/${b.id}`), fbData).catch(dbFail("admin-v5:5370"));
