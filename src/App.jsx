@@ -742,8 +742,12 @@ export default function App() {
   // Load settings from Firebase on login
   useEffect(() => {
     if (!adminUser) { setSettingsLoaded(false); return; }
-    get(ref(db, 'admin_settings')).then(snap => {
-      const d = snap.val();
+    Promise.all([
+      get(ref(db, 'admin_settings')),
+      // Номер картки переїжджає в закритий вузол admin_data/paymentCard (admin_settings читається без входу)
+      get(ref(db, 'admin_data/paymentCard')).then(s => s.val()).catch(() => null),
+    ]).then(([snap, card]) => {
+      const d = snap.val() ? { ...snap.val(), ...(card ? { paymentCard: card } : {}) } : (card ? { paymentCard: card } : null);
       if (d) {
         const { services: _ignoredServices, ...dRest } = d;
         setSettings(s => ({
@@ -822,11 +826,13 @@ export default function App() {
         stickyTimeEnabled:    settings.stickyTimeEnabled    ?? true,
         minBookingIntervalDays: settings.minBookingIntervalDays ?? 0,
         slotFreedPushEnabled: settings.slotFreedPushEnabled ?? true,
+        // ЕТАП 1 міграції: поки старі вкладки учнів читають admin_settings — пишемо в обидва місця
         paymentCard:     settings.paymentCard      ?? "",
         lockPastBookings: settings.lockPastBookings ?? false,
         autoSlots:       settings.autoSlots       ?? false,
         uiFog:           settings.uiFog           ?? true,
       }).catch(() => {});
+      update(ref(db, 'admin_data'), { paymentCard: settings.paymentCard ?? "" }).catch(dbFail("App:paymentCard"));
     }, 800);
   }, [settings, adminUser, settingsLoaded]);
 
