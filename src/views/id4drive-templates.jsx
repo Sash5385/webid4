@@ -6,7 +6,7 @@ import { createT } from "../lang";
 import { dbFail } from "../errorReporter.js";
 
 import { ThemeContext, GOLD, GREEN, RED, TEAL, BLUE, PURPLE, BG_DEEP } from "../theme.js";
-import { UICss, Modal, Chip, Btn, Toggle, Pill, useFX } from "../ui";
+import { UICss, Modal, Chip, Btn, Toggle, useFX } from "../ui";
 
 // ─── CSS (template-specific only; base lives in UICss) ───────────
 const makeCSS = () => `
@@ -150,7 +150,7 @@ function BodyPreview({ body, style={} }) {
 
 // ─── SEND MODAL ──────────────────────────────────────────────────
 function SendModal({ tpl, onClose }) {
-  const { DIM, FAINT, SURF_HI, SURFACE, ACC_HI, ACCENT, SO, TEXT, GREEN } = useContext(ThemeContext);
+  const { DIM, FAINT, SURF_HI, SURFACE, ACCENT, SO, TEXT } = useContext(ThemeContext);
   const [students,  setStudents]  = useState([]);
   const [selected,  setSelected]  = useState([]);
   const [preview,   setPreview]   = useState(tpl.body);

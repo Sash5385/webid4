@@ -1,5 +1,5 @@
 import React, { useState, useEffect, lazy, Suspense, createContext, useContext } from "react";
-import { ref, onValue, update, push, remove, get } from "firebase/database";
+import { ref, onValue, update, remove, get } from "firebase/database";
 import { db, registerAdminFCM, onAdminForegroundMessage } from "./firebase";
 import { useAdminAuth, LoginScreen } from "./AdminAuth";
 import { useAppUpdate } from "./hooks/useAppUpdate"
@@ -33,7 +33,7 @@ const Loader = () => (
   </ThemeContext.Consumer>
 );
 
-import { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, GREEN, BLUE, GOLD, SO } from "./theme.js";
+import { FAINT } from "./theme.js";
 
 // ─── CSS ────────────────────────────────────────────────────────
 const makeCSS = (theme) => {
@@ -828,7 +828,6 @@ export default function App() {
         uiFog:           settings.uiFog           ?? true,
       }).catch(() => {});
     }, 800);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, adminUser, settingsLoaded]);
 
   // Load bookings from Firebase
@@ -871,7 +870,6 @@ export default function App() {
           )
         );
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

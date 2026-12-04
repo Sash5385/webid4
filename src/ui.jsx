@@ -201,7 +201,7 @@ export function StatTile({ value, label, color }) {
 // size: "sm"|"md"|"lg" or a number (px). sheet=true → bottom sheet.
 // icon: optional emoji shown in header icon box.
 export function Modal({ open, onClose, children, size = "md", sheet = true, title, icon, grabber = true, pad = true, footer, maxH }) {
-  const { SURF_HI, SURFACE, BG, TEXT, FAINT, BORDER, SHEET, MODAL_R } = useContext(ThemeContext);
+  const { SURF_HI, SURFACE, BG, TEXT, BORDER, SHEET, MODAL_R } = useContext(ThemeContext);
   const { shade, ink } = useFX();
   useBackClose(open, onClose);
   if (!open) return null;

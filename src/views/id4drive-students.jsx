@@ -103,7 +103,7 @@ function Progress({ hours, offset }) {
 
 // ─── STUDENT FORM (shared: new + edit) ───────────────────────────
 function StudentForm({ initial, onSave, onCancel, saveLabel="Зберегти" }) {
-  const { BG_DEEP, TEXT, DIM, FAINT, BORDER, SO } = useContext(ThemeContext);
+  const { BG_DEEP, TEXT, FAINT, BORDER } = useContext(ThemeContext);
   const [d, setD] = useState(initial);
   const upd = (k,v) => setD(x=>({...x,[k]:v}));
   const valid = (d.name||"").trim();
@@ -270,7 +270,7 @@ function TrainerRuns({ runs }) {
 }
 
 function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveBadge, autoOpenHistory, slotColor, autoColors, onColorChange }) {
-  const { BG_DEEP, SURF_HI, SURFACE, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, GREEN, BLUE, GOLD, RED, SO, SI } = useContext(ThemeContext);
+  const { BG_DEEP, SURF_HI, SURFACE, BORDER, TEXT, DIM, FAINT, GREEN, BLUE, GOLD, RED, SO, SI } = useContext(ThemeContext);
   const { shade, glow, ink } = useFX();
   const [closing,      setClosing]     = useState(false);
   const [colorOpen, setColorOpen] = useState(false);
@@ -789,7 +789,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
 
 // ─── MAIN ────────────────────────────────────────────────────────
 export default function StudentsView({ studentJump, onStudentJumpHandled, bookings=[], settings } = {}) {
-  const { BG_DEEP, SURFACE, SURF_HI, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, GREEN, BLUE, SO, SI } = useContext(ThemeContext);
+  const { BG_DEEP, SURFACE, SURF_HI, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, SO, SI } = useContext(ThemeContext);
   const { ink } = useFX();
 
   const css = `

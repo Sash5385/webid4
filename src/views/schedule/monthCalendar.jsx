@@ -1,7 +1,7 @@
 // Винесено з id4drive-admin-v5.jsx без змін логіки.
 import { useState, useRef, useEffect, useMemo, useContext } from "react";
 import { createPortal } from "react-dom";
-import { ThemeContext, GREEN, BLUE, GOLD, RED, SURFACE, SURF_HI, TEXT } from "../../theme.js";
+import { ThemeContext } from "../../theme.js";
 import { useFX } from "../../ui";
 import { fmtTime } from "./common.jsx";
 
@@ -9,7 +9,7 @@ import { fmtTime } from "./common.jsx";
 // MONTH CALENDAR SHEET — bottom-sheet monthly overview, tap a day to jump
 // ═══════════════════════════════════════════════════════════════
 function MonthCalendarSheet({ bookings, onClose, onPickDate }) {
-  const { BG, BG_DEEP, SURFACE, SURF_HI, TEXT, DIM, FAINT, GOLD, GREEN, BLUE, RED, FOG } = useContext(ThemeContext);
+  const { BG, BG_DEEP, SURF_HI, TEXT, DIM, FAINT, GOLD, GREEN, BLUE, RED, FOG } = useContext(ThemeContext);
   const { glow, shade, ink } = useFX();
   const isLight = !FOG && BG_DEEP !== "#161719";
   const [closing, setClosing] = useState(false);

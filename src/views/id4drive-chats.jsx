@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useContext } from "react";
 import { ref, onValue, push, update, set, increment, remove } from "firebase/database";
 import { db } from "../firebase";
-import { LangContext } from "../App";
 import { dbFail } from "../errorReporter.js";
 
 import { ThemeContext } from "../theme.js";
@@ -151,7 +150,7 @@ const BROADCAST_ID = "__broadcast__";
 const GENERAL_ID   = "__general__";
 
 export default function ChatsView() {
-  const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI, FOG } = useContext(ThemeContext);
+  const { BG_DEEP, SURFACE, SURF_HI, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI, FOG } = useContext(ThemeContext);
   const { shade, glow, ink } = useFX();
 
   const css = `

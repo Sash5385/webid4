@@ -6,7 +6,7 @@ import { createT } from "../lang";
 import { dbFail } from "../errorReporter.js";
 
 import { ThemeContext } from "../theme.js";
-import { UICss, Card, useFX } from "../ui";
+import { UICss, Card } from "../ui";
 
 const UK_MONTHS     = ["Січ","Лют","Бер","Кві","Тра","Чер","Лип","Сер","Вер","Жов","Лис","Гру"];
 const UK_WEEK_LABELS= ["Пн","Вт","Ср","Чт","Пт","Сб"];

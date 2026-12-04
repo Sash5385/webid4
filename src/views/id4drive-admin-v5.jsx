@@ -3,10 +3,10 @@ import { createPortal } from "react-dom";
 import { ref, update, get, onValue, off, remove } from "firebase/database";
 import { db } from "../firebase";
 import { dbFail } from "../errorReporter.js";
-import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED, ACCENT, ACC_HI, SURFACE, SURF_HI, TEXT } from "../theme.js";
+import { ThemeContext, PURPLE, GOLD } from "../theme.js";
 import { useFX } from "../ui";
 import { MANUAL_DEFAULT_COLOR } from "../studentColors";
-import { restoreSlotRange, blockSlotRange, resyncDurSlots, ACCENT_HI, SURFACE_HI, STUDENT_PALETTE, TAG_PRESETS, AUTO_TAG_BY_ORDER, makeGlobalCSS, EMPTY_LIST, getDayInfo, Card, fmtTime, fmtDur } from "./schedule/common.jsx";
+import { restoreSlotRange, blockSlotRange, resyncDurSlots, STUDENT_PALETTE, TAG_PRESETS, AUTO_TAG_BY_ORDER, makeGlobalCSS, EMPTY_LIST, getDayInfo, Card, fmtTime, fmtDur } from "./schedule/common.jsx";
 import { BroadcastModal, DayNotesModal, CreateSlotSheet, computeBookingPrice, BookingModal, PersonalEventModal, NewBookingModal } from "./schedule/modals.jsx";
 import { MonthCalendarSheet } from "./schedule/monthCalendar.jsx";
 import { computeDayUpdatesFor } from "./schedule/autoSlots.jsx";
@@ -747,9 +747,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     gridRef.current.scrollLeft = left;
     if (headersInnerRef.current) headersInnerRef.current.style.transform = `translateX(-${left}px)`;
     computeVRange();
-  }, [settings.daysShown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings.daysShown]);
 
-  useLayoutEffect(() => { computeVRange(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { computeVRange(); }, []);
   const [bubbleData, setBubbleData] = useState(null);
   const [addSlotPos, setAddSlotPos] = useState(null); // { dateStr, startMin, clientX, clientY }
   const [formData, setFormData] = useState(null);
@@ -954,7 +954,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   // область міняється БЕЗ зміни видимого діапазону/span — напр. коли iOS Safari
   // згортає/розгортає адресний рядок і насправді доступного місця стає більше/менше.
   // На Android window.innerHeight здебільшого стабільний одразу, тому там непомітно.
-  useEffect(() => { runAutoHeightRef.current(); }, [settings.autoHourHeight, windowH]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { runAutoHeightRef.current(); }, [settings.autoHourHeight, windowH]);
   // Span видимих днів змінився відносно останнього розрахунку (нові записи/слоти) — перерахувати.
   useEffect(() => {
     if (!settings.autoHourHeight) return;

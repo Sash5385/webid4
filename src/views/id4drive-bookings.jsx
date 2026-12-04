@@ -23,7 +23,7 @@ const SERVICES = {
 
 // ─── QUEUE OFFER MODAL ──────────────────────────────────────────
 function QueueOfferModal({ cancelledBk, waiting, queueMode, onInvite, onClose, svcsMap }) {
-  const { SURF_HI, SURFACE, TEXT, DIM, FAINT, PURPLE, GOLD, SO } = useContext(ThemeContext);
+  const { SURF_HI, SURFACE, TEXT, DIM, PURPLE, GOLD, SO } = useContext(ThemeContext);
   const [selected, setSelected] = useState(
     queueMode==="fifo"?[waiting[0]?.id]:queueMode==="broadcast"?waiting.map(q=>q.id):[]
   );

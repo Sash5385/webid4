@@ -1,7 +1,7 @@
 // Винесено з id4drive-admin-v5.jsx без змін логіки.
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useContext } from "react";
-import { ref, update, get, onValue, off, remove, push as fbPush, increment } from "firebase/database";
-import { db, auth } from "../../firebase";
+import { useContext } from "react";
+import { ref, update, get } from "firebase/database";
+import { db } from "../../firebase";
 import { blockRangeUpdates, restoreRangeUpdates } from "../../shared/slotRules";
 import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED, TEAL, ACCENT, ACC_HI, SURFACE, SURF_HI, TEXT } from "../../theme.js";
 

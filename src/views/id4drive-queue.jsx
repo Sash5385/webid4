@@ -172,7 +172,7 @@ function QueueRow({ item, pos, onInvite, onBooked, onArchive, onDelete, dragHand
 // ─── MAIN ────────────────────────────────────────────────────────
 export default function QueueView({ settings }) {
   const PK = plaqueInk(useContext(ThemeContext));
-  const { DIM, FAINT, GOLD, GREEN, PURPLE, BLUE, ACCENT, TEAL, BG_DEEP } = useContext(ThemeContext);
+  const { DIM, FAINT, GOLD, GREEN, PURPLE, BLUE, TEAL, BG_DEEP } = useContext(ThemeContext);
   const [all,       setAll]       = useState([]);
 
   const colorIdMap = useMemo(() => ({

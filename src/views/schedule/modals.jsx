@@ -1,19 +1,19 @@
 // Винесено з id4drive-admin-v5.jsx без змін логіки.
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useContext } from "react";
+import { useState, useRef, useEffect, useMemo, useContext } from "react";
 import PhoneField from "../../PhoneField.jsx";
-import { ref, update, get, onValue, off, remove, push as fbPush, increment } from "firebase/database";
-import { db, auth } from "../../firebase";
+import { ref, update, onValue, off, remove, push as fbPush, increment } from "firebase/database";
+import { db } from "../../firebase";
 import { dbFail } from "../../errorReporter.js";
-import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED, TEAL, ACCENT, ACC_HI, SURFACE, SURF_HI, TEXT } from "../../theme.js";
+import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED } from "../../theme.js";
 import { useFX } from "../../ui";
-import { ACCENT_HI, SURFACE_HI, TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
+import { TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
 
 
 // ═══════════════════════════════════════════════════════════════
 // BROADCAST MODAL — ручна розсилка повідомлень учням
 // ═══════════════════════════════════════════════════════════════
 function BroadcastModal({ initialDate, initialSlot, onClose }) {
-  const { BG_DEEP, SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, SO, SI, GLOW, SHADE, INK } = useContext(ThemeContext);
+  const { BG_DEEP, SURF_LO, BORDER, TEXT, DIM, SI, GLOW, SHADE, INK } = useContext(ThemeContext);
   const glow = a => `rgba(${GLOW},${a})`, shade = a => `rgba(${SHADE},${a})`, ink = a => `rgba(${INK},${a})`;
   const SHADOW_IN = SI;
 
@@ -335,7 +335,7 @@ function DayNotesModal({ dateStr, dayLabel, dayNum, dayMonth, note, settings, on
 // CREATE SLOT SHEET — вільний слот з вибором часу і тривалості
 // ═══════════════════════════════════════════════════════════════
 function CreateSlotSheet({ data, settings, onClose }) {
-  const { BG_DEEP, BORDER, TEXT, DIM, FAINT, GLOW, SHADE } = useContext(ThemeContext);
+  const { BG_DEEP, TEXT, DIM, FAINT, GLOW, SHADE } = useContext(ThemeContext);
   const glow=a=>`rgba(${GLOW},${a})`,shade=a=>`rgba(${SHADE},${a})`;
   const TEXT_DIM = DIM, TEXT_FAINT = FAINT;
   const slotStep = settings.slotCreateStep || 30;
@@ -344,7 +344,6 @@ function CreateSlotSheet({ data, settings, onClose }) {
     for (let m = settings.workStart * 60; m < settings.workEnd * 60; m += slotStep)
       arr.push({ label: fmtTime(m), value: m });
     return arr;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.workStart, settings.workEnd, slotStep]);
 
   const durItems = [
@@ -523,7 +522,7 @@ function DurPicker({ value, onChange, dark, min = 15, max = 480 }) {
 }
 
 function BookingModal({ booking, onClose, onAction, settings, bookings, onViewStudent, mergeInfo, autoTag }) {
-  const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, SO, SI , GLOW, SHADE, INK } = useContext(ThemeContext);
+  const { BG_DEEP, SURF_HI, SURF_LO, TEXT, DIM, FAINT, ACC_HI, SO, SI, GLOW, SHADE, INK } = useContext(ThemeContext);
   const glow=a=>`rgba(${GLOW},${a})`,shade=a=>`rgba(${SHADE},${a})`,ink=a=>`rgba(${INK},${a})`;
   const SURFACE_HI = SURF_HI, SURFACE_LO = SURF_LO, TEXT_DIM = DIM, TEXT_FAINT = FAINT, ACCENT_HI = ACC_HI, SHADOW_OUT = SO, SHADOW_IN = SI;
   const [queueEntries, setQueueEntries] = useState([]);
@@ -1490,7 +1489,7 @@ function PersonalEventModal({ data, onClose, onConfirm }) {
 // NEW BOOKING MODAL — compact bottom sheet
 // ═══════════════════════════════════════════════════════════════
 function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) {
-  const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, SO, SI , GLOW, SHADE, INK } = useContext(ThemeContext);
+  const { BG_DEEP, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, SO, SI, GLOW, SHADE, INK } = useContext(ThemeContext);
   const glow=a=>`rgba(${GLOW},${a})`,shade=a=>`rgba(${SHADE},${a})`,ink=a=>`rgba(${INK},${a})`;
   const SURFACE_HI = SURF_HI, SURFACE_LO = SURF_LO, TEXT_DIM = DIM, TEXT_FAINT = FAINT, ACCENT_HI = ACC_HI, SHADOW_OUT = SO, SHADOW_IN = SI;
   const timeStep = data?.freeSnap ? 5 : (settings.snapMin || 30);
@@ -1499,7 +1498,6 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     for(let m=settings.workStart*60; m<settings.workEnd*60; m+=timeStep)
       arr.push({label:fmtTime(m), value:m});
     return arr;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   },[settings.workStart, settings.workEnd, timeStep]);
 
   const activeServices = useMemo(()=>
