@@ -776,7 +776,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                   <div style={{fontSize:15,fontWeight:800,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{booking.name}</div>
                   {lessonNumber != null && (
                     <span style={{
-                      fontSize:9,fontWeight:800,padding:"2px 7px",borderRadius:99,flexShrink:0,
+                      fontSize:11,fontWeight:800,padding:"2px 7px",borderRadius:99,flexShrink:0,
                       background:`${BLUE}1f`,color:BLUE,
                     }}>🚗 {lessonNumber}-й урок</span>
                   )}
@@ -858,13 +858,13 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                 </div>
                 <div style={{display:"flex",gap:10,marginBottom:8}}>
                   <div style={{flex:1}}>
-                    <div style={{fontSize:9,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.7)",textTransform:"uppercase",marginBottom:5,textAlign:"center"}}>Тривалість, хв</div>
+                    <div style={{fontSize:11,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.7)",textTransform:"uppercase",marginBottom:5,textAlign:"center"}}>Тривалість, хв</div>
                     <input type="number" min={15} max={maxDurMin} step={5} value={draftDur}
                       onChange={e=>onDurChange(e.target.value)}
                       style={{width:"100%",textAlign:"center",padding:"9px 6px",borderRadius:10,border:"1px solid rgba(255,255,255,0.18)",background:"rgba(0,0,0,0.22)",color:"#fff",fontSize:14,fontWeight:800,fontFamily:"inherit"}}/>
                   </div>
                   <div style={{flex:1}}>
-                    <div style={{fontSize:9,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.7)",textTransform:"uppercase",marginBottom:5,textAlign:"center"}}>Ціна, ₴</div>
+                    <div style={{fontSize:11,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.7)",textTransform:"uppercase",marginBottom:5,textAlign:"center"}}>Ціна, ₴</div>
                     <input type="number" min={0} step={50} value={draftPrice}
                       onChange={e=>setDraftPrice(e.target.value)}
                       style={{width:"100%",textAlign:"center",padding:"9px 6px",borderRadius:10,border:"1px solid rgba(255,255,255,0.18)",background:"rgba(0,0,0,0.22)",color:"#fff",fontSize:14,fontWeight:800,fontFamily:"inherit"}}/>
@@ -876,7 +876,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                 {durConflict && (
                   <div style={{fontSize:12,color:"#ef4444",textAlign:"center",marginBottom:8,fontWeight:700}}>{durConflict}</div>
                 )}
-                <div style={{fontSize:9,color:"rgba(255,255,255,.65)",textAlign:"center",marginBottom:10}}>
+                <div style={{fontSize:11,color:"rgba(255,255,255,.65)",textAlign:"center",marginBottom:10}}>
                   Макс. тривалість зараз: {maxDurMin}хв · ціна перераховується автоматично при зміні тривалості
                 </div>
                 <div style={{display:"flex",gap:8}}>
@@ -898,9 +898,9 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                   display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",
                   borderRight: i < 2 ? "1px solid rgba(255,255,255,0.18)" : "none",
                 }}>
-                  <div style={{fontSize:8,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.7)",textTransform:"uppercase",marginBottom:5}}>{label}</div>
+                  <div style={{fontSize:11,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.7)",textTransform:"uppercase",marginBottom:5}}>{label}</div>
                   <div style={{fontSize:15,fontWeight:900,color: gold ? GOLD : "#fff",lineHeight:1}}>{val}</div>
-                  <div style={{fontSize:9,color: gold ? `${GOLD}cc` : "rgba(255,255,255,.65)",marginTop:3,fontWeight:600}}>{sub}</div>
+                  <div style={{fontSize:11,color: gold ? `${GOLD}cc` : "rgba(255,255,255,.65)",marginTop:3,fontWeight:600}}>{sub}</div>
                 </div>
               ))}
             </div>
@@ -918,7 +918,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                 border:`1px solid color-mix(in srgb,${GOLD} 36%,transparent)`,
               }}>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:6}}>
-                  <div style={{fontSize:9,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.8)",textTransform:"uppercase"}}>
+                  <div style={{fontSize:11,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.8)",textTransform:"uppercase"}}>
                     🏷️ Мітка {isAuto && <span style={{color:"rgba(255,255,255,.6)",textTransform:"none",letterSpacing:0}}>(авто)</span>}
                   </div>
                   <div onClick={() => setTagPickerOpen(o => !o)} style={{
@@ -988,7 +988,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
             background:`linear-gradient(155deg,color-mix(in srgb,${PURPLE} 38%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
             border:`1px solid color-mix(in srgb,${PURPLE} 36%,transparent)`,
           }}>
-            <div style={{fontSize:9,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.75)",textTransform:"uppercase",marginBottom:8}}>
+            <div style={{fontSize:11,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.75)",textTransform:"uppercase",marginBottom:8}}>
               🚗 Маневри
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
@@ -1016,7 +1016,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                     </button>
                     <div style={{
                       position:"absolute", top:-7, right:-6,
-                      background:GOLD, color:"#1a1200", fontSize:9, fontWeight:900,
+                      background:GOLD, color:"#1a1200", fontSize:10, fontWeight:900,
                       width:18, height:18, borderRadius:"50%",
                       display:"flex", alignItems:"center", justifyContent:"center",
                       border:"2px solid rgba(0,0,0,0.4)", pointerEvents:"none",
@@ -1048,7 +1048,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
             border:`1px solid color-mix(in srgb,${GOLD} 36%,transparent)`,
           }}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:6}}>
-              <div style={{fontSize:9,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.8)",textTransform:"uppercase"}}>
+              <div style={{fontSize:11,fontWeight:700,letterSpacing:1,color:"rgba(255,255,255,.8)",textTransform:"uppercase"}}>
                 🏅 Заохочення за урок
               </div>
               <div onClick={() => setBadgePickerOpen(o => !o)} style={{
@@ -1078,7 +1078,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                     background:"rgba(0,0,0,0.22)",fontFamily:"inherit",
                   }}>
                     <span style={{fontSize:18}}>{bp.icon}</span>
-                    <span style={{fontSize:9,fontWeight:700,color:"rgba(255,255,255,.85)",textAlign:"center",lineHeight:1.2}}>{bp.label}</span>
+                    <span style={{fontSize:11,fontWeight:700,color:"rgba(255,255,255,.85)",textAlign:"center",lineHeight:1.2}}>{bp.label}</span>
                   </button>
                 ))}
               </div>
@@ -1092,12 +1092,12 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
           {/* Queue */}
           {queueEntries.length > 0 && (
             <div style={{padding:"10px 14px",borderBottom:`1px solid ${ink(0.06)}`}}>
-              <div style={{fontSize:9,fontWeight:700,letterSpacing:1,color:GOLD,textTransform:"uppercase",marginBottom:6}}>
+              <div style={{fontSize:11,fontWeight:700,letterSpacing:1,color:GOLD,textTransform:"uppercase",marginBottom:6}}>
                 ⏳ Черга ({queueEntries.length})
               </div>
               {queueEntries.map((e, i) => (
                 <div key={e.uid||i} style={{display:"flex",alignItems:"center",gap:8,padding:"4px 0",borderBottom: i < queueEntries.length-1 ? `1px solid ${ink(0.04)}` : "none"}}>
-                  <div style={{width:16,height:16,borderRadius:5,background:ink(0.07),display:"flex",alignItems:"center",justifyContent:"center",fontSize:8,fontWeight:800,color:GOLD,flexShrink:0}}>{i+1}</div>
+                  <div style={{width:16,height:16,borderRadius:5,background:ink(0.07),display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:800,color:GOLD,flexShrink:0}}>{i+1}</div>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontSize:12,fontWeight:700,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{e.name || "—"}</div>
                     {e.phone && <div style={{fontSize:10,color:DIM}}>{e.phone}</div>}
@@ -1176,7 +1176,7 @@ function DrumRoll({ items, currentIdx, onChange, label, itemH=42, visible=4 }) {
 
   return (
     <div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"stretch"}}>
-      {label && <div style={{fontSize:9,color:TEXT_FAINT,letterSpacing:1.5,textTransform:"uppercase",fontWeight:700,textAlign:"center",marginBottom:5}}>{label}</div>}
+      {label && <div style={{fontSize:11,color:TEXT_FAINT,letterSpacing:1.5,textTransform:"uppercase",fontWeight:700,textAlign:"center",marginBottom:5}}>{label}</div>}
       <div style={{position:"relative",height:containerH,borderRadius:14,overflow:"hidden",
         background:`linear-gradient(135deg,${BG_DEEP},${SURFACE_LO})`,boxShadow:SHADOW_IN}}>
         {/* Center green highlight */}
@@ -1539,6 +1539,14 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
       setNewName(""); setNewPhone(""); setNote("");
       setDebtAmount("");
       setSvcId(null); setDurSel(null);
+      // «Записати як минулого разу»: учень, послуга і тривалість з попереднього уроку
+      const pr = data.preset;
+      if (pr?.student) { setSelStudent(pr.student); setPhone(pr.student.phone || ""); }
+      const prSvc = pr?.svcId ? (settings.services || []).find(x => x.id === pr.svcId && x.active) : null;
+      if (prSvc) {
+        setSvcId(prSvc.id);
+        if (pr.durMin && pr.durMin !== prSvc.duration) setDurSel(pr.durMin);
+      } else if (pr?.durMin) setDurSel(pr.durMin);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[!!data]);
@@ -1758,7 +1766,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
                     transition:"all .12s",
                   }}>
                     <div>{lbl}</div>
-                    {i>1&&<div style={{fontSize:9,opacity:0.65,marginTop:1}}>{info.month}</div>}
+                    {i>1&&<div style={{fontSize:11,opacity:0.65,marginTop:1}}>{info.month}</div>}
                   </button>
                 );
               })}

@@ -154,6 +154,9 @@ ${FOG ? `/* «Туман»: скляні кольорові картки зам�
   .note-corner-glow, .note-corner-halo, .note-icon-glow, .cal-col-in, .cal-card-in { animation: none; }
 }
 
+/* невидиме розширення зони натиску маленьких кнопок до ~44px (вигляд не змінюється) */
+.hit44::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
+
 /* resize handles — invisible hit area, no visual bar */
 .slot-handle {
   position: absolute; left: 0; right: 0; height: 12px;

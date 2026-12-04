@@ -621,6 +621,41 @@ export default function App() {
     }
   }, []);
 
+  // «Записати як минулого разу» з картки учня: та сама послуга/тривалість/час,
+  // дата — через тиждень від останнього уроку, або найближчий такий самий день тижня від сьогодні
+  const bookingsForRepeatRef = React.useRef([]);
+  useEffect(() => { bookingsForRepeatRef.current = bookings; }, [bookings]);
+  useEffect(() => {
+    const onRepeat = (e) => {
+      const st = e.detail?.student;
+      if (!st?.id) return;
+      const pad = (n) => String(n).padStart(2, "0");
+      const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const last = (bookingsForRepeatRef.current || [])
+        .filter(b => b && b.userId === st.id && b.status !== "cancelled" && b.date && b.startMin != null)
+        .sort((a, b) => (a.date + String(a.startMin).padStart(4, "0")).localeCompare(b.date + String(b.startMin).padStart(4, "0")))
+        .pop();
+      const now = new Date();
+      let date = iso(now), startMin, preset = { student: { id: st.id, name: st.name, phone: st.phone || "" } };
+      if (last) {
+        const d = new Date(last.date + "T12:00:00"); d.setDate(d.getDate() + 7);
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+        const today = new Date(now); today.setHours(12, 0, 0, 0);
+        if (d < today || (iso(d) === iso(now) && last.startMin <= nowMin)) {
+          // найближчий такий самий день тижня від сьогодні (сьогодні — лише якщо час ще не минув)
+          d.setTime(today.getTime());
+          while (d.getDay() !== new Date(last.date + "T12:00:00").getDay() || (iso(d) === iso(now) && last.startMin <= nowMin)) d.setDate(d.getDate() + 1);
+        }
+        date = iso(d); startMin = last.startMin;
+        preset = { ...preset, svcId: last.serviceId || null, durMin: last.durMin || null };
+      }
+      setJumpTarget({ date, newBooking: { startMin, preset } });
+      switchTab("schedule");
+    };
+    window.addEventListener("id4drive-repeat-booking", onRepeat);
+    return () => window.removeEventListener("id4drive-repeat-booking", onRepeat);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Tab navigation via custom event (from child components)
   useEffect(() => {
     const nav = e => switchTab(e.detail);

@@ -834,6 +834,13 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   // Deep-link з push-сповіщення: прокрутити до дати/запису та підсвітити
   useEffect(() => {
     if (!jumpTarget?.date) return;
+    if (jumpTarget.newBooking) {
+      const t0 = new Date(); t0.setHours(12, 0, 0, 0);
+      const nbDay = Math.round((new Date(jumpTarget.date + "T12:00:00") - t0) / 86400000);
+      setFormData({ day: Math.max(0, nbDay), startMin: jumpTarget.newBooking.startMin, preset: jumpTarget.newBooking.preset });
+      setJumpTarget?.(null);
+      return;
+    }
     const el = gridRef.current;
     const cw = calcRef.current.COL_W;
     if (!el || !cw) return;
@@ -2276,7 +2283,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   position:"absolute", left:2, right:2, top:minToPx(nowMin),
                   transform:"translateY(-50%)",
                   background:"#ef4444", color:"#fff",
-                  fontSize:9, fontWeight:900, lineHeight:1,
+                  fontSize:10, fontWeight:900, lineHeight:1,
                   borderRadius:6, padding:"3px 0", textAlign:"center",
                   boxShadow:"0 2px 8px rgba(239,68,68,0.5)",
                 }}>{String(Math.floor(nowMin/60)).padStart(2,"0")}:{String(nowMin%60).padStart(2,"0")}</div>
@@ -2452,7 +2459,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   backdropFilter:"blur(10px)", WebkitBackdropFilter:"blur(10px)",
                   boxShadow: `3px 3px 7px rgba(${SHADE},0.4), -2px -2px 6px rgba(${GLOW},0.06)${isToday ? `, inset 0 0 0 1.5px ${GOLD}99` : isClosedDay ? `, inset 0 0 0 1.5px rgba(220,60,60,0.8)` : ""}`,
                 }}>
-                <div style={{fontSize:8.5, fontWeight:700, lineHeight:1.2,
+                <div style={{fontSize:10, fontWeight:700, lineHeight:1.2,
                   color: isWorkDay ? GREEN : RED,
                   letterSpacing:0.3, overflow:"hidden", whiteSpace:"nowrap",
                   maxWidth:"100%", textOverflow:"ellipsis",
@@ -2477,7 +2484,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   </div>
                 )}
                 {!isPastDay && isLoadingCol && (
-                  <div style={{position:"absolute", top:3, right:4, fontSize:8, lineHeight:1, color:FAINT}}>…</div>
+                  <div style={{position:"absolute", top:3, right:4, fontSize:10, lineHeight:1, color:FAINT}}>…</div>
                 )}
                 {dayNotes[dateStrCol] && (
                   <div className="note-icon-glow" style={{
@@ -2784,11 +2791,11 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                           position:"absolute", top:6, left:-11, width:56, textAlign:"center",
                           transform:"rotate(-45deg)",
                           background:"rgba(74,222,128,0.95)", color:"#062910",
-                          fontSize:8, fontWeight:800, lineHeight:1.5,
+                          fontSize:10, fontWeight:800, lineHeight:1.5,
                           boxShadow:"0 1px 3px rgba(0,0,0,0.3)",
                         }}>{slot.fixedPrice}₴</div>
                       </div>
-                    ) : hasSurcharge && <span style={{position:"absolute", top:3, left:4, fontSize:9, fontWeight:800, color:"rgba(247,201,72,0.95)", lineHeight:1}}>+{slot.surcharge}₴</span>}
+                    ) : hasSurcharge && <span style={{position:"absolute", top:3, left:4, fontSize:10, fontWeight:800, color:"rgba(247,201,72,0.95)", lineHeight:1}}>+{slot.surcharge}₴</span>}
                     {(isVip || slot.vipOnly) && <span style={{position:"absolute", top:3, right:4, fontSize:10, lineHeight:1}}>👑</span>}
                     {isPrivateOnly && <span style={{position:"absolute", top:3, right:4, fontSize:10, lineHeight:1}}>🚗</span>}
 
@@ -2810,7 +2817,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                         </div>
                       );
                     })()}
-                    {hasViewer && <span style={{position:"absolute", bottom:3, right:4, fontSize:8, lineHeight:1, opacity:0.8}}>👁</span>}
+                    {hasViewer && <span style={{position:"absolute", bottom:3, right:4, fontSize:10, lineHeight:1, opacity:0.8}}>👁</span>}
                     {isBlocked && (() => { const qc = queueMap[`${dateStrCol}_${time}`]; return qc > 0 ? (
                       <div style={{position:"absolute", bottom:2, right:4, display:"flex", alignItems:"center", gap:1}}>
                         <svg width="8" height="8" viewBox="0 0 24 24" fill={GOLD}><circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
@@ -2947,7 +2954,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     display:"flex", alignItems:"center", paddingLeft:5,
                     gap:3,
                   }}>
-                    <span style={{fontSize:8, color:"rgba(247,201,72,0.7)", fontWeight:700, letterSpacing:0.5}}>👁 {time}</span>
+                    <span style={{fontSize:10, color:"rgba(247,201,72,0.7)", fontWeight:700, letterSpacing:0.5}}>👁 {time}</span>
                   </div>
                 );
               })}
@@ -3255,7 +3262,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                       {isPersonal && b.reminderHours && height >= 14 && (
                         <div style={{
                           position:"absolute", top:3, right:3, zIndex:4,
-                          fontSize:9, lineHeight:1,
+                          fontSize:10, lineHeight:1,
                           filter:`drop-shadow(0 1px 2px ${shade(0.6)})`,
                           pointerEvents:"none",
                         }}>🔔</div>
@@ -3346,7 +3353,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
 
                     {/* ── Значок скасування (довге натискання) — поза slot-base щоб не обрізатись ── */}
                     {quickCancelId===b.id && (
-                      <div
+                      <div className="hit44"
                         onPointerDown={e=>e.stopPropagation()}
                         onClick={e=>{
                           e.stopPropagation();
@@ -3527,7 +3534,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 pointerEvents: blockModalClosing ? "none" : undefined,
                 animation: blockModalClosing ? `_bl-down 0.26s ease-in forwards` : `_bl-up 0.38s cubic-bezier(0.34,1.56,0.64,1)`,
               }}>
-              <button onClick={_closeBlock} style={{
+              <button className="hit44" onClick={_closeBlock} style={{
                 position:"absolute", top:10, right:12, zIndex:5,
                 width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
                 background:"rgba(239,68,68,0.18)", color:"#ef4444",
@@ -3703,7 +3710,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   : `_ltm-up 0.38s cubic-bezier(0.34,1.56,0.64,1)`,
             }}>
             {!_anyClose && (
-              <button onClick={_closeLtm} style={{
+              <button className="hit44" onClick={_closeLtm} style={{
                 position:"absolute", top:8, right:12, zIndex:5,
                 width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
                 background:"rgba(239,68,68,0.18)", color:"#ef4444",
@@ -3857,7 +3864,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 ? `_so-down 0.26s ease-in forwards`
                 : `_so-up 0.38s cubic-bezier(0.34,1.56,0.64,1)`,
             }}>
-            <button onClick={_closeSO} style={{
+            <button className="hit44" onClick={_closeSO} style={{
               position:"absolute", top:10, right:12, zIndex:5,
               width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
               background:"rgba(239,68,68,0.18)", color:"#ef4444",
@@ -4101,7 +4108,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 pointerEvents: vipSlotModalClosing ? "none" : undefined,
                 animation: vipSlotModalClosing ? `_vip-down 0.26s ease-in forwards` : `_vip-up 0.38s cubic-bezier(0.34,1.56,0.64,1)`,
               }}>
-              <button onClick={_closeVip} style={{
+              <button className="hit44" onClick={_closeVip} style={{
                 position:"absolute", top:10, right:12, zIndex:5,
                 width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
                 background:"rgba(239,68,68,0.18)", color:"#ef4444",
