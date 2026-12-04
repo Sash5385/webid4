@@ -4,7 +4,7 @@ import { ref, onValue } from "firebase/database";
 import { db } from "../firebase";
 import { ThemeContext } from "../theme.js";
 import { useBackClose } from "../ui";
-import { MonthCalendarSheet } from "./id4drive-admin-v5";
+import { MonthCalendarSheet } from "./schedule/monthCalendar.jsx";
 
 export const JOURNAL_READ_KEY = "journal_read_at";
 
