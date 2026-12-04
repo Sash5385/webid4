@@ -21,6 +21,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Lint (лише помилки, попередження не блокують)
+        run: npm run lint
+
       - name: Install rules test dependencies
         run: npm ci
         working-directory: tests/rules
