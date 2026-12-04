@@ -43,3 +43,17 @@ test("запис блокує слот", () => {
   const r = computeDayUpdatesFor({ weekSchedule: week }, [{ date: "2026-11-02", startMin: 600, durMin: 60 }], "2026-11-02", {});
   assert.strictEqual(r.updates["timeslots/2026-11-02/slot1000/available"], false);
 });
+
+test("force відкриває вихідний за шаблоном, overrides має пріоритет", () => {
+  const off = [...week]; off[0] = { enabled: false };
+  assert.strictEqual(computeDayUpdatesFor({ weekSchedule: off }, [], "2026-11-02", {}), null);
+  assert.ok(computeDayUpdatesFor({ weekSchedule: off }, [], "2026-11-02", {}, { force: true }));
+  const ov = [{ date: "2026-11-02", type: "closed" }];
+  assert.strictEqual(computeDayUpdatesFor({ weekSchedule: week }, [], "2026-11-02", {}, { overrides: ov }), null);
+});
+
+test("free/blocked рахуються, буфер після уроку блокує слот", () => {
+  const r = computeDayUpdatesFor({ weekSchedule: week, snapMin: 30 }, [{ date: "2026-11-02", startMin: 600, durMin: 60, bufferMin: 60 }], "2026-11-02", {});
+  assert.strictEqual(r.updates["timeslots/2026-11-02/slot1100/available"], false);
+  assert.ok(r.free > 0 && r.blocked > 0);
+});

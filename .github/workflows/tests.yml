@@ -27,6 +27,12 @@ jobs:
       - name: Lint (лише помилки, попередження не блокують)
         run: npm run lint
 
+      - name: Спільні модулі слотів синхронізовані (functions → src/shared)
+        run: npm run check-shared
+
+      - name: Auto-slots tests
+        run: node --test functions/autoSlots.test.js
+
       - name: Install rules test dependencies
         run: npm ci
         working-directory: tests/rules

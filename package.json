@@ -4,10 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/sync-shared.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/sync-shared.mjs",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check-shared": "node scripts/sync-shared.mjs --check"
   },
   "dependencies": {
     "firebase": "^12.13.0",

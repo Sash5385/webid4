@@ -12,14 +12,18 @@ function addDays(dateStr, d) {
   return t.toISOString().slice(0, 10);
 }
 
-function computeDayUpdatesFor(settings, bookings, dateStr, existing, root = "timeslots") {
+// Спільна для сервера й адмінки (src/shared/autoSlots.js генерується з цього файлу — див. scripts/sync-shared.mjs).
+// opts: { root = "timeslots", force = false (ігнорувати вихідні за шаблоном), overrides (замість settings.dateOverrides) }
+function computeDayUpdatesFor(settings, bookings, dateStr, existing, opts = {}) {
+  const { root = "timeslots", force = false, overrides } = typeof opts === "string" ? { root: opts } : (opts || {});
   const d = new Date(`${dateStr}T12:00:00Z`);
   const dow = (d.getUTCDay() + 6) % 7; // Mon=0..Sun=6
-  const ov = (settings.dateOverrides || []).find((o) => o && o.date === dateStr);
+  const ov = (overrides ?? settings.dateOverrides ?? []).find((o) => o && o.date === dateStr);
   if (ov?.type === "closed") return null;
   const ws = (settings.weekSchedule || [])[dow] || {};
-  if (!ov && ws.enabled === false) return null;
-  if (!ov && !ws.start && (settings.weekends || []).includes(dow)) return null;
+  // Явний override на дату має пріоритет над тижневим шаблоном
+  if (!force && !ov && ws.enabled === false) return null;
+  if (!force && !ov && !ws.start && (settings.weekends || []).includes(dow)) return null;
   const start = ov?.start ?? ws.start ?? settings.workStart ?? 9;
   const end = ov?.end ?? ws.end ?? settings.workEnd ?? 18;
   const lunchEnabled = ov?.lunchEnabled ?? ws.lunchEnabled ?? settings.lunchEnabled ?? true;
@@ -45,7 +49,7 @@ function computeDayUpdatesFor(settings, bookings, dateStr, existing, root = "tim
     }
   }
   const intervalMin = settings.snapMin ?? 30;
-  bookings.filter((b) => b.date === dateStr && b.status !== "cancelled").forEach((b) => {
+  (bookings || []).filter((b) => b && b.date === dateStr && b.status !== "cancelled").forEach((b) => {
     const bEnd = b.startMin + b.durMin;
     for (let cur = b.startMin; cur < bEnd + bufferOf(b); cur += intervalMin) {
       const h = pad2(Math.floor(cur / 60)), m = pad2(cur % 60);
@@ -57,7 +61,9 @@ function computeDayUpdatesFor(settings, bookings, dateStr, existing, root = "tim
       updates[`${root}/${dateStr}/${id}/bookingStart`] = cur === b.startMin;
     }
   });
-  return { updates, grid };
+  let free = 0, blocked = 0;
+  Object.entries(updates).forEach(([k, v]) => { if (k.endsWith("/available")) { if (v === true) free++; else blocked++; } });
+  return { updates, grid, free, blocked };
 }
 
 // bookings/{uid}/{id} → плоский список з startMin/durMin
@@ -90,7 +96,7 @@ async function planAutoSlots({ settings, bookingsData, today, read, root = "time
   for (const dateStr of days) {
     const [done, existingRaw] = await Promise.all([read(`autoSlotsDone/${dateStr}`), read(`${root}/${dateStr}`)]);
     const existing = existingRaw || {};
-    const result = computeDayUpdatesFor(settings, bookings, dateStr, existing, root);
+    const result = computeDayUpdatesFor(settings, bookings, dateStr, existing, { root });
     if (!result) {
       Object.entries(existing).forEach(([slotId, sl]) => { if (freeAuto(sl)) removals[`${root}/${dateStr}/${slotId}`] = null; });
       if (done != null) removals[`autoSlotsDone/${dateStr}`] = null;
