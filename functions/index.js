@@ -409,6 +409,39 @@ async function buildRescheduleSlotUpdates(before, after, bookedBy = null) {
 // uid власника слота для bookedBy: лише реальні акаунти (не особисті події адміна)
 const slotOwnerUid = (uid, b) => (uid && uid !== "personal" && uid !== "admin" && b?.status !== "personal") ? uid : null;
 
+// Перевірка ціни, яку порахував застосунок учня: правила БД пропускають будь-яке
+// число, тож сервер перераховує за тим самим алгоритмом (тариф послуги × години +
+// надбавки слотів − знижка; індив. ціна учня; фікс. ціна слота). Ціну НЕ переписуємо —
+// при розбіжності лише ставимо priceExpected, адмінка показує попередження.
+async function checkClientPrice(uid, bookingId, b) {
+  if (typeof b.price !== "number" || !b.serviceId || !b.date || !b.time) return;
+  const [svcSnap, userSnap, daySnap] = await Promise.all([
+    db.ref("admin_data/services").get(), db.ref(`users/${uid}`).get(), db.ref(`timeslots/${b.date}`).get(),
+  ]);
+  const raw = svcSnap.val() || {};
+  const svc = (Array.isArray(raw) ? raw : Object.values(raw)).find(x => x && x.id === b.serviceId);
+  if (!svc) return;
+  const u = userSnap.val() || {};
+  const day = daySnap.val() || {};
+  const h = Number(b.durationHours) || 1;
+  const [hh, mm] = String(b.time).split(":").map(Number);
+  const start = hh * 60 + mm;
+  const sid = (m) => `slot${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}`;
+  let surcharge = 0;
+  for (let m = start; m < start + h * 60; m += 60) surcharge += Number(day[sid(m)]?.surcharge) || 0;
+  const fixed = day[sid(start)]?.fixedPrice || null;
+  const eff = (svc.nextPrice != null && svc.nextPriceFrom && b.date >= svc.nextPriceFrom) ? svc.nextPrice : (svc.price || 0);
+  const custom = u.customPrice > 0 ? Number(u.customPrice) : null;
+  const disc = Number(u.discount) || 0;
+  const expected = fixed != null ? Number(fixed)
+    : custom != null ? Math.round(custom * h) + surcharge
+    : Math.max(0, Math.round(eff * h) + surcharge - (disc > 0 ? disc * h : 0));
+  if (Math.abs(expected - b.price) > 1) {
+    console.warn(`checkClientPrice: ${uid}/${bookingId} price=${b.price} expected=${expected}`);
+    await db.ref(`bookings/${uid}/${bookingId}/priceExpected`).set(expected);
+  }
+}
+
 // Всі зміни букінгу → push адміну або клієнту + синхронізація timeslots
 exports.onBookingChanged = onValueWritten(
   { ref: "bookings/{uid}/{bookingId}", region: "europe-west1" },
@@ -454,6 +487,7 @@ exports.onBookingChanged = onValueWritten(
         // (особисті події адміна не мають генерувати цей пуш — у них є власне
         // нагадування-будильник через sendPersonalEventReminders)
         console.log(`onBookingChanged: new booking uid=${uid}`);
+        await checkClientPrice(uid, bookingId, after).catch(e => console.error("checkClientPrice", e));
         if (after.rescheduledFrom) {
           // Учень переніс урок (старий запис скасовано з cancelledBy="reschedule", новий створено
           // з rescheduledFrom) — це не новий запис, а перенесення: кажемо з якого дня на який.

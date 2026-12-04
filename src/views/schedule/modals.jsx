@@ -469,7 +469,9 @@ function computeBookingPrice(b, services) {
   // Ціна, записана в слот при бронюванні (клієнт: тариф + надбавка − знижка/індив. ціна) —
   // джерело істини, поки тривалість не змінилась після запису.
   const _hrs = b.durationHours != null ? b.durationHours : b.durMin / 60;
-  if (typeof b.price === "number" && b.price > 0 && Math.round(_hrs * 60) === b.durMin) return b.price;
+  // priceExpected — сервер (checkClientPrice) знайшов розбіжність із тарифом: довіряємо серверу
+  const _cp = typeof b.priceExpected === "number" ? b.priceExpected : b.price;
+  if (typeof _cp === "number" && _cp > 0 && Math.round(_hrs * 60) === b.durMin) return _cp;
   // Індивідуальна фікс. ціна учня (₴/год у картці учня) — виставляється
   // адміном вручну і діє на всі уроки цього учня замість тарифу послуги;
   // знижка при цьому не застосовується (ціна вже персональна).
@@ -905,6 +907,14 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
               ))}
             </div>
           </div>
+
+          {/* Сервер знайшов розбіжність ціни з тарифом (checkClientPrice у functions) */}
+          {typeof booking.priceExpected === "number" && booking.manualPrice == null && (
+            <div style={{margin:"10px 14px 0",padding:"9px 12px",borderRadius:12,fontSize:12,fontWeight:700,lineHeight:1.4,
+              background:`${RED}1f`,border:`1px solid ${RED}55`,color:RED}}>
+              ⚠️ Застосунок учня передав ціну {booking.price}₴, за тарифом — {booking.priceExpected}₴. Показано ціну за тарифом.
+            </div>
+          )}
 
           {/* Мітка — booking.tag/tagManual, якщо ручна; інакше показуємо автотег
               (за порядком уроку/сумою боргу), рахований у батьківському компоненті. */}
