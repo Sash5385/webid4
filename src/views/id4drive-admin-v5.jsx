@@ -3474,6 +3474,20 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
 
     {/* Кнопка «📅 Місячний календар» — портується в шапку (по центру, замість лого; ключик — тепер у стовпці часу) */}
     {keyPortalEl && createPortal(
+      <div style={{display:"flex",gap:6,alignItems:"center"}}>
+      {/* «+ Запис» без слота — повний майстер: учень → дата → час → послуга → деталі */}
+      <button
+        onClick={()=>setFormData({ day: 0, startMin: null, full: true })}
+        title="Новий запис" aria-label="Новий запис"
+        style={{
+          width:32, height:32, borderRadius:11, cursor:"pointer",
+          background:`linear-gradient(135deg,color-mix(in srgb,${GREEN} 45%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
+          border:`1px solid color-mix(in srgb,${GREEN} 35%,transparent)`,
+          display:"flex", alignItems:"center", justifyContent:"center",
+          transition:"background .15s", flexShrink:0,
+        }}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
       <button
         onClick={openMonthCal}
         title="Місячний календар"
@@ -3486,6 +3500,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/></svg>
       </button>
+      </div>
     , keyPortalEl)}
 
     {showMonthCal && (

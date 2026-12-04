@@ -1541,7 +1541,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   useEffect(()=>{
     if(data){
       const snapped = timeItems.find(t=>t.value>=(data.startMin??settings.workStart*60));
-      setTimeVal(snapped?.value ?? timeItems[0]?.value ?? null);
+      setTimeVal(data.full ? null : (snapped?.value ?? timeItems[0]?.value ?? null));
       setDateOffset(Math.max(0, data.day??0));
       setSearch(""); setSelStudent(null); setPhone("");
       setNewName(""); setNewPhone(""); setNote("");
@@ -1558,7 +1558,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
         setSvcId(prSvc.id);
         if (pr.durMin && pr.durMin !== prSvc.duration) setDurSel(pr.durMin);
       } else if (pr?.durMin) setDurSel(pr.durMin);
-      setSkipDT(!pr && data.startMin != null);
+      setSkipDT(!pr && !data.full && data.startMin != null);
       setStep(pr?.student ? (prSvc ? 4 : 3) : 0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1808,7 +1808,11 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     }
     if (curStep.k === "t") {
       const isToday = dateOffset === 0;
-      const st = timeItems.map(t => ({ ...t, s: slotState(nbDateStr, t.value, isToday) }));
+      // Скільки хвилин вільно від цього часу до наступного запису (або кінця дня)
+      const dayB = byDate[nbDateStr] || [];
+      const gapOf = (m) => Math.max(0, Math.min(weMin, ...dayB.filter(x => x.startMin >= m).map(x => x.startMin)) - m);
+      const fmtGap = (g) => g >= 60 ? `${Math.floor(g/60)} год${g%60 ? ` ${g%60}` : ""}` : `${g} хв`;
+      const st = timeItems.map(t => ({ ...t, s: slotState(nbDateStr, t.value, isToday), gap: gapOf(t.value) }));
       const freeCnt = st.filter(t => t.s === "free").length;
       return (
         <>
@@ -1820,11 +1824,12 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
               const lunch = lunchOn && t.value >= lS && t.value < lE;
               return (
                 <button key={t.value} disabled={busy} onClick={()=>{setTimeVal(t.value);next();}} style={BTN({
-                  minHeight:44,padding:0,fontSize:15,fontWeight:800,
+                  minHeight:48,padding:0,fontSize:15,fontWeight:800,flexDirection:"column",gap:1,
                   ...(busy && {opacity:0.3,textDecoration:"line-through",cursor:"default",boxShadow:"none"}),
                   ...(lunch && !on && {background:`repeating-linear-gradient(45deg,${ink(0.03)},${ink(0.03)} 6px,${ink(0.08)} 6px,${ink(0.08)} 12px)`,color:TEXT_DIM,boxShadow:"none"}),
                   ...(on && {background:`linear-gradient(160deg,${BLUE},#3b7ae8)`,border:`1.5px solid ${BLUE}`,color:"#fff",boxShadow:`0 0 14px ${BLUE}77`})})}>
-                  {t.label}
+                  <span>{t.label}</span>
+                  {!busy && t.gap < 600 && <span style={{fontSize:10,fontWeight:700,opacity:on?0.9:0.6}}>{fmtGap(t.gap)}</span>}
                 </button>
               );
             })}
