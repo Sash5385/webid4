@@ -47,3 +47,15 @@ export function initErrorReporter() {
   window.addEventListener("error", (e) => reportError(e.error || e.message, e.filename ? `${e.filename}:${e.lineno}` : ""));
   window.addEventListener("unhandledrejection", (e) => reportError(e.reason));
 }
+
+// Помилка запису в Firebase (замість тихого .catch(() => {})): звіт у system/errorLog
+// + подія "app-db-error", яку App показує тостом. ctx — "файл:рядок" для пошуку місця.
+export function dbFail(ctx) {
+  return (error) => {
+    try {
+      console.error(`[db] ${ctx}`, error);
+      reportError(error, `db-write ${ctx}`);
+      window.dispatchEvent(new CustomEvent("app-db-error", { detail: { ctx, code: error?.code || "" } }));
+    } catch { /* не ламаємо застосунок */ }
+  };
+}

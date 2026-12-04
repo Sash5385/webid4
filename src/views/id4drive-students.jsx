@@ -2,6 +2,7 @@ import { useState, useEffect, useContext, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { ref, onValue, update, push, remove, get } from "firebase/database";
 import { db } from "../firebase";
+import { dbFail } from "../errorReporter.js";
 
 import { ThemeContext } from "../theme.js";
 import { UICss, Field, Btn as UIBtn, useFX, useBackClose } from "../ui";
@@ -851,7 +852,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     const s=students.find(x=>x.id===id); if(!s) return;
     const next=!s.blocked;
     setStudents(ss=>ss.map(x=>x.id===id?{...x,blocked:next}:x));
-    update(ref(db,`users/${id}`),{blocked:next}).catch(()=>{});
+    update(ref(db,`users/${id}`),{blocked:next}).catch(dbFail("students:854"));
     if (next) {
       // Блокування — скасовуємо всі майбутні незавершені записи учня і
       // прибираємо його з активних черг, щоб він не отримав слот в обхід.
@@ -867,30 +868,30 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
             const path = `timeslots/${b.date}/slot${hh}${mm}`;
             upd[`${path}/available`] = true; upd[`${path}/time`] = `${hh}:${mm}`; upd[`${path}/phantom`] = null;
           }
-          update(ref(db,'/'), upd).catch(()=>{});
+          update(ref(db,'/'), upd).catch(dbFail("students:870"));
         }
         const ks = [...new Set([b._fbKey, b.id].filter(Boolean))];
         ks.forEach(k => update(ref(db, `bookings/${id}/${k}`),
-          { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(()=>{}));
+          { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(dbFail("students:874")));
       });
       get(ref(db,"queue")).then(snap=>{
         const q = snap.val() || {};
         Object.entries(q).forEach(([slotKey, sq]) => {
-          if (sq?.entries?.[id]) remove(ref(db,`queue/${slotKey}/entries/${id}`)).catch(()=>{});
+          if (sq?.entries?.[id]) remove(ref(db,`queue/${slotKey}/entries/${id}`)).catch(dbFail("students:879"));
         });
       }).catch(()=>{});
     }
   };
   const updateStudent = (id,patch) => {
     setStudents(ss=>ss.map(x=>x.id===id?{...x,...patch}:x));
-    update(ref(db,`users/${id}`),patch).catch(()=>{});
+    update(ref(db,`users/${id}`),patch).catch(dbFail("students:886"));
   };
   const deleteStudent = id => {
     setStudents(ss=>ss.filter(x=>x.id!==id));
-    remove(ref(db,`users/${id}`)).catch(()=>{});
+    remove(ref(db,`users/${id}`)).catch(dbFail("students:890"));
   };
   const removeBadge = (id, badgeId) => {
-    remove(ref(db,`users/${id}/badges/${badgeId}`)).catch(()=>{});
+    remove(ref(db,`users/${id}/badges/${badgeId}`)).catch(dbFail("students:893"));
   };
   // Вибір учня з записної книги (Contact Picker API — лише Android Chrome)
   const pickContact = async () => {

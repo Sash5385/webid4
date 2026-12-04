@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useContext } from "react";
 import { ref, onValue, push, update, set, increment, remove } from "firebase/database";
 import { db } from "../firebase";
 import { LangContext } from "../App";
+import { dbFail } from "../errorReporter.js";
 
 import { ThemeContext } from "../theme.js";
 import { UICss, useFX } from "../ui";
@@ -289,7 +290,7 @@ ${FOG?`
   // ── Broadcast free-slot ───────────────────────────────────────
   const applyFreeSlotBroadcast = useCallback((msg, time) => {
     contacts.forEach(c => {
-      push(ref(db, `chats/${c.id}`), {from:"admin",text:msg,time,ts:Date.now(),broadcast:true}).catch(()=>{});
+      push(ref(db, `chats/${c.id}`), {from:"admin",text:msg,time,ts:Date.now(),broadcast:true}).catch(dbFail("chats:292"));
     });
     localStorage.removeItem("id4drive-free-slot");
   }, [contacts]);
@@ -308,7 +309,7 @@ ${FOG?`
     setOpenId(prev => prev===id ? null : id);
     if (id !== BROADCAST_ID && id !== GENERAL_ID) {
       setUnreadMeta(m => ({...m, [id]:0}));
-      set(ref(db, `chatMeta/${id}/unreadForAdmin`), 0).catch(()=>{});
+      set(ref(db, `chatMeta/${id}/unreadForAdmin`), 0).catch(dbFail("chats:311"));
     }
   };
   toggleRef.current = toggle;
@@ -316,23 +317,23 @@ ${FOG?`
   // Редагування власних повідомлень інструктора (до 24 год, з відміткою editedAt)
   const handleEdit = (contactId, msgId, text) => {
     const base = contactId === GENERAL_ID ? "chats/general" : `chats/${contactId}`;
-    update(ref(db, `${base}/${msgId}`), {text, editedAt: Date.now()}).catch(()=>{});
+    update(ref(db, `${base}/${msgId}`), {text, editedAt: Date.now()}).catch(dbFail("chats:319"));
   };
 
   const handleSend = (contactId, text) => {
     const time = nowTime(); const ts = Date.now();
     const msg = {from:"admin",text,time,ts};
     if (contactId === BROADCAST_ID) {
-      push(ref(db,"chats/__broadcast__"),{...msg,broadcast:true}).catch(()=>{});
+      push(ref(db,"chats/__broadcast__"),{...msg,broadcast:true}).catch(dbFail("chats:326"));
       contacts.forEach(c => {
-        push(ref(db,`chats/${c.id}`),{...msg,broadcast:true}).catch(()=>{});
-        update(ref(db,`chatMeta/${c.id}`),{unreadForStudent:increment(1),lastMsg:text,lastTs:ts}).catch(()=>{});
+        push(ref(db,`chats/${c.id}`),{...msg,broadcast:true}).catch(dbFail("chats:328"));
+        update(ref(db,`chatMeta/${c.id}`),{unreadForStudent:increment(1),lastMsg:text,lastTs:ts}).catch(dbFail("chats:329"));
       });
     } else if (contactId === GENERAL_ID) {
-      push(ref(db,"chats/general"),{from:"admin",uid:"__admin__",name:"Інструктор",text,time,ts}).catch(()=>{});
+      push(ref(db,"chats/general"),{from:"admin",uid:"__admin__",name:"Інструктор",text,time,ts}).catch(dbFail("chats:332"));
     } else {
-      push(ref(db,`chats/${contactId}`),msg).catch(()=>{});
-      update(ref(db,`chatMeta/${contactId}`),{unreadForStudent:increment(1),lastMsg:text,lastTs:ts}).catch(()=>{});
+      push(ref(db,`chats/${contactId}`),msg).catch(dbFail("chats:334"));
+      update(ref(db,`chatMeta/${contactId}`),{unreadForStudent:increment(1),lastMsg:text,lastTs:ts}).catch(dbFail("chats:335"));
     }
   };
 
@@ -344,8 +345,8 @@ ${FOG?`
       setDeletingId(null);
       msgUnsubs.current[id]?.(); delete msgUnsubs.current[id];
       setMessages(prev => { const n={...prev}; delete n[id]; return n; });
-      remove(ref(db, `chats/${id}`)).catch(()=>{});
-      remove(ref(db, `chatMeta/${id}`)).catch(()=>{});
+      remove(ref(db, `chats/${id}`)).catch(dbFail("chats:347"));
+      remove(ref(db, `chatMeta/${id}`)).catch(dbFail("chats:348"));
     } else {
       setDeletingId(id);
       setTimeout(() => setDeletingId(di => di===id ? null : di), 3000);

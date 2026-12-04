@@ -10,6 +10,7 @@ import { FOG_STYLE } from "./uiStyles";
 import { useMosaicSwitch, MosaicOverlay } from "./mosaic";
 import { APP_VERSION } from "./version.js";
 import { readUiScale, uiScaleZoom, UI_SCALE_EVENT } from "./uiScale.js";
+import { dbFail } from "./errorReporter.js";
 
 export const LangContext = createContext('uk');
 
@@ -549,6 +550,22 @@ export default function App() {
   }, []);
   const [tabVisits,  setTabVisits]= useState({});
   const [uiScale, setUiScaleState] = useState(readUiScale);
+  // Тост "не вдалося зберегти" — події від dbFail (errorReporter.js), не частіше ніж раз на 5 с
+  const [dbErrToast, setDbErrToast] = useState(null);
+  useEffect(() => {
+    let last = 0, t = null;
+    const on = (e) => {
+      const now = Date.now();
+      if (now - last < 5000) return;
+      last = now;
+      const denied = /permission/i.test(e.detail?.code || "");
+      setDbErrToast(denied ? "Немає прав на зміну — дію не збережено" : "Не вдалося зберегти зміни. Перевірте інтернет і повторіть");
+      clearTimeout(t);
+      t = setTimeout(() => setDbErrToast(null), 4000);
+    };
+    window.addEventListener("app-db-error", on);
+    return () => { window.removeEventListener("app-db-error", on); clearTimeout(t); };
+  }, []);
   useEffect(() => {
     const on = (e) => setUiScaleState(e.detail || readUiScale());
     window.addEventListener(UI_SCALE_EVENT, on);
@@ -959,7 +976,7 @@ const pendingDeletesRef = React.useRef(new Set());
           upd[`${key}/lastChangedBy`] = auditBy;
           upd[`${key}/lastChangedAt`] = now;
         }
-        if (!acc && Object.keys(upd).length) update(ref(db, "/"), upd).catch(() => {});
+        if (!acc && Object.keys(upd).length) update(ref(db, "/"), upd).catch(dbFail("App:962"));
       };
 
       const freeSlots = (date, startMin, durMin, acc = null) => {
@@ -991,7 +1008,7 @@ const pendingDeletesRef = React.useRef(new Set());
             upd[key] = null;
           }
         }
-        if (!acc && Object.keys(upd).length) update(ref(db, "/"), upd).catch(() => {});
+        if (!acc && Object.keys(upd).length) update(ref(db, "/"), upd).catch(dbFail("App:994"));
       };
 
       // 1. Deleted bookings — runs even during drag (drag updates never remove bookings from next)
@@ -1010,7 +1027,7 @@ const pendingDeletesRef = React.useRef(new Set());
             const fbKey = b._fbKey || b.id;
             const now = Date.now();
             update(ref(db, `bookings/${b.userId}/${fbKey}`), { status:'cancelled', cancelledAt:now, cancelledBy:'admin' }).catch(() =>
-              remove(ref(db, `bookings/${b.userId}/${fbKey}`)).catch(() => {})
+              remove(ref(db, `bookings/${b.userId}/${fbKey}`)).catch(dbFail("App:1013"))
             ).finally(() => setTimeout(() => pendingDeletesRef.current.delete(b.id), 3000));
           });
         }
@@ -1050,7 +1067,7 @@ const pendingDeletesRef = React.useRef(new Set());
               freeSlots(b.date, b.startMin, b.durMin);
               Promise.resolve().then(() => setBookings(bs => bs.filter(x => x.id !== b.id)));
             }
-            update(ref(db, `bookings/${b.userId}/${b._fbKey || b.id}`), patch).catch(() => {});
+            update(ref(db, `bookings/${b.userId}/${b._fbKey || b.id}`), patch).catch(dbFail("App:1053"));
             return;
           }
         }
@@ -1071,7 +1088,7 @@ const pendingDeletesRef = React.useRef(new Set());
             const cur = bookingsLiveRef.current.find(x => x.id === b.id);
             if (!o || !cur || !cur.userId) return;
             if (cur.day === o.day && cur.startMin === o.startMin && cur.durMin === o.durMin) return;
-            update(ref(db, `bookings/${cur.userId}/${cur._fbKey || cur.id}`), { rescheduledAt: Date.now() }).catch(() => {});
+            update(ref(db, `bookings/${cur.userId}/${cur._fbKey || cur.id}`), { rescheduledAt: Date.now() }).catch(dbFail("App:1074"));
           }, 20000);
           clearTimeout(moveSaveTimers.current[b.id]);
           const doSaveMove = () => {
@@ -1182,6 +1199,14 @@ const pendingDeletesRef = React.useRef(new Set());
     <LangContext.Provider value={lang}>
     <>
       <style>{css}</style>
+      {dbErrToast && (
+        <div role="alert" onClick={()=>setDbErrToast(null)} style={{
+          position:"fixed", top:"calc(12px + env(safe-area-inset-top))", left:16, right:16, zIndex:10000,
+          maxWidth:480, margin:"0 auto", padding:"10px 14px", borderRadius:12,
+          background:"rgba(185,28,28,0.95)", color:"#fff", fontSize:13, fontWeight:700,
+          boxShadow:"0 6px 20px rgba(0,0,0,0.4)", textAlign:"center",
+        }}>⚠️ {dbErrToast}</div>
+      )}
       {fogOn && <div style={{position:"fixed", inset:0, zIndex:0, pointerEvents:"none", background:FOG_STYLE.wrap}}/>}
       {!fogOn && !theme.BG_IMAGE && (
         <div style={{

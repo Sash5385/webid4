@@ -3,6 +3,7 @@ import { ref, get, set, push, update, increment } from "firebase/database";
 import { db } from "../firebase";
 import { LangContext } from "../App";
 import { createT } from "../lang";
+import { dbFail } from "../errorReporter.js";
 
 import { ThemeContext, GOLD, GREEN, RED, TEAL, BLUE, PURPLE, BG_DEEP } from "../theme.js";
 import { UICss, Modal, Chip, Btn, Toggle, Pill, useFX } from "../ui";
@@ -188,10 +189,10 @@ function SendModal({ tpl, onClose }) {
       if (tpl.channel === "push") {
         // Лише push, без запису в чат — onTemplatePush на бекенді відправить
         // і одразу прибере тимчасовий вузол.
-        return push(ref(db,`templatePush/${uid}`),{title:tpl.title||"Повідомлення",body:text,ts}).catch(()=>{});
+        return push(ref(db,`templatePush/${uid}`),{title:tpl.title||"Повідомлення",body:text,ts}).catch(dbFail("templates:191"));
       }
-      return push(ref(db,`chats/${uid}`),{from:"admin",text,time,ts}).catch(()=>{})
-        .then(() => update(ref(db,`chatMeta/${uid}`),{unreadForStudent:increment(1),lastMsg:text,lastTs:ts}).catch(()=>{}));
+      return push(ref(db,`chats/${uid}`),{from:"admin",text,time,ts}).catch(dbFail("templates:193"))
+        .then(() => update(ref(db,`chatMeta/${uid}`),{unreadForStudent:increment(1),lastMsg:text,lastTs:ts}).catch(dbFail("templates:194")));
     }));
     setSending(false);
     setSent(true);
@@ -559,7 +560,7 @@ export default function TemplatesView() {
     if (!loaded) return;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      set(ref(db, 'admin_data/templates'), templates).catch(() => {});
+      set(ref(db, 'admin_data/templates'), templates).catch(dbFail("templates:562"));
     }, 800);
   }, [templates, loaded]);
 
