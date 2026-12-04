@@ -1525,6 +1525,8 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   const [skipDT,     setSkipDT]     = useState(false); // відкрито з конкретного слота — дата й час уже відомі
   const [dragY,      setDragY]      = useState(0);     // свайп вниз для закриття
   const dragRef = useRef(null);
+  const [numPad,     setNumPad]     = useState(false); // пошук цифровою клавіатурою (останні цифри телефону)
+  const searchRef = useRef(null);
 
   useEffect(()=>{
     const r = ref(db, "users");
@@ -1625,7 +1627,12 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   const MONTHS = ["Січень","Лютий","Березень","Квітень","Травень","Червень","Липень","Серпень","Вересень","Жовтень","Листопад","Грудень"];
 
   const q        = search.toLowerCase().trim();
-  const filtered = q ? sortedStudents.filter(s=>s.name.toLowerCase().includes(q)||s.phone.includes(q)) : sortedStudents;
+  // Цифри шукаємо в телефоні без пробілів/дужок; спершу ті, чий номер закінчується на ці цифри
+  const qDigits = /^[\d\s+()-]+$/.test(q) ? q.replace(/\D/g, "") : "";
+  const filtered = !q ? sortedStudents : qDigits
+    ? sortedStudents.filter(s => s.phone.replace(/\D/g, "").includes(qDigits))
+        .sort((a, b) => b.phone.replace(/\D/g, "").endsWith(qDigits) - a.phone.replace(/\D/g, "").endsWith(qDigits))
+    : sortedStudents.filter(s=>s.name.toLowerCase().includes(q)||s.phone.includes(q));
 
   const SL = ({children})=>(
     <div style={{fontSize:11,fontWeight:700,letterSpacing:1.2,color:TEXT_FAINT,
@@ -1737,15 +1744,23 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
         <>
           <div style={{display:"flex",alignItems:"center",gap:8,padding:"10px 13px",borderRadius:14,background:SURFACE_LO,border:`1.5px solid ${BORDER}`,boxShadow:SHADOW_IN}}>
             <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={TEXT_FAINT} strokeWidth="2.5" strokeLinecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-            <input type="text" placeholder="Пошук за ім'ям або телефоном" value={search} onChange={e=>setSearch(e.target.value)}
+            <input ref={searchRef} type="text" inputMode={numPad ? "tel" : "text"}
+              placeholder={numPad ? "Останні цифри телефону" : "Пошук за ім'ям або телефоном"} value={search} onChange={e=>setSearch(e.target.value)}
               style={{flex:1,minWidth:0,background:"none",border:"none",outline:"none",color:TEXT,fontSize:14,fontWeight:600,fontFamily:"inherit"}}/>
             {search && <button aria-label="Очистити пошук" onClick={()=>setSearch("")}
               style={{background:"none",border:"none",cursor:"pointer",color:TEXT_FAINT,fontSize:18,padding:0,lineHeight:1}}>×</button>}
+            {/* Перемикач клавіатури: цифри ↔ літери */}
+            <button aria-label={numPad ? "Літерна клавіатура" : "Цифрова клавіатура"} onClick={()=>{
+              setNumPad(v=>!v); setSearch("");
+              const el = searchRef.current; if (el) { el.blur(); setTimeout(()=>el.focus(), 30); }
+            }} style={{flexShrink:0,minWidth:36,height:28,borderRadius:9,cursor:"pointer",fontFamily:"inherit",
+              border:`1px solid ${numPad ? GREEN : BORDER}`,background:numPad ? `${GREEN}22` : "transparent",
+              color:numPad ? GREEN : TEXT_DIM,fontSize:12,fontWeight:800}}>{numPad ? "АБВ" : "123"}</button>
           </div>
           <div style={{...GRID(1,6),marginTop:10}}>
-            <button onClick={()=>{setSelStudent({id:"new",name:"",phone:""});setNewName(q.length>1?search.trim():"");setNewPhone("");setSearch("");}}
+            <button onClick={()=>{setSelStudent({id:"new",name:"",phone:""});setNewName(q.length>1&&!qDigits?search.trim():"");setNewPhone(qDigits.length>=9?search.trim():"");setSearch("");}}
               style={BTN({color:GREEN,border:`1.5px solid ${GREEN}55`,background:`${GREEN}14`})}>
-              <span style={{fontSize:18,lineHeight:1}}>+</span><span>{q.length>1 ? `Додати «${search.trim()}»` : "Новий учень"}</span>
+              <span style={{fontSize:18,lineHeight:1}}>+</span><span>{q.length>1 && !qDigits ? `Додати «${search.trim()}»` : "Новий учень"}</span>
             </button>
             {filtered.map(s => {
               const on = selStudent?.id === s.id;
