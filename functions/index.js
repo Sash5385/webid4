@@ -1758,7 +1758,7 @@ async function runBackup(trigger) {
     const kept = all.slice(old.length);
     const list = {};
     for (const f of kept) {
-      const id = f.name.slice(BACKUP_PREFIX.length).replace(/\.json\.gz$/, "").replace(/[.#$\[\]\/]/g, "_");
+      const id = f.name.slice(BACKUP_PREFIX.length).replace(/\.json\.gz$/, "").replace(/[.#$[\]/]/g, "_");
       list[id] = { file: f.name, size: Number(f.metadata?.size) || (f.name === name ? gz.length : 0), at: Date.parse(f.metadata?.timeCreated) || t0 };
     }
     await db.ref("system/backup").update({
