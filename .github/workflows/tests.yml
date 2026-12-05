@@ -33,6 +33,9 @@ jobs:
       - name: Auto-slots + slot rules tests (запис, скасування, перенесення)
         run: node --test functions/autoSlots.test.js functions/slotRules.test.js
 
+      - name: Admin booking price tests (ціна запису в адмінці)
+        run: node --test tests/bookingPrice.test.mjs
+
       - name: Install rules test dependencies
         run: npm ci
         working-directory: tests/rules

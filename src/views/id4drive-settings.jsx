@@ -449,6 +449,13 @@ export default function SettingsView({ settings, setSettings }) {
   const t = createT(lang);
   const isKava = settings?.theme === "light";
 
+  // Внутрішній діалог підтвердження / повідомлення замість window.confirm/alert
+  // (системні діалоги в PWA на iOS виглядають чужорідно і можуть блокуватись).
+  const [dlg, setDlg] = useState(null); // { text, confirm, resolve }
+  const askConfirm = (text) => new Promise(resolve => setDlg({ text, confirm: true, resolve }));
+  const notify = (text) => setDlg({ text, confirm: false, resolve: () => {} });
+  const closeDlg = (v) => { dlg?.resolve?.(v); setDlg(null); };
+
   // Реальна висота нижнього навбару (BottomNav у App.jsx, id="app-bottomnav"),
   // щоб друга пігулка (SECTION RAIL) сідала точно над ним через fixed+portal —
   // "мертво", без залежності від position:sticky в скрол-контейнері вкладки.
@@ -539,7 +546,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       try { document.execCommand("copy"); } catch { /* ignore */ }
       document.body.removeChild(ta);
     }
-    alert("Скопійовано помилки (до 20 останніх). Вставте в чат із Claude.");
+    notify("Скопійовано помилки (до 20 останніх). Вставте в чат із Claude.");
   };
   const toggleReviewHidden = (review) => {
     update(ref(db, `reviews/${review.uid}/${review.id}`), { status: review.status === "hidden" ? "approved" : "hidden" }).catch(dbFail("settings:537"));
@@ -618,7 +625,7 @@ select{color-scheme:${isKava?"light":"dark"}}
   const [cleaning, setCleaning] = useState(false);
   const [cleanResult, setCleanResult] = useState(null);
   const runCleanupOrphanedSlots = async () => {
-    if (!window.confirm("Видалити всі \"зайняті\" слоти в базі, які не належать жодному активному запису? Дію не можна скасувати.")) return;
+    if (!(await askConfirm("Видалити всі \"зайняті\" слоти в базі, які не належать жодному активному запису? Дію не можна скасувати."))) return;
     setCleaning(true);
     setCleanResult(null);
     try {
@@ -662,7 +669,7 @@ select{color-scheme:${isKava?"light":"dark"}}
   const [restoring, setRestoring] = useState(false);
   const [restoreResult, setRestoreResult] = useState(null);
   const runRestoreOccupiedMarkers = async () => {
-    if (!window.confirm("Відновити позначки зайнятості для всіх активних записів у базі?")) return;
+    if (!(await askConfirm("Відновити позначки зайнятості для всіх активних записів у базі?"))) return;
     setRestoring(true);
     setRestoreResult(null);
     try {
@@ -1015,7 +1022,7 @@ select{color-scheme:${isKava?"light":"dark"}}
             <>
               <div style={{display:"flex",justifyContent:"flex-end",gap:8,marginBottom:10,flexWrap:"wrap"}}>
                 <button onClick={copyErrorsReport} style={{padding:"6px 12px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>📋 Копіювати для Claude</button>
-                <button onClick={()=>{ if (window.confirm("Очистити журнал помилок?")) remove(ref(db, "system/errorLog")).catch(dbFail("settings:993")); }} style={{padding:"6px 12px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:RED,boxShadow:SO}}>Очистити все</button>
+                <button onClick={async ()=>{ if (await askConfirm("Очистити журнал помилок?")) remove(ref(db, "system/errorLog")).catch(dbFail("settings:993")); }} style={{padding:"6px 12px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:RED,boxShadow:SO}}>Очистити все</button>
               </div>
               {errorLog.slice(0, 100).map(e => (
                 <div key={e.id} style={{padding:"10px 12px",borderRadius:11,marginBottom:6,background:SURF_LO,boxShadow:SI,opacity:e.fresh?1:0.6}}>
@@ -1088,6 +1095,17 @@ select{color-scheme:${isKava?"light":"dark"}}
     <>
       <UICss/>
       <style>{css}</style>
+      {dlg && (
+        <div onClick={()=>closeDlg(false)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+          <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:340,borderRadius:18,padding:18,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,color:TEXT}}>
+            <div style={{fontSize:14,lineHeight:1.45,marginBottom:16}}>{dlg.text}</div>
+            <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
+              {dlg.confirm && <button onClick={()=>closeDlg(false)} style={{padding:"9px 16px",borderRadius:10,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>Скасувати</button>}
+              <button onClick={()=>closeDlg(true)} style={{padding:"9px 16px",borderRadius:10,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:dlg.confirm?RED:ACCENT,boxShadow:SO}}>{dlg.confirm?"Так":"OK"}</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div style={{
         display:"flex", flexDirection:"column", gap:10,
         fontFamily:"ui-sans-serif,-apple-system,system-ui,sans-serif", color:TEXT,

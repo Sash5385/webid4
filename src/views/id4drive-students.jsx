@@ -881,7 +881,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
         Object.entries(q).forEach(([slotKey, sq]) => {
           if (sq?.entries?.[id]) remove(ref(db,`queue/${slotKey}/entries/${id}`)).catch(dbFail("students:879"));
         });
-      }).catch(()=>{});
+      }).catch(dbFail("students:884"));
     }
   };
   const updateStudent = (id,patch) => {

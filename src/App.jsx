@@ -861,12 +861,13 @@ export default function App() {
         stickyTimeEnabled:    settings.stickyTimeEnabled    ?? true,
         minBookingIntervalDays: settings.minBookingIntervalDays ?? 0,
         slotFreedPushEnabled: settings.slotFreedPushEnabled ?? true,
-        // ЕТАП 1 міграції: поки старі вкладки учнів читають admin_settings — пишемо в обидва місця
-        paymentCard:     settings.paymentCard      ?? "",
+        // ЕТАП 2 міграції картки: admin_settings читається публічно — картку звідси видаляємо,
+        // вона живе лише в закритому admin_data/paymentCard (запис нижче)
+        paymentCard:     null,
         lockPastBookings: settings.lockPastBookings ?? false,
         autoSlots:       settings.autoSlots       ?? false,
         uiFog:           settings.uiFog           ?? true,
-      }).catch(() => {});
+      }).catch(dbFail("App:settingsSync"));
       update(ref(db, 'admin_data'), { paymentCard: settings.paymentCard ?? "" }).catch(dbFail("App:paymentCard"));
     }, 800);
   }, [settings, adminUser, settingsLoaded]);
@@ -1087,7 +1088,7 @@ const pendingDeletesRef = React.useRef(new Set());
               date,
               time: `${hh}:${mm}`,
               durationHours: b.durMin / 60,
-            }).catch(() => {});
+            }).catch(dbFail("App:1091"));
             blockSlots(date, b.startMin, b.durMin);
             bookingPatches.set(b.id, { userId: adminUser.uid, date });
             return;

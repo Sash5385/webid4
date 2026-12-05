@@ -7,6 +7,7 @@ import { dbFail } from "../../errorReporter.js";
 import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED } from "../../theme.js";
 import { useFX } from "../../ui";
 import { TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
+import { effectivePrice, computeBookingPrice } from "./bookingPrice.js";
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -454,49 +455,6 @@ function CreateSlotSheet({ data, settings, onClose }) {
 // ═══════════════════════════════════════════════════════════════
 // BOOKING DETAIL MODAL
 // ═══════════════════════════════════════════════════════════════
-// Ціна послуги на конкретну дату уроку: якщо задано nextPrice/nextPriceFrom
-// і дата уроку вже досягла nextPriceFrom — використовуємо нову ціну.
-function effectivePrice(svc, dateStr) {
-  if (!svc) return 0;
-  if (svc.nextPrice != null && svc.nextPriceFrom && dateStr && dateStr >= svc.nextPriceFrom) {
-    return svc.nextPrice;
-  }
-  return svc.price;
-}
-
-function computeBookingPrice(b, services) {
-  if (b.manualPrice != null) return b.manualPrice;
-  // Ціна, записана в слот при бронюванні (клієнт: тариф + надбавка − знижка/індив. ціна) —
-  // джерело істини, поки тривалість не змінилась після запису.
-  const _hrs = b.durationHours != null ? b.durationHours : b.durMin / 60;
-  // priceExpected — сервер (checkClientPrice) знайшов розбіжність із тарифом: довіряємо серверу
-  const _cp = typeof b.priceExpected === "number" ? b.priceExpected : b.price;
-  if (typeof _cp === "number" && _cp > 0 && Math.round(_hrs * 60) === b.durMin) return _cp;
-  // Індивідуальна фікс. ціна учня (₴/год у картці учня) — виставляється
-  // адміном вручну і діє на всі уроки цього учня замість тарифу послуги;
-  // знижка при цьому не застосовується (ціна вже персональна).
-  if (b.customPrice != null) {
-    const base = Math.round((b.customPrice / 60) * b.durMin);
-    return Math.max(0, Math.round(base + (b.surcharge || 0)));
-  }
-  const svc = services.find(s => s.id === b.serviceId)
-           || services.find(s => s.active && s.type===(b.serviceType||b.type) && Number(s.duration)===b.durMin);
-  const dateStr = b.date || (() => {
-    const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() + (b.day || 0));
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  })();
-  const base = svc
-    ? Math.round((effectivePrice(svc, dateStr) / svc.duration) * b.durMin)
-    : b.price && b.durationHours
-      ? Math.round((b.price / (b.durationHours * 60)) * b.durMin)
-      : (b.price || 0);
-  // Знижка учня (грн/год, фіксована сума) — діє на годину, тож масштабується
-  // на тривалість запису (2 год = знижка ×2). Не застосовується там, де ціну
-  // виставлено вручну (manualPrice — свідомий override адміна).
-  const discount = (b.discount || 0) * (b.durMin / 60);
-  return Math.max(0, Math.round(base + (b.surcharge || 0) - discount));
-}
-
 // Вибір тривалості: пігулки + «−/+» (крок 15 хв) для довільного значення
 function DurPicker({ value, onChange, dark, min = 15, max = 480 }) {
   const { SURF_LO, DIM, SO } = useContext(ThemeContext);
@@ -612,7 +570,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
   // показати її саме біля цього завершеного запису, а не загальним списком.
   const awardBookingBadge = (icon, label) => {
     if (!booking) return;
-    fbPush(ref(db, `users/${booking.userId}/badges`), { icon, label, awardedAt: Date.now(), bookingId: booking.id }).catch(()=>{});
+    fbPush(ref(db, `users/${booking.userId}/badges`), { icon, label, awardedAt: Date.now(), bookingId: booking.id }).catch(dbFail("modals:613"));
     setBadgePickerOpen(false);
   };
   const removeBookingBadge = (badgeId) => {
@@ -908,11 +866,13 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
             </div>
           </div>
 
-          {/* Сервер знайшов розбіжність ціни з тарифом (checkClientPrice у functions) */}
-          {typeof booking.priceExpected === "number" && booking.manualPrice == null && (
+          {/* Перевірка ціни сервером (functions/enforceBookingPrice): виправлена або неперевірена ціна */}
+          {(booking.priceClientSent != null || booking.priceCheck === "mismatch") && booking.manualPrice == null && (
             <div style={{margin:"10px 14px 0",padding:"9px 12px",borderRadius:12,fontSize:12,fontWeight:700,lineHeight:1.4,
-              background:`${RED}1f`,border:`1px solid ${RED}55`,color:RED}}>
-              ⚠️ Застосунок учня передав ціну {booking.price}₴, за тарифом — {booking.priceExpected}₴. Показано ціну за тарифом.
+              background:`${GOLD}1f`,border:`1px solid ${GOLD}55`,color:GOLD}}>
+              {booking.priceClientSent != null
+                ? `⚠️ Ціну виправлено сервером: застосунок учня передав ${booking.priceClientSent === "none" ? "без ціни" : `${booking.priceClientSent}₴`}, за тарифом — ${booking.price}₴.`
+                : `⚠️ Ціну не вдалося перевірити автоматично (${booking.priceCheckReason || "?"}) — перевірте вручну.`}
             </div>
           )}
 
@@ -1125,7 +1085,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                       <button onClick={() => update(ref(db, '/'), {
                         [`queue/${slotKey}/entries/${e.uid}`]: null,
                         [`userQueue/${e.uid}/${slotKey}`]: null,
-                      }).catch(()=>{})}
+                      }).catch(dbFail("modals:1128"))}
                         style={{width:22,height:22,borderRadius:7,border:"none",cursor:"pointer",flexShrink:0,
                           background:"rgba(239,68,68,0.15)",color:"rgba(248,113,113,0.9)",fontSize:11,fontWeight:800,
                           display:"flex",alignItems:"center",justifyContent:"center"}}>✕</button>

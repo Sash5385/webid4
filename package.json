@@ -10,7 +10,8 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "check-shared": "node scripts/sync-shared.mjs --check"
+    "check-shared": "node scripts/sync-shared.mjs --check",
+    "test": "node --test tests/bookingPrice.test.mjs functions/autoSlots.test.js functions/slotRules.test.js && node functions/pricing.test.js"
   },
   "dependencies": {
     "firebase": "^12.13.0",

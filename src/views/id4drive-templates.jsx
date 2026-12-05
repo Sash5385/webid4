@@ -166,7 +166,7 @@ function SendModal({ tpl, onClose }) {
         name: u.profile?.name || "Учень",
       }));
       setStudents(list);
-    }).catch(() => {});
+    }).catch(dbFail("templates:169"));
   }, []);
 
   const allIds   = students.map(s => s.uid);
