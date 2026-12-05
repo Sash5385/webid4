@@ -194,6 +194,7 @@ await t("student reads whole bookings_by_phone", X, () => get(R(S1, "bookings_by
 await t("admin reads bookings_by_phone", A, () => get(R(ADM, "bookings_by_phone/380501234567")));
 await t("student writes bookings_by_phone", X, () => set(R(S1, "bookings_by_phone/380501234567/x"), { a: 1 }));
 await t("student reads admin_data/services", A, () => get(R(S1, "admin_data/services")));
+await t("anon reads admin_data/services", A, () => get(R(ANON, "admin_data/services")));
 await t("anon reads admin_settings", A, () => get(R(ANON, "admin_settings")));
 await t("student reads admin_data/paymentCard", A, () => get(R(S1, "admin_data/paymentCard")));
 await t("anon reads admin_data/paymentCard", X, () => get(R(ANON, "admin_data/paymentCard")));
