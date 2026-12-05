@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getDatabase, ref, set } from "firebase/database";
+import { getAuth, connectAuthEmulator } from "firebase/auth";
+import { getDatabase, ref, set, connectDatabaseEmulator } from "firebase/database";
 import { getMessaging, getToken, onMessage } from "firebase/messaging";
 
 const firebaseConfig = {
@@ -18,6 +18,13 @@ const VAPID_KEY = "BFT1t7hXhEcSsHdotLlG5xoIFNrdS11vU_jsHiD1UUMsskVINBW2het8ogOKi
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getDatabase(app);
+
+// E2E-тести (tests/e2e): лише локальна збірка з VITE_E2E=1 ходить в емулятори.
+// У продакшн-збірці умова false і Vite вирізає цей блок.
+if (import.meta.env.VITE_E2E === "1") {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectDatabaseEmulator(db, "127.0.0.1", 9000);
+}
 
 // Стабільний id цього браузера/пристрою — щоб токени з різних пристроїв
 // (ПК і телефон адміна) не перезаписували один одного в БД.
