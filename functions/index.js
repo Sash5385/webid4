@@ -1743,3 +1743,35 @@ exports.cleanupErrorLog = onSchedule({ schedule: "every 24 hours", region: "euro
   for (const [k, v] of Object.entries(rate)) if (!v || (v.w || 0) < now - 3600000) upd[`system/errorRate/${k}`] = null;
   if (Object.keys(upd).length) await db.ref().update(upd);
 });
+
+// ─── ЩОДЕННИЙ БЕКАП БАЗИ ─────────────────────────────────────────
+// Щоночі (03:17 Київ) вся Realtime Database → gzip JSON у Firebase Storage
+// (backups/rtdb/YYYY-MM-DD.json.gz). Зберігаємо останні 30 копій.
+// Статус останнього запуску — system/backupStatus; збій потрапляє й у system/errorLog
+// (Налаштування → «Помилки»). Відновлення: завантажити файл, розпакувати, Import JSON у консолі.
+exports.backupDatabase = onSchedule(
+  { schedule: "17 3 * * *", timeZone: "Europe/Kyiv", region: "europe-west1", memory: "1GiB", timeoutSeconds: 540 },
+  async () => {
+    const zlib = require("zlib");
+    const KEEP = 30;
+    const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }); // YYYY-MM-DD
+    const name = `backups/rtdb/${day}.json.gz`;
+    try {
+      const snap = await db.ref("/").get();
+      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(snap.val() || {})));
+      const bucket = admin.storage().bucket();
+      await bucket.file(name).save(gz, { contentType: "application/gzip", resumable: false, metadata: { cacheControl: "no-store" } });
+      // Ротація: лишаємо KEEP найновіших
+      const [files] = await bucket.getFiles({ prefix: "backups/rtdb/" });
+      const old = files.map(f => f.name).sort().reverse().slice(KEEP);
+      await Promise.all(old.map(n => bucket.file(n).delete().catch(() => {})));
+      await db.ref("system/backupStatus").set({ ok: true, at: Date.now(), file: name, sizeKB: Math.round(gz.length / 1024), kept: Math.min(files.length, KEEP) });
+      console.log(`backupDatabase: ${name} ${Math.round(gz.length / 1024)} KB, видалено старих: ${old.length}`);
+    } catch (e) {
+      console.error("backupDatabase error:", e);
+      const now = Date.now();
+      await db.ref("system/backupStatus").set({ ok: false, at: now, error: String(e?.message || e).slice(0, 300) }).catch(() => {});
+      await db.ref("system/errorLog/backupDatabase").set({ app: "admin", message: `Бекап бази не вдався: ${String(e?.message || e).slice(0, 200)}`, stack: "", url: "functions/backupDatabase", version: "", ua: "", count: 1, first: now, last: now }).catch(() => {});
+    }
+  }
+);
