@@ -83,5 +83,6 @@ export function useAppUpdate() {
     }
   }, [])
 
-  return { needRefresh, updateServiceWorker, isUpdating }
+  // Банер «Доступне оновлення» не показуємо — оновлення тихе (згортання застосунку, див. vite.config.js)
+  return { needRefresh: needRefresh && false, updateServiceWorker, isUpdating }
 }
