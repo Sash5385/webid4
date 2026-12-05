@@ -521,6 +521,13 @@ select{color-scheme:${isKava?"light":"dark"}}
     }, () => {});
     return () => off(r, "value", handler);
   }, []);
+  // ── статус нічного бекапу бази (functions/backupDatabase → system/backupStatus) ──
+  const [backupSt, setBackupSt] = useState(undefined); // undefined — вантажиться, null — ще не було
+  useEffect(() => {
+    const r = ref(db, "system/backupStatus");
+    const handler = onValue(r, snap => setBackupSt(snap.val() || null), () => setBackupSt(null));
+    return () => off(r, "value", handler);
+  }, []);
   const copyErrorsReport = async () => {
     const text = errorLog.slice(0, 20).map((e, i) =>
       `#${i + 1} [${e.app === "client" ? "учень" : "адмінка"}] ×${e.count || 1} ${e.message}\n  версія: ${e.version || "?"} · сторінка: ${e.url || "?"} · востаннє: ${new Date(e.last).toLocaleString("uk-UA")}\n  браузер: ${e.ua || "?"}${e.stack ? `\n  stack:\n${String(e.stack).split("\n").slice(0, 8).map(l => "    " + l).join("\n")}` : ""}`
@@ -985,6 +992,23 @@ select{color-scheme:${isKava?"light":"dark"}}
       case "errors": return (
         <div>
           {showHint && <Info color={RED} title="Помилки" text="Необроблені помилки з адмінки та застосунку учня. Однакові помилки групуються (×N). Журнал зберігається 14 днів."/>}
+          {backupSt !== undefined && (() => {
+            const fresh = backupSt?.ok && Date.now() - (backupSt.at || 0) < 36 * 3600000; // копія не старша 36 год
+            const c = !backupSt ? DIM : fresh ? GREEN : RED;
+            const when = backupSt?.at ? new Date(backupSt.at).toLocaleString("uk-UA", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "";
+            return (
+              <div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",marginBottom:10,borderRadius:12,
+                background:`${c}14`,border:`1px solid ${c}44`,fontSize:12,fontWeight:700,color:TEXT}}>
+                <span style={{fontSize:18}}>💾</span>
+                <div style={{flex:1,minWidth:0}}>
+                  <div>Бекап бази: {!backupSt ? "ще не створювався (щоночі о 03:17)" : backupSt.ok ? `${when} ✓ ${backupSt.sizeKB} КБ` : `${when} ✗ помилка`}</div>
+                  {backupSt && !backupSt.ok && <div style={{color:RED,fontWeight:600,marginTop:2,wordBreak:"break-word"}}>{backupSt.error}</div>}
+                  {backupSt?.ok && !fresh && <div style={{color:RED,fontWeight:600,marginTop:2}}>Остання копія старіша за добу</div>}
+                  {backupSt?.ok && <div style={{color:DIM,fontWeight:600,marginTop:2}}>Копій збережено: {backupSt.kept} · Storage → backups/rtdb/</div>}
+                </div>
+              </div>
+            );
+          })()}
           {errorLog.length === 0 ? (
             <div style={{textAlign:"center",padding:"24px 12px",color:DIM,fontSize:12}}>Помилок немає 🎉</div>
           ) : (
