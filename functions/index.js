@@ -1710,34 +1710,103 @@ exports.cleanupErrorLog = onSchedule({ schedule: "every 24 hours", region: "euro
   if (Object.keys(upd).length) await db.ref().update(upd);
 });
 
-// ─── ЩОДЕННИЙ БЕКАП БАЗИ ─────────────────────────────────────────
-// Щоночі (03:17 Київ) вся Realtime Database → gzip JSON у Firebase Storage
-// (backups/rtdb/YYYY-MM-DD.json.gz). Зберігаємо останні 30 копій.
-// Статус останнього запуску — system/backupStatus; збій потрапляє й у system/errorLog
-// (Налаштування → «Помилки»). Відновлення: завантажити файл, розпакувати, Import JSON у консолі.
+// ─── РЕЗЕРВНА КОПІЯ БАЗИ ─────────────────────────────────────────
+// Щодня о 03:17 (Київ) — повний знімок RTDB у Cloud Storage: backups/rtdb/YYYY-MM-DD.json.gz.
+// Зберігаються останні 30 копій. Відновлення: завантажити файл, розпакувати й імпортувати
+// через консоль Firebase → Realtime Database → ⋮ → Import JSON (лише після підтвердження!).
+// Окремий приватний бакет лише для бекапів (Firebase Storage у проєкті не ввімкнено).
+// Створюється автоматично при першому бекапі: регіон ЄС, без публічного доступу.
+const BACKUP_BUCKET = "id4drive-booking-rtdb-backups";
+async function getBackupBucket() {
+  const bucket = admin.storage().bucket(BACKUP_BUCKET);
+  const [exists] = await bucket.exists();
+  if (!exists) {
+    await bucket.create({
+      location: "EUROPE-WEST1",
+      storageClass: "STANDARD",
+      iamConfiguration: { uniformBucketLevelAccess: { enabled: true }, publicAccessPrevention: "enforced" },
+    });
+  }
+  return bucket;
+}
+const BACKUP_PREFIX = "backups/rtdb/";
+const BACKUP_KEEP = 30;
+const BACKUP_ADMIN_UID = "IjyqouYBDUg5KGzs3U27PUcs8Uj1";
+
+// Знімок бази → Storage + статус і список версій у system/backup (видно в адмінці: Налаштування → Бекапи)
+async function runBackup(trigger) {
+  const t0 = Date.now();
+  const zlib = require("zlib");
+  const statusRef = db.ref("system/backup/status");
+  try {
+    const snap = await db.ref("/").get();
+    const json = JSON.stringify(snap.val() || {});
+    const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(new Date());
+    // Ручний бекап не перезаписує щоденний: окреме ім'я з часом
+    const stamp = trigger === "manual"
+      ? `${day}_${new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()).replace(":", "")}_manual`
+      : day;
+    const name = `${BACKUP_PREFIX}${stamp}.json.gz`;
+    const gz = zlib.gzipSync(json);
+    const bucket = await getBackupBucket();
+    await bucket.file(name).save(gz, { contentType: "application/gzip", resumable: false });
+    // Ротація: лишаємо BACKUP_KEEP найновіших (імена починаються з дати)
+    const [files] = await bucket.getFiles({ prefix: BACKUP_PREFIX });
+    const all = files.filter(f => f.name.endsWith(".json.gz")).sort((a, b) => a.name.localeCompare(b.name));
+    const old = all.slice(0, Math.max(0, all.length - BACKUP_KEEP));
+    await Promise.all(old.map(f => f.delete().catch(() => {})));
+    const kept = all.slice(old.length);
+    const list = {};
+    for (const f of kept) {
+      const id = f.name.slice(BACKUP_PREFIX.length).replace(/\.json\.gz$/, "").replace(/[.#$\[\]\/]/g, "_");
+      list[id] = { file: f.name, size: Number(f.metadata?.size) || (f.name === name ? gz.length : 0), at: Date.parse(f.metadata?.timeCreated) || t0 };
+    }
+    await db.ref("system/backup").update({
+      status: { ok: true, at: t0, file: name, sizeKB: Math.round(gz.length / 1024), rawKB: Math.round(json.length / 1024), ms: Date.now() - t0, trigger, error: null },
+      files: list,
+    });
+    console.log(`backup ${name}: ${(gz.length / 1024).toFixed(0)} KB gz, removed ${old.length}`);
+    return { ok: true, file: name };
+  } catch (e) {
+    const msg = String(e?.message || e).slice(0, 300);
+    await statusRef.update({ ok: false, at: t0, trigger, error: msg }).catch(() => {});
+    // Збій бекапу — також у журнал помилок (Налаштування → Помилки)
+    const fp = "backup_" + crypto.createHash("sha1").update(msg).digest("hex").slice(0, 10);
+    await db.ref(`system/errorLog/${fp}`).transaction(cur => (
+      cur ? { ...cur, count: (cur.count || 1) + 1, last: Date.now() }
+          : { app: "server", message: `Бекап бази: ${msg}`, stack: String(e?.stack || "").slice(0, 1500), url: "backupDatabase", version: trigger, ua: "Cloud Functions", count: 1, first: Date.now(), last: Date.now() }
+    )).catch(() => {});
+    throw e;
+  }
+}
+
+// Перевірка, що запит від адміна (Firebase ID token у заголовку Authorization: Bearer ...)
+async function isAdminRequest(req) {
+  const m = /^Bearer (.+)$/.exec(req.get("authorization") || "");
+  if (!m) return false;
+  try { return (await admin.auth().verifyIdToken(m[1])).uid === BACKUP_ADMIN_UID; } catch { return false; }
+}
+
+exports.backupNow = onRequest({ region: "europe-west1", cors: true, memory: "1GiB", timeoutSeconds: 300 }, async (req, res) => {
+  if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+  if (!(await isAdminRequest(req))) { res.status(403).json({ ok: false }); return; }
+  try { res.json(await runBackup("manual")); }
+  catch (e) { res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 300) }); }
+});
+
+exports.backupDownload = onRequest({ region: "europe-west1", cors: true, memory: "512MiB" }, async (req, res) => {
+  if (!(await isAdminRequest(req))) { res.status(403).send("forbidden"); return; }
+  const file = String(req.query.file || "");
+  if (!file.startsWith(BACKUP_PREFIX) || file.includes("..") || !file.endsWith(".json.gz")) { res.status(400).send("bad file"); return; }
+  const f = admin.storage().bucket(BACKUP_BUCKET).file(file);
+  const [exists] = await f.exists();
+  if (!exists) { res.status(404).send("not found"); return; }
+  res.set("Content-Type", "application/gzip");
+  res.set("Content-Disposition", `attachment; filename="${file.slice(BACKUP_PREFIX.length)}"`);
+  f.createReadStream().on("error", () => res.status(500).end()).pipe(res);
+});
+
 exports.backupDatabase = onSchedule(
   { schedule: "17 3 * * *", timeZone: "Europe/Kyiv", region: "europe-west1", memory: "1GiB", timeoutSeconds: 540 },
-  async () => {
-    const zlib = require("zlib");
-    const KEEP = 30;
-    const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }); // YYYY-MM-DD
-    const name = `backups/rtdb/${day}.json.gz`;
-    try {
-      const snap = await db.ref("/").get();
-      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(snap.val() || {})));
-      const bucket = admin.storage().bucket();
-      await bucket.file(name).save(gz, { contentType: "application/gzip", resumable: false, metadata: { cacheControl: "no-store" } });
-      // Ротація: лишаємо KEEP найновіших
-      const [files] = await bucket.getFiles({ prefix: "backups/rtdb/" });
-      const old = files.map(f => f.name).sort().reverse().slice(KEEP);
-      await Promise.all(old.map(n => bucket.file(n).delete().catch(() => {})));
-      await db.ref("system/backupStatus").set({ ok: true, at: Date.now(), file: name, sizeKB: Math.round(gz.length / 1024), kept: Math.min(files.length, KEEP) });
-      console.log(`backupDatabase: ${name} ${Math.round(gz.length / 1024)} KB, видалено старих: ${old.length}`);
-    } catch (e) {
-      console.error("backupDatabase error:", e);
-      const now = Date.now();
-      await db.ref("system/backupStatus").set({ ok: false, at: now, error: String(e?.message || e).slice(0, 300) }).catch(() => {});
-      await db.ref("system/errorLog/backupDatabase").set({ app: "admin", message: `Бекап бази не вдався: ${String(e?.message || e).slice(0, 200)}`, stack: "", url: "functions/backupDatabase", version: "", ua: "", count: 1, first: now, last: now }).catch(() => {});
-    }
-  }
+  async () => { await runBackup("schedule"); }
 );

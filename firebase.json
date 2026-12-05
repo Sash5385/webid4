@@ -5,6 +5,13 @@
   "database": {
     "rules": "database.rules.json"
   },
+  "emulators": {
+    "auth": { "host": "127.0.0.1", "port": 9099 },
+    "database": { "host": "127.0.0.1", "port": 9000 },
+    "functions": { "host": "127.0.0.1", "port": 5001 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  },
   "hosting": {
     "target": "admin",
     "public": "dist",
@@ -25,6 +32,8 @@
     ],
     "rewrites": [
       { "source": "/api/report-error", "function": "reportError", "region": "europe-west1" },
+      { "source": "/api/backup-now", "function": "backupNow", "region": "europe-west1" },
+      { "source": "/api/backup-download", "function": "backupDownload", "region": "europe-west1" },
       {
         "source": "**",
         "destination": "/index.html"
