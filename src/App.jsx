@@ -340,14 +340,15 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
                 const isActive = active === t.id;
                 return (
                   <button key={t.id} onClick={()=>pick(t.id)} style={{
-                    width:"calc((100% - 16px) / 3)",minWidth:0,boxSizing:"border-box",
-                    padding:"12px 4px 10px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",
+                    // 4 розділи — в один ряд, інакше по 3
+                    width: more.length === 4 ? "calc((100% - 24px) / 4)" : "calc((100% - 16px) / 3)",minWidth:0,boxSizing:"border-box",
+                    padding: more.length === 4 ? "10px 2px 8px" : "12px 4px 10px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",
                     background: isActive ? activeBg : navBg,
                     border:`1px solid ${isActive ? `color-mix(in srgb, ${theme.GREEN} 45%, transparent)` : theme.BORDER}`,
                     display:"flex",flexDirection:"column",alignItems:"center",gap:6,position:"relative",
                   }}>
                     <div style={{position:"relative"}}>{tabIcons[t.id]?.(40,isActive)}<Badge n={badgeOf(t.id)}/></div>
-                    <span style={{fontSize:13,fontWeight:700,color:isActive?theme.GREEN:theme.TEXT,maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{tl(t.lk)}</span>
+                    <span style={{fontSize:more.length === 4 ? 12 : 13,fontWeight:700,color:isActive?theme.GREEN:theme.TEXT,maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{tl(t.lk)}</span>
                   </button>
                 );
               })}
