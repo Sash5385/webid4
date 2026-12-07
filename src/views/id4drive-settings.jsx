@@ -1251,18 +1251,16 @@ select{color-scheme:${isKava?"light":"dark"}}
             const isActive = active === sec.id;
             return (
               <button key={sec.id} onClick={()=>switchSection(sec.id)} title={sec.title} aria-label={sec.title} style={{
-                flex: isActive ? "0 1 auto" : "0 0 auto", minWidth:0, height:32,
-                padding: isActive ? "0 10px 0 3px" : 3,
+                // На всю ширину рядка: активна (з назвою) ширша за інші
+                flex: isActive ? "2.2 1 0" : "1 1 0", minWidth:0, height:32,
+                padding: isActive ? "0 8px 0 3px" : 3, justifyContent:"center",
                 background: isActive ? `color-mix(in srgb, ${GREEN} 18%, transparent)` : "transparent",
                 border:"none", cursor:"pointer", borderRadius:11,
                 display:"flex", alignItems:"center", gap:6,
                 position:"relative", fontFamily:"inherit",
               }}>
-                <SecIcon id={sec.icon} color={sec.color} active={isActive} isKava={isKava} size={26}/>
+                <span style={{position:"relative",display:"flex",flexShrink:0}}><SecIcon id={sec.icon} color={sec.color} active={isActive} isKava={isKava} size={26}/>{sec.id === "g_service" && hasFreshErrors && <span style={{position:"absolute",top:-2,right:-3,width:8,height:8,borderRadius:"50%",background:RED,boxShadow:`0 0 6px ${RED}`}}/>}</span>
                 {isActive && <span style={{fontSize:12,fontWeight:800,color:GREEN,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{sec.label}</span>}
-                {sec.id === "g_service" && hasFreshErrors && (
-                  <span style={{position:"absolute",top:1,left:22,width:8,height:8,borderRadius:"50%",background:RED,boxShadow:`0 0 6px ${RED}`}}/>
-                )}
               </button>
             );
           })}
