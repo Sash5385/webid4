@@ -212,7 +212,8 @@ const TAB_TITLES = {
 // і панель не займала пів екрана). Порядок — як у TAB_IDS.
 const PRIMARY_TABS = ["schedule", "journal", "students", "bookings", "chats"];
 
-function BottomNav({ active, onChange, settings, chatUnread, journalUnread, onAdd, onAddLong }) {
+// export — лише для тестової сторінки dev.html (скріншоти без входу)
+export function BottomNav({ active, onChange, settings, chatUnread, journalUnread, onAdd, onAddLong }) {
   const lang = useContext(LangContext);
   const tl = createT(lang);
   const theme = useContext(ThemeContext);

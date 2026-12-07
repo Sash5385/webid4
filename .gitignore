@@ -24,3 +24,6 @@ dist-ssr
 *.sln
 *.sw?
 .claude/
+
+# скріншоти тестової сторінки (scripts/shots.cjs)
+shots/
