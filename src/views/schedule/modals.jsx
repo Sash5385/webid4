@@ -6,6 +6,7 @@ import { db } from "../../firebase";
 import { dbFail } from "../../errorReporter.js";
 import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED } from "../../theme.js";
 import { useFX } from "../../ui";
+import { useWizardKit, WizardHeader } from "../../wizardKit.jsx";
 import { TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
 import { effectivePrice, computeBookingPrice } from "./bookingPrice.js";
 
@@ -1459,14 +1460,9 @@ function PersonalEventModal({ data, onClose, onConfirm }) {
 // NEW BOOKING MODAL — compact bottom sheet
 // ═══════════════════════════════════════════════════════════════
 function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) {
-  const { BG_DEEP, SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI, SHADE, INK, FOG, SHEET, MODAL_R, BTN_R, BTN_GRAD, BTN_TX, BTN_SH } = useContext(ThemeContext);
-  // «Туман»: скляна шторка і один синій акцент замість зелено-золото-синього набору
-  const OKC = FOG ? ACCENT : GREEN;   // прогрес, основна дія, «Новий учень»
-  const SELC = FOG ? ACCENT : GOLD;   // вибраний учень / день, «як минулого»
-  const TIMEC = FOG ? ACCENT : BLUE;  // вибраний час
-  const SEL_BG = (c) => FOG ? BTN_GRAD : c;      // заливка вибраного
-  const SEL_TX = (c) => FOG ? BTN_TX : c;        // текст на вибраному
-  const shade=a=>`rgba(${SHADE},${a})`,ink=a=>`rgba(${INK},${a})`;
+  const { SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI } = useContext(ThemeContext);
+  // Кольори/кнопки/шапка — спільні з майстром нового учня (wizardKit.jsx)
+  const { OKC, SELC, TIMEC, SEL_BG, SEL_TX, BTN, INP, btnSecondary, btnPrimary, card, chip, shade, ink } = useWizardKit();
   const SURFACE_LO = SURF_LO, TEXT_DIM = DIM, TEXT_FAINT = FAINT, SHADOW_OUT = SO, SHADOW_IN = SI;
   const timeStep = data?.freeSnap ? 5 : (settings.snapMin || 30);
   const timeItems = useMemo(()=>{
@@ -1649,18 +1645,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   const next = () => go(skipDT && step === 0 ? 3 : step + 1);
   const prev = () => go(skipDT && step === 3 ? 0 : step - 1);
 
-  // Стилі: симетричні кнопки на всю ширину
   const GRID = (cols, gap = 8) => ({ display:"grid", gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`, gap });
-  const BTN = (x = {}) => ({ width:"100%", minWidth:0, minHeight:46, borderRadius:FOG ? BTN_R : 14, border:`1.5px solid ${BORDER}`,
-    background:SURFACE_LO, color:TEXT, fontFamily:"inherit", fontSize:14, fontWeight:700, cursor:"pointer",
-    boxShadow:SHADOW_OUT, display:"flex", alignItems:"center", justifyContent:"center", gap:8, padding:"8px 12px",
-    transition:"transform .1s, background .12s", ...x });
-  const INP = { width:"100%", boxSizing:"border-box", padding:"11px 13px", borderRadius:14, border:`1.5px solid ${BORDER}`,
-    background:SURFACE_LO, color:TEXT, fontSize:14, fontWeight:600, outline:"none", fontFamily:"inherit" };
-  const btnSecondary = BTN({ minHeight:50, color:TEXT_DIM, fontSize:15, fontWeight:800 });
-  const btnPrimary = (on) => BTN({ minHeight:50, border:"none", fontSize:15, fontWeight:800,
-    background:on ? SEL_BG(`linear-gradient(160deg,${GREEN},#4ade80)`) : SURFACE_LO, color:on ? SEL_TX("#fff") : TEXT_FAINT,
-    boxShadow:on ? (FOG ? BTN_SH : `0 6px 20px ${GREEN}55`) : SHADOW_OUT, cursor:on ? "pointer" : "default" });
   const backBtn = <button onClick={prev} style={btnSecondary}><span>‹</span><span>Назад</span></button>;
   const nextBtn = (on) => <button disabled={!on} onClick={next} style={btnPrimary(on)}><span>Далі</span><span>›</span></button>;
 
@@ -1962,42 +1947,18 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
           onAnimationEnd={closing ? (e)=>{ if (e.target !== e.currentTarget) return; setClosing(false); onClose(); } : undefined}
           style={{
             position:"relative",
-            width:"100%",background:FOG ? SHEET : BG_DEEP,
-            borderRadius:FOG ? MODAL_R : 24,
-            boxShadow:`0 0 0 1px ${FOG ? BORDER : "rgba(34,197,94,0.25)"}, 0 16px 60px ${shade(0.6)}`,
+            width:"100%",...card,
             maxHeight:"88vh",display:"flex",flexDirection:"column",overflow:"hidden",
             pointerEvents: closing || leaving ? "none" : undefined,
             animation: cardAnim,
           }}>
-          <button aria-label="Закрити" onClick={_close} style={{
-            position:"absolute", top:10, right:12, zIndex:5,
-            width:28, height:28, borderRadius:8, border:"none", cursor:"pointer",
-            background:"rgba(239,68,68,0.18)", color:"#ef4444",
-            display:"flex", alignItems:"center", justifyContent:"center",
-            fontSize:14, fontWeight:800, lineHeight:1,
-          }}>✕</button>
-
-          {/* Шапка */}
-          <div {...swipe} style={{
-            padding:"8px 18px 12px",flexShrink:0,touchAction:"none",
-            background:FOG ? `linear-gradient(145deg,${ACCENT}1f,${ACCENT}08)` : "linear-gradient(145deg,rgba(34,197,94,0.12),rgba(22,163,74,0.05))",
-            borderBottom:FOG ? `1px solid ${BORDER}` : "1px solid rgba(34,197,94,0.15)",
-          }}>
-            <div style={{width:36,height:4,borderRadius:2,background:FOG ? ink(0.18) : "rgba(34,197,94,0.35)",margin:"0 auto 8px"}}/>
-            <div style={{padding:"0 36px",textAlign:"center"}}>
-              <div style={{fontSize:17,fontWeight:800,color:TEXT}}><span style={{display:"inline-flex",alignItems:"center",gap:7}}><span style={{fontSize:20}}>{curStep.ic}</span>{curStep.t}</span></div>
-              <div style={{marginTop:5,fontSize:12,fontWeight:700,color:TEXT_FAINT}}>{`Крок ${step+1} з ${STEPS.length}`}</div>
-            </div>
-            <div style={{display:"flex",gap:5,justifyContent:"center",marginTop:8}}>
-              {STEPS.map((s,i)=><span key={s.k} style={{width:24,height:4,borderRadius:2,background:i<=step?OKC:ink(0.08),boxShadow:i<=step?`0 0 6px ${OKC}99`:"none"}}/>)}
-            </div>
-          </div>
+          {/* ✕ і шапка з кроками */}
+          <WizardHeader steps={STEPS} step={step} onClose={_close} swipe={swipe}/>
 
           {chips.length > 0 && (
             <div style={{display:"flex",flexWrap:"wrap",gap:6,justifyContent:"center",padding:"10px 14px 0",flexShrink:0}}>
               {chips.map(([i,v]) => (
-                <button key={i} onClick={()=>go(i)} style={{padding:"4px 10px",borderRadius:FOG ? 99 : 12,border:`1px solid ${BORDER}`,background:SURFACE,boxShadow:SHADOW_OUT,
-                  color:TEXT,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{v}</button>
+                <button key={i} onClick={()=>go(i)} style={{...chip,background:SURFACE,boxShadow:SHADOW_OUT}}>{v}</button>
               ))}
             </div>
           )}
