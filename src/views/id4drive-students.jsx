@@ -173,7 +173,7 @@ function StudentForm({ initial, onSave, onCancel, saveLabel="Зберегти" }
 // (NewBookingModal у schedule/modals.jsx): картка по центру, кроки, «Назад/Далі».
 // У темі «Туман» — скляна шторка і синій акцент.
 // Редагування учня лишається на StudentForm (одне вікно).
-function NewStudentWizard({ initial, onSave, onClose }) {
+function NewStudentWizard({ initial, onSave, onClose, students = [] }) {
   const { BG_DEEP, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, GREEN, SO, SI, FOG, SHEET, MODAL_R, BTN_R, BTN_GRAD, BTN_TX, BTN_SH } = useContext(ThemeContext);
   const { shade, ink } = useFX();
   useBackClose(true, onClose);
@@ -188,6 +188,10 @@ function NewStudentWizard({ initial, onSave, onClose }) {
     { ic: "⚙️", t: "Опції" },
   ];
   const nameOk = (d.name || "").trim().length > 1;
+  // Дубль: той самий номер (останні 9 цифр) у вже існуючого учня
+  const last9 = p => (p || "").replace(/\D/g, "").slice(-9);
+  const key = last9(d.phone);
+  const dupe = key.length === 9 ? students.find(x => last9(x.phone) === key) : null;
   const last = step === STEPS.length - 1;
   const R = FOG ? BTN_R : 14;
   const BTN = (x = {}) => ({ width:"100%", minWidth:0, minHeight:46, borderRadius:R, border:`1.5px solid ${BORDER}`,
@@ -230,7 +234,12 @@ function NewStudentWizard({ initial, onSave, onClose }) {
         <div><div style={LBL}>ІМ'Я *</div>
           <input autoFocus value={d.name || ""} onChange={e => upd("name", e.target.value)} placeholder="Ім'я Прізвище" style={INP}/></div>
         <div><div style={LBL}>ТЕЛЕФОН</div>
-          <input value={d.phone || ""} onChange={e => upd("phone", e.target.value)} placeholder="+380..." inputMode="tel" style={INP}/></div>
+          <input value={d.phone || ""} onChange={e => upd("phone", e.target.value)} placeholder="+380..." inputMode="tel" style={INP}/>
+          {dupe && (
+            <div style={{ fontSize:12, color:"#eab308", background:"rgba(234,179,8,0.12)", border:"1px solid rgba(234,179,8,0.35)", borderRadius:10, padding:"8px 10px", marginTop:8 }}>
+              ⚠️ Учень з цим номером уже є: <b>{dupe.name}</b>
+            </div>
+          )}</div>
         <div><div style={LBL}>EMAIL</div>
           <input value={d.email || ""} onChange={e => upd("email", e.target.value)} placeholder="учень@example.com" inputMode="email" style={INP}/></div>
       </div>
@@ -298,7 +307,7 @@ function NewStudentWizard({ initial, onSave, onClose }) {
             ? <button onClick={onClose} style={BTN({ minHeight:50, color:DIM, fontSize:15, fontWeight:800 })}>Скасувати</button>
             : <button onClick={() => setStep(step - 1)} style={BTN({ minHeight:50, color:DIM, fontSize:15, fontWeight:800 })}><span>‹</span><span>Назад</span></button>}
           {last
-            ? <button disabled={!nameOk || saving} onClick={save} style={primary(nameOk && !saving)}>{saving ? "Збереження…" : "✓ Додати"}</button>
+            ? <button disabled={!nameOk || saving} onClick={save} style={primary(nameOk && !saving)}>{saving ? "Збереження…" : dupe ? "Усе одно додати" : "✓ Додати"}</button>
             : <button disabled={!nameOk} onClick={() => setStep(step + 1)} style={primary(nameOk)}><span>Далі</span><span>›</span></button>}
         </div>
       </div>
@@ -1180,7 +1189,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
       {showNew && createPortal(
         <NewStudentWizard
           initial={{name:prefill?.name||"",phone:prefill?.phone||"+380",discount:0,customPrice:"",notes:"",type:"private",isVip:false,noIntervalLimit:false}}
-          onSave={createStudent} onClose={()=>setShowNew(false)}
+          onSave={createStudent} onClose={()=>setShowNew(false)} students={students}
         />,
         document.body
       )}
