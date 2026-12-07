@@ -1246,21 +1246,20 @@ select{color-scheme:${isKava?"light":"dark"}}
       </div>
 
       {topSlot && createPortal(
-        <div style={{display:"flex",alignItems:"center",gap:4,minWidth:0,flex:1}}>
+        <div style={{display:"flex",alignItems:"center",gap:6,minWidth:0,flex:1}}>
           {GROUPS.map(sec => {
             const isActive = active === sec.id;
             return (
               <button key={sec.id} onClick={()=>switchSection(sec.id)} title={sec.title} aria-label={sec.title} style={{
-                // На всю ширину рядка: активна (з назвою) ширша за інші
-                flex: isActive ? "2.2 1 0" : "1 1 0", minWidth:0, height:32,
-                padding: isActive ? "0 8px 0 3px" : 3, justifyContent:"center",
-                background: isActive ? `color-mix(in srgb, ${GREEN} 18%, transparent)` : "transparent",
-                border:"none", cursor:"pointer", borderRadius:11,
+                // Однакові заповнені плитки на всю ширину; назва групи — у заголовку розділу нижче
+                flex:"1 1 0", minWidth:0, height:34, padding:0, justifyContent:"center",
+                background: isActive ? `color-mix(in srgb, ${GREEN} 20%, ${SURF_LO})` : SURF_LO,
+                border:`1px solid ${isActive ? `color-mix(in srgb, ${GREEN} 55%, transparent)` : BORDER}`,
+                cursor:"pointer", borderRadius:11,
                 display:"flex", alignItems:"center", gap:6,
                 position:"relative", fontFamily:"inherit",
               }}>
                 <span style={{position:"relative",display:"flex",flexShrink:0}}><SecIcon id={sec.icon} color={sec.color} active={isActive} isKava={isKava} size={26}/>{sec.id === "g_service" && hasFreshErrors && <span style={{position:"absolute",top:-2,right:-3,width:8,height:8,borderRadius:"50%",background:RED,boxShadow:`0 0 6px ${RED}`}}/>}</span>
-                {isActive && <span style={{fontSize:12,fontWeight:800,color:GREEN,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{sec.label}</span>}
               </button>
             );
           })}
