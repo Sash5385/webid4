@@ -28,6 +28,8 @@ const SEC_ICON_SVG = {
   surcharges: <><circle cx="12" cy="12" r="9"/><path d="M12 7.5v9M15 9.7c0-1.1-1.2-2-3-2s-3 .9-3 1.9 1.3 1.5 3 1.8c1.7.3 3 .8 3 1.9s-1.2 1.9-3 1.9-3-.9-3-2"/></>,
   push:       <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></>,
   errors:     <><circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16.5v.01"/></>,
+  students:   <><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2.2.6 3.5 2.7 3.5 5.7"/></>,
+  service:    <><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></>,
   reviews:    <><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></>,
 };
 function SecIcon({ id, color, active, isKava, size=34 }) {
@@ -497,7 +499,9 @@ select{color-scheme:${isKava?"light":"dark"}}
   ];
   const updReminder = (idx, patch) => upd("autoReminders", reminders.map((r,i)=>i===idx?{...r,...patch}:r));
 
-  const [active, setActive] = useState("schedule");
+  const [active, setActive] = useState("g_sched");
+  // Розгорнуті розділи всередині групи (за замовчуванням — перший розділ групи)
+  const [openSecs, setOpenSecs] = useState({});
   const [showHint, setShowHint] = useState(false);
   const switchSection = (id) => { setActive(id); setShowHint(false); };
   const license = useLicense();
@@ -755,6 +759,16 @@ select{color-scheme:${isKava?"light":"dark"}}
     { id:"reviews",    icon:"⭐", color:GOLD,   title:"Відгуки учнів",         label:"Відгуки"           },
     { id:"errors",     icon:"🐞", color:RED,    title:"Помилки",               label:"Помилки"           },
   ];
+  // Вкладки нижньої пігулки: розділи згруповані за задачами (5 замість 10).
+  // icon — ключ SEC_ICON_SVG; sections — id розділів із SECTIONS, по порядку.
+  const GROUPS = [
+    { id:"g_sched",    icon:"schedule",   color:BLUE,   title:"Розклад",    label:"Розклад",    sections:["schedule","snap","sticky"] },
+    { id:"g_students", icon:"students",   color:PURPLE, title:"Учні",       label:"Учні",       sections:["restr","queue","reviews"] },
+    { id:"g_pay",      icon:"surcharges", color:GOLD,   title:"Оплата",     label:"Оплата",     sections:["surcharges"] },
+    { id:"g_notify",   icon:"push",       color:GREEN,  title:"Сповіщення", label:"Сповіщення", sections:["push","auto"] },
+    { id:"g_service",  icon:"service",    color:TEAL,   title:"Сервіс",     label:"Сервіс",     sections:["errors"] },
+  ];
+  const hasFreshErrors = errorLog.some(e => e.fresh);
 
   function renderSection(id) {
     const secColor = SECTIONS.find(s=>s.id===id)?.color || ACCENT;
@@ -1157,7 +1171,7 @@ select{color-scheme:${isKava?"light":"dark"}}
   }
 
   const [displayedSection, mosaicPhase] = useMosaicSwitch(active);
-  const activeSec = SECTIONS.find(s => s.id === displayedSection);
+  const activeGroup = GROUPS.find(g => g.id === displayedSection);
 
   const forceUpdate = async () => {
     try {
@@ -1213,10 +1227,10 @@ select{color-scheme:${isKava?"light":"dark"}}
             overflow:"hidden",
           }}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
-              {activeSec && (
-                <div style={{fontSize:14,fontWeight:800,color:activeSec.color,display:"flex",alignItems:"center",gap:8}}>
-                  <span>{activeSec.icon}</span>
-                  <span>{activeSec.title}</span>
+              {activeGroup && (
+                <div style={{fontSize:14,fontWeight:800,color:activeGroup.color,display:"flex",alignItems:"center",gap:8}}>
+                  <SecIcon id={activeGroup.icon} color={activeGroup.color} active size={24}/>
+                  <span>{activeGroup.title}</span>
                 </div>
               )}
               <button onClick={()=>setShowHint(v=>!v)} style={{
@@ -1226,7 +1240,29 @@ select{color-scheme:${isKava?"light":"dark"}}
                 boxShadow:SO,transition:"all .15s",
               }}>💡</button>
             </div>
-            {renderSection(displayedSection)}
+            {activeGroup && activeGroup.sections.length === 1
+              ? renderSection(activeGroup.sections[0])
+              : activeGroup?.sections.map((id, i) => {
+                  const sec = SECTIONS.find(s => s.id === id);
+                  const open = openSecs[id] ?? i === 0;
+                  return (
+                    <div key={id} style={{marginTop: i ? 10 : 0}}>
+                      <button onClick={()=>setOpenSecs(o => ({ ...o, [id]: !open }))} style={{
+                        width:"100%", display:"flex", alignItems:"center", justifyContent:"space-between", gap:8,
+                        padding:"9px 10px", borderRadius:10, border:"none", cursor:"pointer", fontFamily:"inherit",
+                        background:SURF_LO, boxShadow:SI, color:sec?.color || TEXT, fontSize:13, fontWeight:800,
+                        marginBottom: open ? 8 : 0,
+                      }}>
+                        <span style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+                          <span>{sec?.icon}</span>
+                          <span style={{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{sec?.title}</span>
+                        </span>
+                        <span style={{color:DIM,fontSize:11,flexShrink:0}}>{open ? "▲" : "▼"}</span>
+                      </button>
+                      {open && renderSection(id)}
+                    </div>
+                  );
+                })}
             <MosaicOverlay phase={mosaicPhase} tileColor={SURFACE}/>
           </div>
         </div>
@@ -1261,7 +1297,7 @@ select{color-scheme:${isKava?"light":"dark"}}
             display:"flex", gap:2, padding:3,
             pointerEvents:"auto",
           }}>
-            {SECTIONS.map(sec => {
+            {GROUPS.map(sec => {
               const isActive = active === sec.id;
               return (
                 <button key={sec.id} onClick={()=>switchSection(sec.id)} title={sec.title} style={{
@@ -1271,7 +1307,10 @@ select{color-scheme:${isKava?"light":"dark"}}
                   display:"flex", flexDirection:"column", alignItems:"center", gap:4,
                   position:"relative", fontFamily:"inherit",
                 }}>
-                  <SecIcon id={sec.id} color={sec.color} active={isActive} isKava={isKava}/>
+                  <SecIcon id={sec.icon} color={sec.color} active={isActive} isKava={isKava}/>
+                  {sec.id === "g_service" && hasFreshErrors && (
+                    <span style={{position:"absolute",top:5,left:"calc(50% + 12px)",width:8,height:8,borderRadius:"50%",background:RED,boxShadow:`0 0 6px ${RED}`}}/>
+                  )}
                   <span style={{
                     fontSize:9, fontWeight:700,
                     color: isActive ? GREEN : (isKava ? DIM : FAINT),
