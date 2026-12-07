@@ -13,7 +13,7 @@ import { computeDayUpdatesFor } from "./schedule/autoSlots.jsx";
 
 import { VirtualCols, ActionFan, LessonRatePanel, phoneDigits, ICON_VIBER, ICON_TG } from "./schedule/widgets.jsx";
 
-function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bookings, setBookings, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent }) {
+function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bookings, setBookings, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, newBookingReq, onNewBookingHandled }) {
   const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, BLUE, GREEN, RED, SO, SI, STRIPE_A, STRIPE_B, GLOW, SHADE, INK, FOG, SHEET } = useContext(ThemeContext);
   const isLight = !FOG && BG !== "#1c1d21";
   const { glow, shade, ink } = useFX();
@@ -612,6 +612,14 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   const [bubbleData, setBubbleData] = useState(null);
   const [addSlotPos, setAddSlotPos] = useState(null); // { dateStr, startMin, clientX, clientY }
   const [formData, setFormData] = useState(null);
+  // Кнопка «+» у нижній панелі — повний майстер нового запису (як «+ Запис» у шапці)
+  useEffect(() => {
+    if (!newBookingReq) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFormData({ day: 0, startMin: null, full: true });
+    onNewBookingHandled?.();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newBookingReq]);
   const [createSlotData, setCreateSlotData] = useState(null); // {day, startMin}
   const [localSelectedBooking, setLocalSelectedBooking] = useState(null);
   const [todayDir, setTodayDir] = useState(null);

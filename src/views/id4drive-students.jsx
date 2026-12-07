@@ -790,7 +790,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
 }
 
 // ─── MAIN ────────────────────────────────────────────────────────
-export default function StudentsView({ studentJump, onStudentJumpHandled, bookings=[], settings } = {}) {
+export default function StudentsView({ studentJump, onStudentJumpHandled, bookings=[], settings, newStudentReq, onNewStudentHandled } = {}) {
   const { BG_DEEP, SURFACE, SURF_HI, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, SO, SI } = useContext(ThemeContext);
   const { ink } = useFX();
 
@@ -812,6 +812,15 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   const [sortMode,     setSortMode]     = useState("name");
   const [loading,      setLoading]      = useState(true);
   const [showNew,      setShowNew]      = useState(false);
+  // Довге натискання «+» у нижній панелі — одразу вікно нового учня
+  // (одноразовий міст «подія з батька → відкрити вікно», тому setState в ефекті свідомий)
+  useEffect(() => {
+    if (!newStudentReq) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setShowNew(true);
+    onNewStudentHandled?.();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newStudentReq]);
   const [prefill,      setPrefill]      = useState(null);
   const [autoOpenHistory, setAutoOpenHistory] = useState(false);
   useBackClose(showNew, () => setShowNew(false));

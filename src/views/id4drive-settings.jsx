@@ -1283,7 +1283,8 @@ select{color-scheme:${isKava?"light":"dark"}}
 
       {createPortal(
         <div ref={railRef} style={{
-          position:"fixed", left:0, right:0, bottom:navH, zIndex:50,
+          // +18 — кнопка «+» навбару виступає над ним на 18px, пігулка не має її перекривати
+          position:"fixed", left:0, right:0, bottom:navH + 18, zIndex:50,
           padding:"6px 3px 0", pointerEvents:"none",
         }}>
           <div style={{
@@ -1358,7 +1359,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       <div onClick={forceUpdate} style={{textAlign:"center",padding:"8px 0 2px",color:FAINT,fontSize:13,fontWeight:600,letterSpacing:0.5,cursor:"pointer"}}>
         {APP_VERSION}
       </div>
-      <div style={{height:railH + 16}}/>
+      <div style={{height:railH + 16 + 18}}/>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense, createContext, useContext } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense, createContext, useContext } from "react";
 import { ref, onValue, update, remove, get } from "firebase/database";
 import { db, registerAdminFCM, onAdminForegroundMessage } from "./firebase";
 import { useAdminAuth, LoginScreen } from "./AdminAuth";
@@ -7,6 +7,7 @@ import { useLicense, isLicenseBlocked } from "./hooks/useLicense"
 import { setGlobalLang, createT } from "./lang";
 import { ThemeContext, getTheme } from "./theme.js";
 import { FOG_STYLE } from "./uiStyles";
+import { useBackClose } from "./ui";
 import { useMosaicSwitch, MosaicOverlay } from "./mosaic";
 import { APP_VERSION } from "./version.js";
 import { readUiScale, uiScaleZoom, UI_SCALE_EVENT } from "./uiScale.js";
@@ -207,13 +208,62 @@ const TAB_TITLES = {
 
 
 // ─── BOTTOM NAV ──────────────────────────────────────────────────
-function BottomNav({ active, onChange, settings, chatUnread, journalUnread }) {
+// Головні вкладки завжди внизу; решта — у меню «Ще» (щоб підписи не обрізались
+// і панель не займала пів екрана). Порядок — як у TAB_IDS.
+const PRIMARY_TABS = ["schedule", "journal", "students", "bookings", "chats"];
+
+function BottomNav({ active, onChange, settings, chatUnread, journalUnread, onAdd, onAddLong }) {
   const lang = useContext(LangContext);
   const tl = createT(lang);
   const theme = useContext(ThemeContext);
   const isKava = settings?.theme === "light";
   const tabIcons = isKava ? makeTabIcons(INACTIVE_KAVA) : TabIcons;
   const visible = TAB_IDS.filter(t => settings?.navTabs?.includes(t.id) ?? true);
+  const primary = visible.filter(t => PRIMARY_TABS.includes(t.id));
+  const more = visible.filter(t => !PRIMARY_TABS.includes(t.id));
+  // «+» рівно по центру: ліворуч половина кнопок (з урахуванням «Ще»)
+  const leftN = Math.min(primary.length, Math.ceil((primary.length + (more.length > 0 ? 1 : 0)) / 2));
+  const [moreOpen, setMoreOpen] = useState(false);
+  // «+»: тап — новий запис, довге натискання (0.5 с) — новий учень
+  const pressTimer = useRef(null);
+  const longFired = useRef(false);
+  const [pressing, setPressing] = useState(false); // візуальний відгук (на iPhone вібрації немає)
+  // Вузькі екрани (iPhone SE, 320–359px): компактніші іконки/підписи, щоб слова не обрізались
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 360);
+  useEffect(() => {
+    const on = () => setNarrow(window.innerWidth < 360);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const iconS = narrow ? 30 : 34;
+  // Одноразова підказка про довге натискання «+» (показуємо через 1.5 с, ховаємо через 8 с або після дії)
+  const HINT_KEY = "nav_add_hint_seen";
+  const [hint, setHint] = useState(false);
+  const dismissHint = () => { setHint(false); try { localStorage.setItem(HINT_KEY, "1"); } catch { /* приватний режим */ } };
+  useEffect(() => {
+    if (!onAddLong) return;
+    let seen = false;
+    try { seen = !!localStorage.getItem(HINT_KEY); } catch { /* ігноруємо */ }
+    if (seen) return;
+    const t1 = setTimeout(() => setHint(true), 1500);
+    const t2 = setTimeout(() => { setHint(false); try { localStorage.setItem(HINT_KEY, "1"); } catch { /* ігноруємо */ } }, 9500);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [onAddLong]);
+  const pressStart = () => {
+    longFired.current = false;
+    clearTimeout(pressTimer.current);
+    setPressing(true);
+    if (hint) dismissHint();
+    if (!onAddLong) return;
+    pressTimer.current = setTimeout(() => {
+      longFired.current = true;
+      navigator.vibrate?.(30);
+      setMoreOpen(false);
+      onAddLong();
+    }, 500);
+  };
+  const pressEnd = () => { clearTimeout(pressTimer.current); setPressing(false); };
+  useBackClose(moreOpen, () => setMoreOpen(false)); // «Назад» закриває меню «Ще»
 
   // "Щільний ряд скляних чипів" (обраний варіант дизайну) — компактні чипи в
   // напівпрозорій рамці; активна вкладка підсвічується зеленим (theme.GREEN),
@@ -222,8 +272,41 @@ function BottomNav({ active, onChange, settings, chatUnread, journalUnread }) {
   const navShadow = isKava
     ? "0 8px 24px rgba(92,42,26,0.14)"
     : "0 8px 24px rgba(0,0,0,0.45)";
-  const labelInactive = isKava ? theme.DIM : FAINT;
+  const labelInactive = theme.DIM; // DIM замість FAINT — читабельніше на сонці
   const activeBg = `color-mix(in srgb, ${theme.GREEN} 18%, transparent)`;
+  const badgeOf = id => id === 'chats' ? chatUnread : id === 'journal' ? journalUnread : 0;
+
+  const Badge = ({ n }) => n > 0 ? (
+    <div style={{
+      position:"absolute",top:-4,right:-6,
+      background:theme.ACCENT,color:"#fff",borderRadius:10,
+      padding:"1px 5px",fontSize:12,fontWeight:800,
+      boxShadow:`0 0 8px ${theme.ACCENT}88`,lineHeight:1.3
+    }}>{n > 99 ? "99+" : n}</div>
+  ) : null;
+
+  const activeInMore = more.find(t => t.id === active);
+  const moreBadge = more.reduce((a, t) => a + (badgeOf(t.id) || 0), 0);
+  const pick = id => { setMoreOpen(false); onChange(id); };
+
+  const tabBtn = (key, isActive, icon, label, badge, onClick) => (
+    <button key={key} onClick={onClick} aria-label={label} style={{
+      flex:"1 1 0",minWidth:0,padding:narrow ? "8px 0 7px" : "8px 2px 7px",
+      background: isActive ? activeBg : "transparent",
+      border:"none",cursor:"pointer",borderRadius:11,
+      display:"flex",flexDirection:"column",alignItems:"center",gap:4,
+      position:"relative",fontFamily:"inherit"
+    }}>
+      <div style={{position:"relative"}}>{icon}<Badge n={badge}/></div>
+      <span style={{fontSize:narrow ? 10 : 12,letterSpacing:narrow ? -0.3 : 0,fontWeight:700,color:isActive?theme.GREEN:labelInactive,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"}}>{label}</span>
+    </button>
+  );
+
+  const moreIcon = (s, isActive) => (
+    <I3 s={s} r={s*0.3} gr={isActive ? "linear-gradient(165deg,#a78bfa,#7c3aed)" : (isKava ? INACTIVE_KAVA : INACTIVE_DARK)}>
+      <svg width={s*.55} height={s*.55} viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
+    </I3>
+  );
 
   return (
     <div id="app-bottomnav" style={{
@@ -233,40 +316,92 @@ function BottomNav({ active, onChange, settings, chatUnread, journalUnread }) {
       zIndex:50,
       pointerEvents:"none",
     }}>
+      {moreOpen && (
+        <div onClick={()=>setMoreOpen(false)} style={{
+          position:"fixed",inset:0,zIndex:60,background:"rgba(0,0,0,0.45)",
+          pointerEvents:"auto",display:"flex",alignItems:"flex-end",
+        }}>
+          <div onClick={e=>e.stopPropagation()} style={{
+            width:"100%",margin:"0 3px calc(84px + env(safe-area-inset-bottom, 0px))",
+            background: isKava ? "#efe3cf" : theme.SURFACE,
+            borderRadius:18,border:`1px solid ${theme.BORDER}`,boxShadow:navShadow,
+            padding:"12px 8px 8px",
+          }}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 4px 8px 8px"}}>
+              <div style={{fontSize:13,fontWeight:800,color:theme.DIM}}>{lang === "en" ? "More" : "Ще розділи"}</div>
+              <button onClick={()=>setMoreOpen(false)} aria-label="Закрити" style={{width:32,height:32,borderRadius:9,border:"none",background:"rgba(239,68,68,0.18)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"#ef4444",fontSize:15,fontWeight:800,flexShrink:0,fontFamily:"inherit",padding:0}}>✕</button>
+            </div>
+            {/* Плитки однакового розміру; неповний останній рядок центруємо — симетрія для будь-якої кількості */}
+            <div style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:8,padding:"2px 4px 4px"}}>
+              {more.map(t => {
+                const isActive = active === t.id;
+                return (
+                  <button key={t.id} onClick={()=>pick(t.id)} style={{
+                    width:"calc((100% - 16px) / 3)",minWidth:0,boxSizing:"border-box",
+                    padding:"12px 4px 10px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",
+                    background: isActive ? activeBg : navBg,
+                    border:`1px solid ${isActive ? `color-mix(in srgb, ${theme.GREEN} 45%, transparent)` : theme.BORDER}`,
+                    display:"flex",flexDirection:"column",alignItems:"center",gap:6,position:"relative",
+                  }}>
+                    <div style={{position:"relative"}}>{tabIcons[t.id]?.(40,isActive)}<Badge n={badgeOf(t.id)}/></div>
+                    <span style={{fontSize:13,fontWeight:700,color:isActive?theme.GREEN:theme.TEXT,maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{tl(t.lk)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       <div style={{
         background:navBg,
         borderRadius:16,
         border:`1px solid ${theme.BORDER}`,
         boxShadow:navShadow,
-        display:"flex", gap:2, padding:3,
+        display:"flex", gap:narrow ? 0 : 2, padding:3,
         pointerEvents:"auto",
+        position:"relative", zIndex:61,
       }}>
-        {visible.map(t=>{
-          const isActive = active===t.id;
-          const badgeCount = t.id === 'chats' ? chatUnread : t.id === 'journal' ? journalUnread : t.badge;
-          return (
-          <button key={t.id} onClick={()=>onChange(t.id)} style={{
-            flex:"1 1 0",minWidth:0,padding:"8px 2px 7px",
-            background: isActive ? activeBg : "transparent",
-            border:"none",cursor:"pointer",borderRadius:11,
-            display:"flex",flexDirection:"column",alignItems:"center",gap:4,
-            position:"relative"
-          }}>
-            <div style={{position:"relative"}}>
-              {tabIcons[t.id]?.(34,isActive)}
-              {badgeCount > 0 && (
-                <div style={{
-                  position:"absolute",top:-4,right:-4,
-                  background:theme.ACCENT,color:"#fff",borderRadius:10,
-                  padding:"1px 5px",fontSize:9,fontWeight:800,
-                  boxShadow:`0 0 8px ${theme.ACCENT}88`,lineHeight:1.4
-                }}>{badgeCount}</div>
-              )}
-            </div>
-            <span style={{fontSize:9,fontWeight:700,color:isActive?theme.GREEN:labelInactive,whiteSpace:"nowrap"}}>{tl(t.lk)}</span>
-          </button>
-          );
-        })}
+        {primary.slice(0, leftN).map(t => tabBtn(t.id, active === t.id, tabIcons[t.id]?.(iconS, active === t.id), tl(t.lk), badgeOf(t.id), () => pick(t.id)))}
+        {/* «+» по центру — новий запис */}
+        {onAdd && (
+          <div style={{position:"relative",flex:"0 0 auto",display:"flex",alignItems:"center",justifyContent:"center",padding:narrow ? "0 1px" : "0 3px"}}>
+            {hint && !moreOpen && (
+              <div onClick={dismissHint} role="status" style={{
+                position:"absolute",bottom:"calc(100% + 14px)",left:"50%",transform:"translateX(-50%)",
+                whiteSpace:"nowrap",padding:"7px 12px",borderRadius:10,fontSize:12,fontWeight:700,
+                color:theme.TEXT,background:isKava ? "#efe3cf" : theme.SURFACE,border:`1px solid ${theme.BORDER}`,
+                boxShadow:navShadow,cursor:"pointer",
+              }}>
+                {lang === "en" ? "Hold + to add a student" : "Утримайте «+» — новий учень"}
+                <div style={{position:"absolute",left:"50%",bottom:-5,width:8,height:8,background:isKava ? "#efe3cf" : theme.SURFACE,borderRight:`1px solid ${theme.BORDER}`,borderBottom:`1px solid ${theme.BORDER}`,transform:"translateX(-50%) rotate(45deg)"}}/>
+              </div>
+            )}
+            <button
+              onClick={() => { if (longFired.current) { longFired.current = false; return; } if (hint) dismissHint(); setMoreOpen(false); onAdd(); }}
+              onPointerDown={pressStart} onPointerUp={pressEnd} onPointerLeave={pressEnd} onPointerCancel={pressEnd}
+              onContextMenu={e => e.preventDefault()}
+              aria-label={lang === "en" ? "New booking" : "Новий запис"}
+              title={lang === "en" ? "Hold — new student" : "Утримати — новий учень"}
+              style={{
+              WebkitTouchCallout:"none",userSelect:"none",WebkitUserSelect:"none",touchAction:"manipulation",
+              width:narrow ? 46 : 52,height:narrow ? 46 : 52,marginTop:-18,borderRadius:"50%",cursor:"pointer",padding:0,
+              border:`3px solid ${isKava ? "#d4ba96" : theme.BG}`,
+              background:"linear-gradient(165deg,#4ade80,#16a34a)",
+              boxShadow:"0 6px 18px rgba(22,163,74,0.45)",
+              transform: pressing ? "scale(0.88)" : "none", transition:"transform .5s ease-out",
+              display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"inherit",
+            }}>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+        )}
+        {primary.slice(leftN).map(t => tabBtn(t.id, active === t.id, tabIcons[t.id]?.(iconS, active === t.id), tl(t.lk), badgeOf(t.id), () => pick(t.id)))}
+        {more.length > 0 && tabBtn("__more",
+          !!activeInMore || moreOpen,
+          activeInMore ? tabIcons[activeInMore.id]?.(iconS, true) : moreIcon(iconS, moreOpen),
+          activeInMore ? tl(activeInMore.lk) : (lang === "en" ? "More" : "Ще"),
+          moreBadge,
+          () => setMoreOpen(v => !v))}
       </div>
     </div>
   );
@@ -494,12 +629,12 @@ const DEFAULT_SETTINGS = {
 };
 
 // ─── VIEW RENDERER ───────────────────────────────────────────────
-function ViewRenderer({ tab, settings, setSettings, bookings, setBookings, onSlotClick, onEmptySlotClick, openInfos, toggleInfo, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, studentJump, onStudentJumpHandled }) {
-  if (tab === "schedule")  return <ScheduleView settings={settings} setSettings={setSettings} bookings={bookings} setBookings={setBookings} onSlotClick={onSlotClick} onEmptySlotClick={onEmptySlotClick} activeDragIds={activeDragIds} navTo={navTo} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent}/>;
+function ViewRenderer({ tab, settings, setSettings, bookings, setBookings, onSlotClick, onEmptySlotClick, openInfos, toggleInfo, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, studentJump, onStudentJumpHandled, newBookingReq, onNewBookingHandled, newStudentReq, onNewStudentHandled }) {
+  if (tab === "schedule")  return <ScheduleView settings={settings} setSettings={setSettings} bookings={bookings} setBookings={setBookings} onSlotClick={onSlotClick} onEmptySlotClick={onEmptySlotClick} activeDragIds={activeDragIds} navTo={navTo} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} newBookingReq={newBookingReq} onNewBookingHandled={onNewBookingHandled}/>;
   if (tab === "settings")  return <SettingsView settings={settings} setSettings={setSettings}/>;
   if (tab === "bookings")  return <BookingsView settings={settings} bookings={bookings}/>;
   if (tab === "queue")     return <QueueView settings={settings}/>;
-  if (tab === "students")  return <StudentsView studentJump={studentJump} onStudentJumpHandled={onStudentJumpHandled} bookings={bookings} settings={settings}/>;
+  if (tab === "students")  return <StudentsView studentJump={studentJump} onStudentJumpHandled={onStudentJumpHandled} bookings={bookings} settings={settings} newStudentReq={newStudentReq} onNewStudentHandled={onNewStudentHandled}/>;
   if (tab === "services")  return <ServicesView/>;
   if (tab === "chats")     return <ChatsView/>;
   if (tab === "templates") return <TemplatesView/>;
@@ -586,6 +721,8 @@ export default function App() {
   const [bookings,   setBookings] = useState(INITIAL_BOOKINGS);
   const [selectedBooking,  setSelectedBooking]  = useState(null);
   const [newBookingData,   setNewBookingData]    = useState(null);
+  const [newBookingReq, setNewBookingReq] = useState(0); // запит з «+» у нижній панелі
+  const [newStudentReq, setNewStudentReq] = useState(0); // довге натискання «+» — новий учень
   const [chatUnread,    setChatUnread]    = useState(0);
   // Розділено на дві частини — записи-події (bookings) і нові реєстрації
   // учнів (users) — бо це два незалежні onValue-слухачі, і кожен рахує
@@ -1275,12 +1412,14 @@ const pendingDeletesRef = React.useRef(new Set());
         }}>
           <div style={displayedTab==="schedule" ? {display:"contents"} : {zoom: uiScaleZoom(uiScale)}}>
           <Suspense fallback={<Loader/>}>
-            <ViewRenderer tab={displayedTab} settings={settings} setSettings={setSettings} bookings={bookings} setBookings={handleSetBookings} onSlotClick={setSelectedBooking} onEmptySlotClick={setNewBookingData} openInfos={openInfos} toggleInfo={toggleInfo} activeDragIds={activeDragIds} navTo={switchTab} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} studentJump={studentJump} onStudentJumpHandled={()=>setStudentJump(null)}/>
+            <ViewRenderer tab={displayedTab} settings={settings} setSettings={setSettings} bookings={bookings} setBookings={handleSetBookings} onSlotClick={setSelectedBooking} onEmptySlotClick={setNewBookingData} openInfos={openInfos} toggleInfo={toggleInfo} activeDragIds={activeDragIds} navTo={switchTab} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} studentJump={studentJump} onStudentJumpHandled={()=>setStudentJump(null)} newBookingReq={newBookingReq} onNewBookingHandled={()=>setNewBookingReq(0)} newStudentReq={newStudentReq} onNewStudentHandled={()=>setNewStudentReq(0)}/>
           </Suspense>
           </div>
           <MosaicOverlay phase={mosaicPhase} tileColor={theme.BG_IMAGE ? "#d4ba96" : theme.BG} speed={0.5}/>
         </div>
-        <BottomNav active={tab} onChange={switchTab} settings={settings} chatUnread={chatUnread} journalUnread={journalUnread}/>
+        <BottomNav active={tab} onChange={switchTab} settings={settings} chatUnread={chatUnread} journalUnread={journalUnread}
+          onAdd={() => { if (tab !== "schedule") switchTab("schedule"); setNewBookingReq(n => n + 1); }}
+          onAddLong={() => { if (tab !== "students") switchTab("students"); setNewStudentReq(n => n + 1); }}/>
       </div>
       {needRefresh && (
         <div className={`update-banner${isUpdating ? ' update-banner--loading' : ''}`} onClick={updateServiceWorker}>
