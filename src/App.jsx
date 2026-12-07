@@ -6,6 +6,7 @@ import { useAppUpdate } from "./hooks/useAppUpdate"
 import { useLicense, isLicenseBlocked } from "./hooks/useLicense"
 import { setGlobalLang, createT } from "./lang";
 import { ThemeContext, getTheme } from "./theme.js";
+import { SettingsGroupBar, SettingsGroupProvider } from "./settingsBar.jsx";
 import { FOG_STYLE } from "./uiStyles";
 import { useBackClose } from "./ui";
 import { useMosaicSwitch, MosaicOverlay } from "./mosaic";
@@ -108,7 +109,7 @@ function InstallBanner({ theme }) {
   return (
     <div style={{
       position:"fixed", left:12, right:12, bottom:"calc(env(safe-area-inset-bottom,0px) + 76px)", zIndex:200,
-      background:`linear-gradient(145deg,${theme.SURF_HI},${theme.SURFACE})`,
+      background:theme.SHEET || `linear-gradient(145deg,${theme.SURF_HI},${theme.SURFACE})`,
       border:`1px solid ${theme.BORDER}`, borderRadius:16, padding:"12px 14px",
       boxShadow:"0 10px 30px rgba(0,0,0,0.4)",
       display:"flex", alignItems:"center", gap:10,
@@ -565,9 +566,8 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
           <div style={{display:"flex",alignItems:"center",gap:6,flex:1}}>
             {tab !== "settings" && <img src="/icon-192.png" alt="ID4Drive" style={{width:22,height:22,borderRadius:"50%",flexShrink:0,boxShadow:"-2px 3px 8px rgba(0,0,0,0.45)"}}/>}
             {tab === "settings"
-              /* Налаштування: замість назви — кнопки груп (портал із SettingsView).
-                 Різні key: інакше React переюзає той самий div, затирає портал текстом назви → removeChild crash */
-              ? <div key="settings-slot" id="topbar-settings-portal" style={{flex:1,minWidth:0,display:"flex",alignItems:"center"}}/>
+              /* Налаштування: замість назви — кнопки груп (settingsBar.jsx, стан у SettingsGroupProvider) */
+              ? <SettingsGroupBar key="settings-bar" isKava={isKava}/>
               : <div key="title" style={{fontSize:13,fontWeight:800,letterSpacing:-0.3,color:theme.TEXT,flex:1}}>{tabLabel}</div>}
             {/* Портал для кнопки «Місячний календар» — рендериться з Journal/Bookings через createPortal, той самий слот що і в Розкладі */}
             <div id="topbar-key-portal" style={{flex:"0 0 auto",display:"flex",justifyContent:"center",alignItems:"center",minWidth:0}}/>
@@ -1383,6 +1383,7 @@ const pendingDeletesRef = React.useRef(new Set());
   return (
     <ThemeContext.Provider value={theme}>
     <LangContext.Provider value={lang}>
+    <SettingsGroupProvider>
     <>
       <style>{css}</style>
       {dbErrToast && (
@@ -1441,6 +1442,7 @@ const pendingDeletesRef = React.useRef(new Set());
       {settingsLoaded && settings.autoSlots && adminUser && <Suspense fallback={null}><AutoSlots settings={settings} bookings={bookings}/></Suspense>}
       <InstallBanner theme={theme}/>
     </>
+    </SettingsGroupProvider>
     </LangContext.Provider>
     </ThemeContext.Provider>
   );

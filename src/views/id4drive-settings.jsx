@@ -11,43 +11,9 @@ import { createT } from "../lang";
 import { useLicense } from "../hooks/useLicense";
 import { useMosaicSwitch, MosaicOverlay } from "../mosaic";
 import { dbFail } from "../errorReporter.js";
+import { SecIcon, SETTINGS_GROUPS, useSettingsGroup } from "../settingsBar.jsx";
 
 const DAY_NAMES = ["Пн","Вт","Ср","Чт","Пт","Сб","Нд"];
-
-// ─── SECTION RAIL ICONS — той самий "3D pillow" стиль іконок, що й у
-// BottomNav (App.jsx: makeTabIcons/I3): кольоровий градієнт при активній
-// вкладці, темний неактивний фон, глянцевий блік зверху-справа. ───
-const SEC_INACTIVE_GR = { dark:"linear-gradient(135deg,#2e3034,#26282c)", kava:"linear-gradient(135deg,#6b3a22,#4a2210)" };
-const SEC_ICON_SVG = {
-  schedule:   <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></>,
-  snap:       <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
-  restr:      <><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></>,
-  queue:      <><circle cx="12" cy="12" r="9"/><path d="M7.5 12.5l3 3 6-6.5"/></>,
-  sticky:     <><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.3"/></>,
-  auto:       <><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></>,
-  surcharges: <><circle cx="12" cy="12" r="9"/><path d="M12 7.5v9M15 9.7c0-1.1-1.2-2-3-2s-3 .9-3 1.9 1.3 1.5 3 1.8c1.7.3 3 .8 3 1.9s-1.2 1.9-3 1.9-3-.9-3-2"/></>,
-  push:       <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></>,
-  errors:     <><circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16.5v.01"/></>,
-  students:   <><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2.2.6 3.5 2.7 3.5 5.7"/></>,
-  service:    <><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></>,
-  reviews:    <><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></>,
-};
-function SecIcon({ id, color, active, isKava, size=34 }) {
-  const gr = active ? color : (isKava ? SEC_INACTIVE_GR.kava : SEC_INACTIVE_GR.dark);
-  return (
-    <div style={{
-      width:size, height:size, borderRadius:size*0.3, background:gr,
-      display:"inline-flex", alignItems:"center", justifyContent:"center",
-      position:"relative", overflow:"hidden", flexShrink:0,
-      boxShadow:"-2px 3px 8px rgba(0,0,0,0.4),inset 1px 1px 0 rgba(255,255,255,0.2),inset -1px -1px 0 rgba(0,0,0,0.25)",
-    }}>
-      <div style={{position:"absolute",top:0,right:0,width:"60%",height:"50%",background:"radial-gradient(ellipse at top right,rgba(255,255,255,0.35) 0%,transparent 70%)",pointerEvents:"none"}}/>
-      <svg width={size*0.55} height={size*0.55} viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{position:"relative",zIndex:1}}>
-        {SEC_ICON_SVG[id]}
-      </svg>
-    </div>
-  );
-}
 
 // ─── MODULE-LEVEL ATOMS (stable references → no remount on settings change) ───
 
@@ -446,7 +412,7 @@ function WeekScheduleEditor({ weekSchedule, updDay, setWeek, step = 5, setStep }
 // ─── MAIN ────────────────────────────────────────────────────────
 export default function SettingsView({ settings, setSettings }) {
   const [uiScale, setUiScaleLocal] = useState(readUiScale);
-  const { BG_DEEP, SURF_HI, SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, GREEN, BLUE, PURPLE, GOLD, RED, TEAL, SO, SI } = useContext(ThemeContext);
+  const { BG_DEEP, SURF_HI, SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, GREEN, BLUE, PURPLE, GOLD, RED, TEAL, SO, SI, SHEET } = useContext(ThemeContext);
   const lang = useContext(LangContext);
   const t = createT(lang);
   const isKava = settings?.theme === "light";
@@ -486,11 +452,11 @@ select{color-scheme:${isKava?"light":"dark"}}
   ];
   const updReminder = (idx, patch) => upd("autoReminders", reminders.map((r,i)=>i===idx?{...r,...patch}:r));
 
-  const [active, setActive] = useState("g_sched");
+  // Обрана група — у спільному контексті (кнопки малює TopBar у App.jsx, settingsBar.jsx)
+  const { group: active, setGroup: setActive, setAlert } = useSettingsGroup();
   // Розгорнуті розділи всередині групи (за замовчуванням — перший розділ групи)
   const [openSecs, setOpenSecs] = useState({});
   const [showHint, setShowHint] = useState(false);
-  const switchSection = (id) => { setActive(id); setShowHint(false); };
   const license = useLicense();
 
   // ── відгуки учнів ────────────────────────────────────────────
@@ -599,9 +565,6 @@ select{color-scheme:${isKava?"light":"dark"}}
     setInstallPrompt(null);
   };
 
-  // Кнопки груп рендеряться в шапку застосунку (TopBar у App.jsx, слот topbar-settings-portal)
-  const [topSlot, setTopSlot] = useState(null);
-  useEffect(() => { setTopSlot(document.getElementById("topbar-settings-portal")); }, []);
 
   // Дістає date/startMin/durMin з сирого запису бронювання так само, як це
   // робить основний рендер розкладу (processBookingsRef у ScheduleView) —
@@ -737,14 +700,11 @@ select{color-scheme:${isKava?"light":"dark"}}
   ];
   // Вкладки нижньої пігулки: розділи згруповані за задачами (5 замість 10).
   // icon — ключ SEC_ICON_SVG; sections — id розділів із SECTIONS, по порядку.
-  const GROUPS = [
-    { id:"g_sched",    icon:"schedule",   color:BLUE,   title:"Розклад",    label:"Розклад",    sections:["schedule","snap","sticky"] },
-    { id:"g_students", icon:"students",   color:PURPLE, title:"Учні",       label:"Учні",       sections:["restr","queue","reviews"] },
-    { id:"g_pay",      icon:"surcharges", color:GOLD,   title:"Оплата",     label:"Оплата",     sections:["surcharges"] },
-    { id:"g_notify",   icon:"push",       color:GREEN,  title:"Сповіщення", label:"Сповіщення", sections:["push","auto"] },
-    { id:"g_service",  icon:"service",    color:TEAL,   title:"Сервіс",     label:"Сервіс",     sections:["errors"] },
-  ];
+  const GROUP_COLORS = { BLUE, PURPLE, GOLD, GREEN, TEAL };
+  const GROUPS = SETTINGS_GROUPS.map(g => ({ ...g, color: GROUP_COLORS[g.colorKey], label: g.title }));
   const hasFreshErrors = errorLog.some(e => e.fresh);
+  // Червона крапка на «Сервісі» в шапці
+  useEffect(() => { setAlert(hasFreshErrors); }, [hasFreshErrors, setAlert]);
 
   function renderSection(id) {
     const secColor = SECTIONS.find(s=>s.id===id)?.color || ACCENT;
@@ -1178,7 +1138,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       )}
       {dlg && (
         <div onClick={()=>closeDlg(false)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:340,borderRadius:18,padding:18,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,color:TEXT}}>
+          <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:340,borderRadius:18,padding:18,background:SHEET || `linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,color:TEXT}}>
             <div style={{fontSize:14,lineHeight:1.45,marginBottom:16}}>{dlg.text}</div>
             <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
               {dlg.confirm && <button onClick={()=>closeDlg(false)} style={{padding:"9px 16px",borderRadius:10,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>Скасувати</button>}
@@ -1245,27 +1205,6 @@ select{color-scheme:${isKava?"light":"dark"}}
 
       </div>
 
-      {topSlot && createPortal(
-        <div style={{display:"flex",alignItems:"center",gap:6,minWidth:0,flex:1}}>
-          {GROUPS.map(sec => {
-            const isActive = active === sec.id;
-            return (
-              <button key={sec.id} onClick={()=>switchSection(sec.id)} title={sec.title} aria-label={sec.title} style={{
-                // Однакові заповнені плитки на всю ширину; назва групи — у заголовку розділу нижче
-                flex:"1 1 0", minWidth:0, height:34, padding:0, justifyContent:"center",
-                background: isActive ? `color-mix(in srgb, ${GREEN} 20%, ${SURF_LO})` : SURF_LO,
-                border:`1px solid ${isActive ? `color-mix(in srgb, ${GREEN} 55%, transparent)` : BORDER}`,
-                cursor:"pointer", borderRadius:11,
-                display:"flex", alignItems:"center", gap:6,
-                position:"relative", fontFamily:"inherit",
-              }}>
-                <span style={{position:"relative",display:"flex",flexShrink:0}}><SecIcon id={sec.icon} color={sec.color} active={isActive} isKava={isKava} size={26}/>{sec.id === "g_service" && hasFreshErrors && <span style={{position:"absolute",top:-2,right:-3,width:8,height:8,borderRadius:"50%",background:RED,boxShadow:`0 0 6px ${RED}`}}/>}</span>
-              </button>
-            );
-          })}
-        </div>,
-        topSlot
-      )}
 
       {installPrompt && !installed && (
         <button onClick={handleInstallClick} style={{

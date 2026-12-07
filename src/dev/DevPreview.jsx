@@ -11,6 +11,7 @@ import { NewBookingModal } from "../views/schedule/modals.jsx";
 import StudentsView from "../views/id4drive-students.jsx";
 import SettingsView from "../views/id4drive-settings.jsx";
 import { BottomNav, TopBar } from "../App.jsx";
+import { SettingsGroupProvider } from "../settingsBar.jsx";
 
 const q = new URLSearchParams(location.search);
 const scene = q.get("scene") || "booking";
@@ -54,6 +55,6 @@ document.body.style.background = theme.BG;
 createRoot(document.getElementById("root")).render(
   <ThemeContext.Provider value={theme}>
     {fog && <div style={{ position: "fixed", inset: 0, background: FOG_STYLE.wrap }}/>}
-    <Scene/>
+    <SettingsGroupProvider><Scene/></SettingsGroupProvider>
   </ThemeContext.Provider>
 );
