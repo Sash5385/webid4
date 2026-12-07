@@ -324,7 +324,9 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
         }}>
           <div onClick={e=>e.stopPropagation()} style={{
             width:"100%",margin:"0 3px calc(84px + env(safe-area-inset-bottom, 0px))",
-            background: isKava ? "#efe3cf" : theme.SURFACE,
+            // «Туман»: SURFACE напівпрозорий — під панеллю просвічував список; беремо непрозору шторку
+            background: isKava ? "#efe3cf" : (theme.FOG ? theme.SHEET : theme.SURFACE),
+            backdropFilter: theme.FOG ? "blur(14px)" : undefined, WebkitBackdropFilter: theme.FOG ? "blur(14px)" : undefined,
             borderRadius:18,border:`1px solid ${theme.BORDER}`,boxShadow:navShadow,
             padding:"12px 8px 8px",
           }}>
