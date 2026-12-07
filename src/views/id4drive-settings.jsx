@@ -457,19 +457,6 @@ export default function SettingsView({ settings, setSettings }) {
   const askConfirm = (text) => new Promise(resolve => setDlg({ text, confirm: true, resolve }));
   const closeDlg = (v) => { dlg?.resolve?.(v); setDlg(null); };
 
-  // Реальна висота нижнього навбару (BottomNav у App.jsx, id="app-bottomnav"),
-  // щоб друга пігулка (SECTION RAIL) сідала точно над ним через fixed+portal —
-  // "мертво", без залежності від position:sticky в скрол-контейнері вкладки.
-  const [navH, setNavH] = useState(64);
-  useEffect(() => {
-    const el = document.getElementById('app-bottomnav');
-    if (!el) return;
-    const measure = () => setNavH(el.offsetHeight);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
   const css = `
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:2px;background:${BG_DEEP};outline:none;box-shadow:${SI}}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:9px;background:linear-gradient(145deg,${ACC_HI},${ACCENT});cursor:pointer;box-shadow:0 2px 6px rgba(255,90,60,0.5)}
@@ -612,20 +599,9 @@ select{color-scheme:${isKava?"light":"dark"}}
     setInstallPrompt(null);
   };
 
-  // Реальна висота самої пігулки SECTION RAIL — спейсер у потоці має бути
-  // точно такий, інакше фіксована пігулка перекриває низ контенту секції
-  // (накладка при скролі до кінця довгих секцій).
-  const railRef = useRef(null);
-  const [railH, setRailH] = useState(90);
-  useEffect(() => {
-    const el = railRef.current;
-    if (!el) return;
-    const measure = () => setRailH(el.offsetHeight);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [active]);
+  // Кнопки груп рендеряться в шапку застосунку (TopBar у App.jsx, слот topbar-settings-portal)
+  const [topSlot, setTopSlot] = useState(null);
+  useEffect(() => { setTopSlot(document.getElementById("topbar-settings-portal")); }, []);
 
   // Дістає date/startMin/durMin з сирого запису бронювання так само, як це
   // робить основний рендер розкладу (processBookingsRef у ScheduleView) —
@@ -1267,62 +1243,31 @@ select{color-scheme:${isKava?"light":"dark"}}
           </div>
         </div>
 
-        {/* SECTION RAIL — друга пігулка, візуально ідентична нижньому навбару
-            (BottomNav у App.jsx: "скляні чипи" — той самий напівпрозорий фон,
-            радіус, бордер, тінь; активна секція підсвічена зеленою заливкою
-            чипу, без окремої рискою — так само як таби внизу).
-            Рендериться через portal у document.body з position:fixed і
-            bottom:navH (реальна виміряна висота #app-bottomnav) — тому
-            дійсно "мертво" прибита над навбаром і не рухається під час
-            скролу вмісту секції (на відміну від sticky, який пінився лише
-            всередині скрол-контейнера вкладки). Спейсер після версії
-            (не тут!) звільняє місце в потоці — якщо покласти його одразу
-            після PANEL, версія й 40px-спейсер підуть услід за ним і
-            опиняться рівно під фіксованою пігулкою, невидимі. */}
       </div>
 
-      {createPortal(
-        <div ref={railRef} style={{
-          // +18 — кнопка «+» навбару виступає над ним на 18px, пігулка не має її перекривати
-          position:"fixed", left:0, right:0, bottom:navH + 18, zIndex:50,
-          padding:"6px 3px 0", pointerEvents:"none",
-        }}>
-          <div style={{
-            background: isKava ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.04)",
-            backdropFilter:"blur(20px)", WebkitBackdropFilter:"blur(20px)",
-            borderRadius:16,
-            border:`1px solid ${BORDER}`,
-            boxShadow: isKava
-              ? "0 8px 24px rgba(92,42,26,0.14)"
-              : "0 8px 24px rgba(0,0,0,0.45)",
-            display:"flex", gap:2, padding:3,
-            pointerEvents:"auto",
-          }}>
-            {GROUPS.map(sec => {
-              const isActive = active === sec.id;
-              return (
-                <button key={sec.id} onClick={()=>switchSection(sec.id)} title={sec.title} style={{
-                  flex:"1 1 0", minWidth:0, padding:"8px 2px 7px",
-                  background: isActive ? `color-mix(in srgb, ${GREEN} 18%, transparent)` : "transparent",
-                  border:"none", cursor:"pointer", borderRadius:11,
-                  display:"flex", flexDirection:"column", alignItems:"center", gap:4,
-                  position:"relative", fontFamily:"inherit",
-                }}>
-                  <SecIcon id={sec.icon} color={sec.color} active={isActive} isKava={isKava}/>
-                  {sec.id === "g_service" && hasFreshErrors && (
-                    <span style={{position:"absolute",top:5,left:"calc(50% + 12px)",width:8,height:8,borderRadius:"50%",background:RED,boxShadow:`0 0 6px ${RED}`}}/>
-                  )}
-                  <span style={{
-                    fontSize:9, fontWeight:700,
-                    color: isActive ? GREEN : (isKava ? DIM : FAINT),
-                    whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", maxWidth:"100%",
-                  }}>{sec.label}</span>
-                </button>
-              );
-            })}
-          </div>
+      {topSlot && createPortal(
+        <div style={{display:"flex",alignItems:"center",gap:4,minWidth:0,flex:1}}>
+          {GROUPS.map(sec => {
+            const isActive = active === sec.id;
+            return (
+              <button key={sec.id} onClick={()=>switchSection(sec.id)} title={sec.title} aria-label={sec.title} style={{
+                flex: isActive ? "0 1 auto" : "0 0 auto", minWidth:0, height:32,
+                padding: isActive ? "0 10px 0 3px" : 3,
+                background: isActive ? `color-mix(in srgb, ${GREEN} 18%, transparent)` : "transparent",
+                border:"none", cursor:"pointer", borderRadius:11,
+                display:"flex", alignItems:"center", gap:6,
+                position:"relative", fontFamily:"inherit",
+              }}>
+                <SecIcon id={sec.icon} color={sec.color} active={isActive} isKava={isKava} size={26}/>
+                {isActive && <span style={{fontSize:12,fontWeight:800,color:GREEN,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{sec.label}</span>}
+                {sec.id === "g_service" && hasFreshErrors && (
+                  <span style={{position:"absolute",top:1,left:22,width:8,height:8,borderRadius:"50%",background:RED,boxShadow:`0 0 6px ${RED}`}}/>
+                )}
+              </button>
+            );
+          })}
         </div>,
-        document.body
+        topSlot
       )}
 
       {installPrompt && !installed && (
@@ -1359,7 +1304,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       <div onClick={forceUpdate} style={{textAlign:"center",padding:"8px 0 2px",color:FAINT,fontSize:13,fontWeight:600,letterSpacing:0.5,cursor:"pointer"}}>
         {APP_VERSION}
       </div>
-      <div style={{height:railH + 16 + 18}}/>
+      <div style={{height:16}}/>
     </>
   );
 }

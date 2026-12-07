@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS } from "../views/schedule/common.jsx";
 import { NewBookingModal } from "../views/schedule/modals.jsx";
 import StudentsView from "../views/id4drive-students.jsx";
 import SettingsView from "../views/id4drive-settings.jsx";
-import { BottomNav } from "../App.jsx";
+import { BottomNav, TopBar } from "../App.jsx";
 
 const q = new URLSearchParams(location.search);
 const scene = q.get("scene") || "booking";
@@ -31,7 +31,15 @@ function Scene() {
   const [settings, setSettings] = useState(SETTINGS);
   const [tab, setTab] = useState("schedule");
   if (scene === "student") return <div style={{ position: "relative", padding: 14 }}><StudentsView settings={settings} newStudentReq={1} onNewStudentHandled={() => {}}/></div>;
-  if (scene === "settings") return <div style={{ position: "relative", padding: 14 }}><SettingsView settings={settings} setSettings={setSettings}/></div>;
+  if (scene === "settings") return (
+    <div style={{ position: "relative" }}>
+      <TopBar tab="settings" onChange={() => {}} settings={settings} setSettings={setSettings}/>
+      <div style={{ padding: 14 }}><SettingsView settings={settings} setSettings={setSettings}/></div>
+      <div style={{ position: "fixed", left: 0, right: 0, bottom: 0 }}>
+        <BottomNav active="settings" onChange={() => {}} settings={settings} chatUnread={0} journalUnread={0} onAdd={() => {}} onAddLong={() => {}}/>
+      </div>
+    </div>
+  );
   if (scene === "nav") return (
     <div style={{ position: "fixed", left: 0, right: 0, bottom: 0 }}>
       <BottomNav active={tab} onChange={setTab} settings={settings} chatUnread={3} journalUnread={1} onAdd={() => {}} onAddLong={() => {}}/>
