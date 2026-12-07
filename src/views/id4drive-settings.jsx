@@ -702,6 +702,14 @@ select{color-scheme:${isKava?"light":"dark"}}
   // від попередньої версії кнопки очистки, яка хибно видаляла зайняті слоти
   // клієнтських самозаписів (не мали startMin/durMin напряму). Нічого не
   // видаляє — лише дописує/підтверджує зайнятість, безпечно повторювати.
+  // Блок «Сервіс слотів» (Налаштування → Помилки) — згорнутий; статус автозвірки reconcileSlots
+  const [slotSvcOpen, setSlotSvcOpen] = useState(false);
+  const [slotSvc, setSlotSvc] = useState(null);
+  const toggleSlotSvc = () => {
+    const open = !slotSvcOpen;
+    setSlotSvcOpen(open);
+    if (open) get(ref(db, "admin_data/slotReconcile/status")).then(snap => setSlotSvc(snap.val())).catch(() => setSlotSvc(null));
+  };
   const [restoring, setRestoring] = useState(false);
   const [restoreResult, setRestoreResult] = useState(null);
   const runRestoreOccupiedMarkers = async () => {
@@ -821,44 +829,6 @@ select{color-scheme:${isKava?"light":"dark"}}
               <div style={{fontSize:10,color:DIM,opacity:0.7,marginTop:2}}>Увімкнено — кольори слотів розподіляються автоматично. Вимкнено — колір задається вручну в картці учня</div>
             </div>
             <Toggle color={svColor(settings.autoStudentColors !== false)} on={settings.autoStudentColors !== false} onChange={v=>upd("autoStudentColors",v)}/>
-          </div>
-          <div style={{borderRadius:10,padding:"10px",marginTop:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
-            <div style={{fontSize:12,color:DIM,marginBottom:8}}>
-              Видаляє "зайняті" слоти в базі, які не належать жодному активному
-              запису (залишки після тестів/помилок) — по всіх датах одразу.
-            </div>
-            <button onClick={runCleanupOrphanedSlots} disabled={cleaning} style={{
-              width:"100%", padding:"10px", borderRadius:9, border:"none",
-              cursor: cleaning ? "default" : "pointer",
-              background: cleaning ? `linear-gradient(145deg,${SURF_HI},${SURFACE})` : `linear-gradient(145deg,${RED},${RED}cc)`,
-              color:"#fff", fontSize:13, fontWeight:800,
-            }}>
-              {cleaning ? "Очищення..." : "🧹 Очистити сирітські слоти"}
-            </button>
-            {cleanResult !== null && (
-              <div style={{fontSize:11, color:DIM, marginTop:6, textAlign:"center"}}>
-                {cleanResult === "Помилка" ? "Помилка при очищенні" : `Видалено: ${cleanResult}`}
-              </div>
-            )}
-          </div>
-          <div style={{borderRadius:10,padding:"10px",marginTop:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
-            <div style={{fontSize:12,color:DIM,marginBottom:8}}>
-              Відновлює позначки зайнятості для всіх активних записів у базі —
-              нічого не видаляє, лише дописує/підтверджує зайнятість.
-            </div>
-            <button onClick={runRestoreOccupiedMarkers} disabled={restoring} style={{
-              width:"100%", padding:"10px", borderRadius:9, border:"none",
-              cursor: restoring ? "default" : "pointer",
-              background: restoring ? `linear-gradient(145deg,${SURF_HI},${SURFACE})` : `linear-gradient(145deg,${GREEN},${GREEN}cc)`,
-              color:"#fff", fontSize:13, fontWeight:800,
-            }}>
-              {restoring ? "Відновлення..." : "🔄 Відновити позначки зайнятості"}
-            </button>
-            {restoreResult !== null && (
-              <div style={{fontSize:11, color:DIM, marginTop:6, textAlign:"center"}}>
-                {restoreResult === "Помилка" ? "Помилка при відновленні" : `Позначено: ${restoreResult}`}
-              </div>
-            )}
           </div>
         </div>
       );
@@ -1073,6 +1043,58 @@ select{color-scheme:${isKava?"light":"dark"}}
         </div>
             );
           })()}
+          <div style={{marginTop:14}}>
+            <button onClick={toggleSlotSvc} style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 2px",border:"none",background:"none",cursor:"pointer",color:DIM,fontSize:12,fontWeight:800}}>
+              <span>🛠 Сервіс слотів</span><span>{slotSvcOpen ? "▲" : "▼"}</span>
+            </button>
+            {slotSvcOpen && (
+              <div>
+                <div style={{fontSize:11,color:DIM,margin:"0 2px 6px"}}>
+                  Автозвірка кожні 3 год виправляє це сама. {slotSvc?.at
+                    ? `Остання: ${new Date(slotSvc.at).toLocaleString("uk-UA")} · видалено ${slotSvc.freed || 0} · дописано ${slotSvc.blocked || 0}`
+                    : "Ще не запускалась."}
+                </div>
+              <div style={{borderRadius:10,padding:"10px",marginTop:6,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
+                <div style={{fontSize:12,color:DIM,marginBottom:8}}>
+                  Видаляє "зайняті" слоти в базі, які не належать жодному активному
+                  запису (залишки після тестів/помилок) — по всіх датах одразу.
+                </div>
+                <button onClick={runCleanupOrphanedSlots} disabled={cleaning} style={{
+                  width:"100%", padding:"10px", borderRadius:9, border:"none",
+                  cursor: cleaning ? "default" : "pointer",
+                  background: cleaning ? `linear-gradient(145deg,${SURF_HI},${SURFACE})` : `linear-gradient(145deg,${RED},${RED}cc)`,
+                  color:"#fff", fontSize:13, fontWeight:800,
+                }}>
+                  {cleaning ? "Очищення..." : "🧹 Очистити сирітські слоти"}
+                </button>
+                {cleanResult !== null && (
+                  <div style={{fontSize:11, color:DIM, marginTop:6, textAlign:"center"}}>
+                    {cleanResult === "Помилка" ? "Помилка при очищенні" : `Видалено: ${cleanResult}`}
+                  </div>
+                )}
+              </div>
+              <div style={{borderRadius:10,padding:"10px",marginTop:6,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
+                <div style={{fontSize:12,color:DIM,marginBottom:8}}>
+                  Відновлює позначки зайнятості для всіх активних записів у базі —
+                  нічого не видаляє, лише дописує/підтверджує зайнятість.
+                </div>
+                <button onClick={runRestoreOccupiedMarkers} disabled={restoring} style={{
+                  width:"100%", padding:"10px", borderRadius:9, border:"none",
+                  cursor: restoring ? "default" : "pointer",
+                  background: restoring ? `linear-gradient(145deg,${SURF_HI},${SURFACE})` : `linear-gradient(145deg,${GREEN},${GREEN}cc)`,
+                  color:"#fff", fontSize:13, fontWeight:800,
+                }}>
+                  {restoring ? "Відновлення..." : "🔄 Відновити позначки зайнятості"}
+                </button>
+                {restoreResult !== null && (
+                  <div style={{fontSize:11, color:DIM, marginTop:6, textAlign:"center"}}>
+                    {restoreResult === "Помилка" ? "Помилка при відновленні" : `Позначено: ${restoreResult}`}
+                  </div>
+                )}
+              </div>
+              </div>
+            )}
+          </div>
           <div style={{fontSize:12,fontWeight:800,color:DIM,margin:"14px 2px 6px"}}>Журнал помилок</div>
           {showHint && <Info color={RED} title="Помилки" text="Необроблені помилки з адмінки та застосунку учня. Однакові помилки групуються (×N). Журнал зберігається 14 днів."/>}
           {errorLog.length === 0 ? (

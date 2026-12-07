@@ -31,7 +31,7 @@ jobs:
         run: npm run check-shared
 
       - name: Auto-slots + slot rules tests (запис, скасування, перенесення)
-        run: node --test functions/autoSlots.test.js functions/slotRules.test.js
+        run: node --test functions/autoSlots.test.js functions/slotRules.test.js functions/slotReconcile.test.js
 
       - name: Admin booking price tests (ціна запису в адмінці)
         run: node --test tests/bookingPrice.test.mjs

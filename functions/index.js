@@ -1699,6 +1699,32 @@ exports.reportError = onRequest({ region: "europe-west1", cors: true }, async (r
   }
 });
 
+// Кожні 3 години звіряє timeslots з активними записами (slotReconcile.js):
+// видаляє «зайняті» слоти без запису і дописує зайнятість записам без неї.
+// Діє лише на розбіжності, що трималися два прогони поспіль; кандидати й
+// статус — в admin_data/slotReconcile (читає адмінка, Налаштування → Помилки).
+exports.reconcileSlots = onSchedule({ schedule: "every 3 hours", region: "europe-west1", timeoutSeconds: 300 }, async () => {
+  const { planSlotReconcile } = require("./slotReconcile");
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+  const [slotsSnap, bookingsSnap, prevSnap] = await Promise.all([
+    db.ref("timeslots").orderByKey().startAt(today).get(),
+    db.ref("bookings").get(),
+    db.ref("admin_data/slotReconcile/candidates").get(),
+  ]);
+  // Ключі RTDB не можуть містити "/" — кандидати зберігаються як "date|slotId"
+  const prev = {};
+  for (const [k, v] of Object.entries(prevSnap.val() || {})) prev[k.replace("|", "/")] = v;
+  const { updates, candidates, freed, blocked } = planSlotReconcile(slotsSnap.val() || {}, bookingsSnap.val() || {}, today, prev);
+  if (Object.keys(updates).length) await db.ref("/").update(updates);
+  const cand = {};
+  for (const [k, v] of Object.entries(candidates)) cand[k.replace("/", "|")] = v;
+  await db.ref("admin_data/slotReconcile").set({
+    candidates: cand,
+    status: { at: Date.now(), freed, blocked, pending: Object.keys(cand).length },
+  });
+  if (freed || blocked) console.log(`reconcileSlots: freed=${freed} blocked=${blocked}`);
+});
+
 // Щодня прибирає журнал помилок старше 14 діб і лічильники частоти
 exports.cleanupErrorLog = onSchedule({ schedule: "every 24 hours", region: "europe-west1" }, async () => {
   const now = Date.now();
