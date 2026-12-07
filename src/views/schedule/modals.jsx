@@ -1459,7 +1459,13 @@ function PersonalEventModal({ data, onClose, onConfirm }) {
 // NEW BOOKING MODAL — compact bottom sheet
 // ═══════════════════════════════════════════════════════════════
 function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) {
-  const { BG_DEEP, SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI, SHADE, INK } = useContext(ThemeContext);
+  const { BG_DEEP, SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI, SHADE, INK, FOG, SHEET, MODAL_R, BTN_R, BTN_GRAD, BTN_TX, BTN_SH } = useContext(ThemeContext);
+  // «Туман»: скляна шторка і один синій акцент замість зелено-золото-синього набору
+  const OKC = FOG ? ACCENT : GREEN;   // прогрес, основна дія, «Новий учень»
+  const SELC = FOG ? ACCENT : GOLD;   // вибраний учень / день, «як минулого»
+  const TIMEC = FOG ? ACCENT : BLUE;  // вибраний час
+  const SEL_BG = (c) => FOG ? BTN_GRAD : c;      // заливка вибраного
+  const SEL_TX = (c) => FOG ? BTN_TX : c;        // текст на вибраному
   const shade=a=>`rgba(${SHADE},${a})`,ink=a=>`rgba(${INK},${a})`;
   const SURFACE_LO = SURF_LO, TEXT_DIM = DIM, TEXT_FAINT = FAINT, SHADOW_OUT = SO, SHADOW_IN = SI;
   const timeStep = data?.freeSnap ? 5 : (settings.snapMin || 30);
@@ -1645,7 +1651,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
 
   // Стилі: симетричні кнопки на всю ширину
   const GRID = (cols, gap = 8) => ({ display:"grid", gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`, gap });
-  const BTN = (x = {}) => ({ width:"100%", minWidth:0, minHeight:46, borderRadius:14, border:`1.5px solid ${BORDER}`,
+  const BTN = (x = {}) => ({ width:"100%", minWidth:0, minHeight:46, borderRadius:FOG ? BTN_R : 14, border:`1.5px solid ${BORDER}`,
     background:SURFACE_LO, color:TEXT, fontFamily:"inherit", fontSize:14, fontWeight:700, cursor:"pointer",
     boxShadow:SHADOW_OUT, display:"flex", alignItems:"center", justifyContent:"center", gap:8, padding:"8px 12px",
     transition:"transform .1s, background .12s", ...x });
@@ -1653,8 +1659,8 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     background:SURFACE_LO, color:TEXT, fontSize:14, fontWeight:600, outline:"none", fontFamily:"inherit" };
   const btnSecondary = BTN({ minHeight:50, color:TEXT_DIM, fontSize:15, fontWeight:800 });
   const btnPrimary = (on) => BTN({ minHeight:50, border:"none", fontSize:15, fontWeight:800,
-    background:on ? `linear-gradient(160deg,${GREEN},#4ade80)` : SURFACE_LO, color:on ? "#fff" : TEXT_FAINT,
-    boxShadow:on ? `0 6px 20px ${GREEN}55` : SHADOW_OUT, cursor:on ? "pointer" : "default" });
+    background:on ? SEL_BG(`linear-gradient(160deg,${GREEN},#4ade80)`) : SURFACE_LO, color:on ? SEL_TX("#fff") : TEXT_FAINT,
+    boxShadow:on ? (FOG ? BTN_SH : `0 6px 20px ${GREEN}55`) : SHADOW_OUT, cursor:on ? "pointer" : "default" });
   const backBtn = <button onClick={prev} style={btnSecondary}><span>‹</span><span>Назад</span></button>;
   const nextBtn = (on) => <button disabled={!on} onClick={next} style={btnPrimary(on)}><span>Далі</span><span>›</span></button>;
 
@@ -1683,7 +1689,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     go(4);
   };
   const repeatCard = lastSvc && step === (skipDT ? 3 : 1) && (
-    <button onClick={repeatLast} style={BTN({justifyContent:"flex-start",textAlign:"left",marginBottom:12,border:`1.5px solid ${GOLD}66`,background:`${GOLD}14`})}>
+    <button onClick={repeatLast} style={BTN({justifyContent:"flex-start",textAlign:"left",marginBottom:12,border:`1.5px solid ${SELC}66`,background:`${SELC}14`})}>
       <span style={{fontSize:20}}>🔁</span>
       <span style={{display:"flex",flexDirection:"column",minWidth:0}}>
         <span>Повторити минулий запис</span>
@@ -1724,19 +1730,19 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
               setNumPad(v=>!v); setSearch("");
               const el = searchRef.current; if (el) { el.blur(); setTimeout(()=>el.focus(), 30); }
             }} style={{flexShrink:0,minWidth:36,height:28,borderRadius:9,cursor:"pointer",fontFamily:"inherit",
-              border:`1px solid ${numPad ? GREEN : BORDER}`,background:numPad ? `${GREEN}22` : "transparent",
-              color:numPad ? GREEN : TEXT_DIM,fontSize:12,fontWeight:800}}>{numPad ? "АБВ" : "123"}</button>
+              border:`1px solid ${numPad ? OKC : BORDER}`,background:numPad ? `${OKC}22` : "transparent",
+              color:numPad ? OKC : TEXT_DIM,fontSize:12,fontWeight:800}}>{numPad ? "АБВ" : "123"}</button>
           </div>
           <div style={{...GRID(1,6),marginTop:10}}>
             <button onClick={()=>{setSelStudent({id:"new",name:"",phone:""});setNewName(q.length>1&&!qDigits?search.trim():"");setNewPhone(qDigits.length>=9?search.trim():"");setSearch("");}}
-              style={BTN({color:GREEN,border:`1.5px solid ${GREEN}55`,background:`${GREEN}14`})}>
+              style={BTN({color:OKC,border:`1.5px solid ${OKC}55`,background:`${OKC}14`})}>
               <span style={{fontSize:18,lineHeight:1}}>+</span><span>{q.length>1 && !qDigits ? `Додати «${search.trim()}»` : "Новий учень"}</span>
             </button>
             {filtered.map(s => {
               const on = selStudent?.id === s.id;
               return (
                 <button key={s.id} onClick={()=>{setSelStudent(s);setPhone(s.phone);setSearch("");next();}}
-                  style={BTN({justifyContent:"space-between",textAlign:"left",...(on && {border:`1.5px solid ${GOLD}`,background:`${GOLD}1f`})})}>
+                  style={BTN({justifyContent:"space-between",textAlign:"left",...(on && {border:`1.5px solid ${SELC}`,background:`${SELC}1f`})})}>
                   <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{s.name}</span>
                   <span style={{fontSize:12,color:TEXT_FAINT,fontWeight:600,whiteSpace:"nowrap"}}>{s.phone}</span>
                 </button>
@@ -1765,11 +1771,11 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
             next();
           }} style={BTN({minHeight:42,padding:0,flexDirection:"column",gap:3,fontSize:14,fontWeight:800,
             opacity:past?0.22:closed?0.45:1,cursor:past?"default":"pointer",
-            color:sel?"#1a1200":wk?ACCENT:TEXT,
-            ...(sel && {background:`linear-gradient(165deg,${GOLD},#e6a800)`,border:`1.5px solid ${GOLD}`,boxShadow:`0 4px 12px ${GOLD}55`}),
-            ...(isToday && !sel && {border:`1.5px solid ${GOLD}`})})}>
+            color:sel?SEL_TX("#1a1200"):wk?ACCENT:TEXT,
+            ...(sel && {background:SEL_BG(`linear-gradient(165deg,${GOLD},#e6a800)`),border:`1.5px solid ${SELC}`,boxShadow:`0 4px 12px ${SELC}55`}),
+            ...(isToday && !sel && {border:`1.5px solid ${SELC}`})})}>
             <span>{d}</span>
-            <span style={{width:4,height:4,borderRadius:"50%",background:past?"transparent":sel?"#1a1200":free?GREEN:RED}}/>
+            <span style={{width:4,height:4,borderRadius:"50%",background:past?"transparent":sel?SEL_TX("#1a1200"):free?GREEN:RED}}/>
           </button>
         );
       }
@@ -1812,7 +1818,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
                   minHeight:48,padding:0,fontSize:15,fontWeight:800,flexDirection:"column",gap:1,
                   ...(busy && {opacity:0.3,textDecoration:"line-through",cursor:"default",boxShadow:"none"}),
                   ...(lunch && !on && {background:`repeating-linear-gradient(45deg,${ink(0.03)},${ink(0.03)} 6px,${ink(0.08)} 6px,${ink(0.08)} 12px)`,color:TEXT_DIM,boxShadow:"none"}),
-                  ...(on && {background:`linear-gradient(160deg,${BLUE},#3b7ae8)`,border:`1.5px solid ${BLUE}`,color:"#fff",boxShadow:`0 0 14px ${BLUE}77`})})}>
+                  ...(on && {background:SEL_BG(`linear-gradient(160deg,${BLUE},#3b7ae8)`),border:`1.5px solid ${TIMEC}`,color:SEL_TX("#fff"),boxShadow:`0 0 14px ${TIMEC}77`})})}>
                   <span>{t.label}</span>
                   {!busy && t.gap < 600 && <span style={{fontSize:10,fontWeight:700,opacity:on?0.9:0.6}}>{fmtGap(t.gap)}</span>}
                 </button>
@@ -1956,9 +1962,9 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
           onAnimationEnd={closing ? (e)=>{ if (e.target !== e.currentTarget) return; setClosing(false); onClose(); } : undefined}
           style={{
             position:"relative",
-            width:"100%",background:BG_DEEP,
-            borderRadius:24,
-            boxShadow:`0 0 0 1px rgba(34,197,94,0.25), 0 16px 60px ${shade(0.6)}`,
+            width:"100%",background:FOG ? SHEET : BG_DEEP,
+            borderRadius:FOG ? MODAL_R : 24,
+            boxShadow:`0 0 0 1px ${FOG ? BORDER : "rgba(34,197,94,0.25)"}, 0 16px 60px ${shade(0.6)}`,
             maxHeight:"88vh",display:"flex",flexDirection:"column",overflow:"hidden",
             pointerEvents: closing || leaving ? "none" : undefined,
             animation: cardAnim,
@@ -1974,23 +1980,23 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
           {/* Шапка */}
           <div {...swipe} style={{
             padding:"8px 18px 12px",flexShrink:0,touchAction:"none",
-            background:"linear-gradient(145deg,rgba(34,197,94,0.12),rgba(22,163,74,0.05))",
-            borderBottom:"1px solid rgba(34,197,94,0.15)",
+            background:FOG ? `linear-gradient(145deg,${ACCENT}1f,${ACCENT}08)` : "linear-gradient(145deg,rgba(34,197,94,0.12),rgba(22,163,74,0.05))",
+            borderBottom:FOG ? `1px solid ${BORDER}` : "1px solid rgba(34,197,94,0.15)",
           }}>
-            <div style={{width:36,height:4,borderRadius:2,background:"rgba(34,197,94,0.35)",margin:"0 auto 8px"}}/>
+            <div style={{width:36,height:4,borderRadius:2,background:FOG ? ink(0.18) : "rgba(34,197,94,0.35)",margin:"0 auto 8px"}}/>
             <div style={{padding:"0 36px",textAlign:"center"}}>
               <div style={{fontSize:17,fontWeight:800,color:TEXT}}><span style={{display:"inline-flex",alignItems:"center",gap:7}}><span style={{fontSize:20}}>{curStep.ic}</span>{curStep.t}</span></div>
               <div style={{marginTop:5,fontSize:12,fontWeight:700,color:TEXT_FAINT}}>{`Крок ${step+1} з ${STEPS.length}`}</div>
             </div>
             <div style={{display:"flex",gap:5,justifyContent:"center",marginTop:8}}>
-              {STEPS.map((s,i)=><span key={s.k} style={{width:24,height:4,borderRadius:2,background:i<=step?GREEN:ink(0.08),boxShadow:i<=step?`0 0 6px ${GREEN}99`:"none"}}/>)}
+              {STEPS.map((s,i)=><span key={s.k} style={{width:24,height:4,borderRadius:2,background:i<=step?OKC:ink(0.08),boxShadow:i<=step?`0 0 6px ${OKC}99`:"none"}}/>)}
             </div>
           </div>
 
           {chips.length > 0 && (
             <div style={{display:"flex",flexWrap:"wrap",gap:6,justifyContent:"center",padding:"10px 14px 0",flexShrink:0}}>
               {chips.map(([i,v]) => (
-                <button key={i} onClick={()=>go(i)} style={{padding:"4px 10px",borderRadius:12,border:`1px solid ${BORDER}`,background:SURFACE,boxShadow:SHADOW_OUT,
+                <button key={i} onClick={()=>go(i)} style={{padding:"4px 10px",borderRadius:FOG ? 99 : 12,border:`1px solid ${BORDER}`,background:SURFACE,boxShadow:SHADOW_OUT,
                   color:TEXT,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{v}</button>
               ))}
             </div>

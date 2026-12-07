@@ -168,6 +168,144 @@ function StudentForm({ initial, onSave, onCancel, saveLabel="Зберегти" }
   );
 }
 
+// ─── NEW STUDENT WIZARD ──────────────────────────────────────────
+// Покроковий майстер нового учня — той самий вигляд, що й майстер нового запису
+// (NewBookingModal у schedule/modals.jsx): картка по центру, кроки, «Назад/Далі».
+// У темі «Туман» — скляна шторка і синій акцент.
+// Редагування учня лишається на StudentForm (одне вікно).
+function NewStudentWizard({ initial, onSave, onClose }) {
+  const { BG_DEEP, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, GREEN, SO, SI, FOG, SHEET, MODAL_R, BTN_R, BTN_GRAD, BTN_TX, BTN_SH } = useContext(ThemeContext);
+  const { shade, ink } = useFX();
+  useBackClose(true, onClose);
+  const [d, setD] = useState(initial);
+  const upd = (k, v) => setD(x => ({ ...x, [k]: v }));
+  const [step, setStep] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const OKC = FOG ? ACCENT : GREEN;
+  const STEPS = [
+    { ic: "👤", t: "Контакти" },
+    { ic: "💳", t: "Тип і ціна" },
+    { ic: "⚙️", t: "Опції" },
+  ];
+  const nameOk = (d.name || "").trim().length > 1;
+  const last = step === STEPS.length - 1;
+  const R = FOG ? BTN_R : 14;
+  const BTN = (x = {}) => ({ width:"100%", minWidth:0, minHeight:46, borderRadius:R, border:`1.5px solid ${BORDER}`,
+    background:SURF_LO, color:TEXT, fontFamily:"inherit", fontSize:14, fontWeight:700, cursor:"pointer",
+    boxShadow:SO, display:"flex", alignItems:"center", justifyContent:"center", gap:8, padding:"8px 12px", ...x });
+  const INP = { width:"100%", boxSizing:"border-box", padding:"11px 13px", borderRadius:R, border:`1.5px solid ${BORDER}`,
+    background:SURF_LO, color:TEXT, fontSize:14, fontWeight:600, outline:"none", fontFamily:"inherit", boxShadow:SI };
+  const LBL = { fontSize:11, fontWeight:800, color:FAINT, letterSpacing:1, margin:"0 2px 6px" };
+  const primary = (on) => BTN({ minHeight:50, border:"none", fontSize:15, fontWeight:800,
+    background:on ? (FOG ? BTN_GRAD : `linear-gradient(160deg,${GREEN},#4ade80)`) : SURF_LO,
+    color:on ? (FOG ? BTN_TX : "#fff") : FAINT, boxShadow:on ? (FOG ? BTN_SH : `0 6px 20px ${GREEN}55`) : SO,
+    cursor:on ? "pointer" : "default" });
+  const save = async () => {
+    if (!nameOk || saving) return;
+    setSaving(true);
+    try {
+      await onSave({ ...d, phone: normalizePhoneUA(d.phone), email: (d.email || "").trim() || null });
+    } finally { setSaving(false); }
+  };
+  const toggleRow = (key, title, on, offHint, onHint, c) => (
+    <div onClick={() => upd(key, !d[key])} style={{
+      display:"flex", alignItems:"center", justifyContent:"space-between", gap:10,
+      padding:"12px 13px", borderRadius:R, cursor:"pointer",
+      background:on ? `${c}1f` : SURF_LO, border:`1.5px solid ${on ? `${c}88` : BORDER}`,
+    }}>
+      <div style={{ minWidth:0 }}>
+        <div style={{ fontSize:14, fontWeight:800, color:on ? c : TEXT }}>{title}</div>
+        <div style={{ fontSize:12, color:DIM, marginTop:2 }}>{on ? onHint : offHint}</div>
+      </div>
+      <div style={{ width:40, height:22, borderRadius:11, position:"relative", flexShrink:0, background:on ? c : ink(0.1), transition:"background .2s" }}>
+        <div style={{ position:"absolute", top:2, left:on ? 20 : 2, width:18, height:18, borderRadius:9, background:"#fff", transition:"left .2s" }}/>
+      </div>
+    </div>
+  );
+  const num = v => v.replace(/[^\d]/g, "");
+
+  const body = () => {
+    if (step === 0) return (
+      <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+        <div><div style={LBL}>ІМ'Я *</div>
+          <input autoFocus value={d.name || ""} onChange={e => upd("name", e.target.value)} placeholder="Ім'я Прізвище" style={INP}/></div>
+        <div><div style={LBL}>ТЕЛЕФОН</div>
+          <input value={d.phone || ""} onChange={e => upd("phone", e.target.value)} placeholder="+380..." inputMode="tel" style={INP}/></div>
+        <div><div style={LBL}>EMAIL</div>
+          <input value={d.email || ""} onChange={e => upd("email", e.target.value)} placeholder="учень@example.com" inputMode="email" style={INP}/></div>
+      </div>
+    );
+    if (step === 1) return (
+      <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+        <div><div style={LBL}>ТИП</div>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}>
+            {[["private", "🚗 Приватний"], ["school", "🏫 Автошкола"]].map(([k, l]) => {
+              const on = d.type === k;
+              return <button key={k} onClick={() => upd("type", k)} style={BTN(on ? { border:`1.5px solid ${OKC}`, background:`${OKC}1f`, color:OKC } : {})}>{l}</button>;
+            })}
+          </div></div>
+        <div><div style={LBL}>ЗНИЖКА ₴/ГОД</div>
+          <input value={d.discount || ""} onChange={e => upd("discount", num(e.target.value))} placeholder="0" inputMode="numeric" style={INP}/></div>
+        <div><div style={LBL}>ІНДИВІДУАЛЬНА ФІКС. ЦІНА ₴/ГОД</div>
+          <input value={d.customPrice || ""} onChange={e => upd("customPrice", num(e.target.value))} placeholder="Стандартна ціна послуги" inputMode="numeric" style={INP}/></div>
+      </div>
+    );
+    return (
+      <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+        {toggleRow("isVip", "👑 VIP учень", !!d.isVip, "Без доступу до VIP слотів", "Має доступ до VIP слотів", "#a855f7")}
+        {toggleRow("noIntervalLimit", "Без ліміту частоти записів", !!d.noIntervalLimit, "Застосовується загальне обмеження", "Ігнорує обмеження мінімального інтервалу", "#eab308")}
+        <div><div style={LBL}>НОТАТКИ</div>
+          <textarea value={d.notes || ""} onChange={e => upd("notes", e.target.value)} placeholder="Нотатки…" rows={3} style={{ ...INP, resize:"vertical" }}/></div>
+      </div>
+    );
+  };
+
+  return (
+    <div onClick={onClose} style={{ position:"fixed", inset:0, zIndex:200, background:shade(0.55), backdropFilter:"blur(8px)",
+      display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <div onClick={e => e.stopPropagation()} style={{
+        position:"relative", width:"calc(100% - 24px)", maxWidth:440, maxHeight:"88vh",
+        background:FOG ? SHEET : BG_DEEP, borderRadius:FOG ? MODAL_R : 24,
+        boxShadow:`0 0 0 1px ${FOG ? BORDER : "rgba(34,197,94,0.25)"}, 0 16px 60px ${shade(0.6)}`,
+        display:"flex", flexDirection:"column", overflow:"hidden",
+      }}>
+        <button aria-label="Закрити" onClick={onClose} style={{
+          position:"absolute", top:10, right:12, zIndex:5, width:28, height:28, borderRadius:8, border:"none", cursor:"pointer",
+          background:"rgba(239,68,68,0.18)", color:"#ef4444", display:"flex", alignItems:"center", justifyContent:"center",
+          fontSize:14, fontWeight:800, lineHeight:1,
+        }}>✕</button>
+        <div style={{ padding:"8px 18px 12px", flexShrink:0,
+          background:FOG ? `linear-gradient(145deg,${ACCENT}1f,${ACCENT}08)` : "linear-gradient(145deg,rgba(34,197,94,0.12),rgba(22,163,74,0.05))",
+          borderBottom:FOG ? `1px solid ${BORDER}` : "1px solid rgba(34,197,94,0.15)" }}>
+          <div style={{ width:36, height:4, borderRadius:2, background:FOG ? ink(0.18) : "rgba(34,197,94,0.35)", margin:"0 auto 8px" }}/>
+          <div style={{ padding:"0 36px", textAlign:"center" }}>
+            <div style={{ fontSize:17, fontWeight:800, color:TEXT }}><span style={{ display:"inline-flex", alignItems:"center", gap:7 }}><span style={{ fontSize:20 }}>{STEPS[step].ic}</span>{STEPS[step].t}</span></div>
+            <div style={{ marginTop:5, fontSize:12, fontWeight:700, color:FAINT }}>Новий учень · Крок {step + 1} з {STEPS.length}</div>
+          </div>
+          <div style={{ display:"flex", gap:5, justifyContent:"center", marginTop:8 }}>
+            {STEPS.map((x, i) => <span key={i} style={{ width:24, height:4, borderRadius:2, background:i <= step ? OKC : ink(0.08), boxShadow:i <= step ? `0 0 6px ${OKC}99` : "none" }}/>)}
+          </div>
+        </div>
+        {step > 0 && nameOk && (
+          <div style={{ display:"flex", justifyContent:"center", padding:"10px 14px 0", flexShrink:0 }}>
+            <button onClick={() => setStep(0)} style={{ padding:"4px 10px", borderRadius:FOG ? 99 : 12, border:`1px solid ${BORDER}`, background:SURF_LO,
+              color:TEXT, fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:"inherit", maxWidth:"100%", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{d.name}</button>
+          </div>
+        )}
+        <div style={{ flex:1, minHeight:0, overflowY:"auto", padding:"14px 14px 4px" }}>{body()}</div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8, padding:"12px 14px 14px", flexShrink:0 }}>
+          {step === 0
+            ? <button onClick={onClose} style={BTN({ minHeight:50, color:DIM, fontSize:15, fontWeight:800 })}>Скасувати</button>
+            : <button onClick={() => setStep(step - 1)} style={BTN({ minHeight:50, color:DIM, fontSize:15, fontWeight:800 })}><span>‹</span><span>Назад</span></button>}
+          {last
+            ? <button disabled={!nameOk || saving} onClick={save} style={primary(nameOk && !saving)}>{saving ? "Збереження…" : "✓ Додати"}</button>
+            : <button disabled={!nameOk} onClick={() => setStep(step + 1)} style={primary(nameOk)}><span>Далі</span><span>›</span></button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── STUDENT CARD (colorway card) ────────────────────────────────
 function StudentCard({ s, onSelect, settings }) {
   const theme = useContext(ThemeContext);
@@ -918,7 +1056,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
       name:data.name.trim(), phone:data.phone.trim(), type:data.type,
       ...(data.email ? {email:data.email} : {}),
       discount:Number(data.discount)||0, notes:data.notes.trim(), blocked:false,
-      isVip:data.isVip||false, hours:0,
+      isVip:data.isVip||false, noIntervalLimit:data.noIntervalLimit||false, hours:0,
       ...(data.customPrice ? {customPrice:Number(data.customPrice)} : {}),
       createdAt:Date.now(),
     });
@@ -1038,36 +1176,12 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
         document.body
       )}
 
-      {/* New student sheet */}
+      {/* New student wizard */}
       {showNew && createPortal(
-        <div onClick={()=>setShowNew(false)} style={{
-          position:"fixed",inset:0,zIndex:200,background:ink(0.6),
-          display:"flex",alignItems:"flex-end",justifyContent:"center",
-          backdropFilter:"blur(8px)",
-        }}>
-          <div className="sheet" onClick={e=>e.stopPropagation()} style={{
-            position:"relative",
-            width:"100%",maxWidth:480,background:BG_DEEP,
-            borderRadius:"24px 24px 0 0",
-            boxShadow:`0 -2px 0 ${BORDER}, 0 -16px 50px rgba(0,0,0,0.6)`,
-            padding:"12px 16px calc(20px + env(safe-area-inset-bottom))",
-            maxHeight:"88vh",overflowY:"auto",
-          }}>
-            <button onClick={()=>setShowNew(false)} style={{
-              position:"absolute",top:10,right:12,zIndex:5,
-              width:26,height:26,borderRadius:8,border:"none",cursor:"pointer",
-              background:"rgba(239,68,68,0.18)",color:"#ef4444",
-              display:"flex",alignItems:"center",justifyContent:"center",
-              fontSize:13,fontWeight:800,lineHeight:1,
-            }}>✕</button>
-            <div style={{width:38,height:4,borderRadius:2,background:ink(0.12),margin:"0 auto 14px"}}/>
-            <div style={{fontSize:14,fontWeight:800,color:TEXT,marginBottom:12}}>Новий учень</div>
-            <StudentForm
-              initial={{name:prefill?.name||"",phone:prefill?.phone||"+380",discount:0,customPrice:"",notes:"",type:"private",isVip:false,noIntervalLimit:false}}
-              onSave={createStudent} onCancel={()=>setShowNew(false)} saveLabel="Додати"
-            />
-          </div>
-        </div>,
+        <NewStudentWizard
+          initial={{name:prefill?.name||"",phone:prefill?.phone||"+380",discount:0,customPrice:"",notes:"",type:"private",isVip:false,noIntervalLimit:false}}
+          onSave={createStudent} onClose={()=>setShowNew(false)}
+        />,
         document.body
       )}
 
