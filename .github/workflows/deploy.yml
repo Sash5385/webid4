@@ -4,13 +4,25 @@ on:
   push:
     branches:
       - master
+  workflow_dispatch:
+    inputs:
+      skip_e2e:
+        description: 'Аварійний деплой без e2e (лише для термінового хотфіксу)'
+        type: boolean
+        default: false
 
 jobs:
   tests:
     uses: ./.github/workflows/tests.yml
 
+  # Браузерні тести адмінки (Playwright + емулятор БД) — деплой лише якщо зелені
+  e2e:
+    if: ${{ !inputs.skip_e2e }}
+    uses: ./.github/workflows/e2e.yml
+
   build-and-deploy:
-    needs: tests
+    needs: [tests, e2e]
+    if: ${{ !cancelled() && needs.tests.result == 'success' && (needs.e2e.result == 'success' || needs.e2e.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

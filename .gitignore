@@ -27,3 +27,5 @@ dist-ssr
 
 # скріншоти тестової сторінки (scripts/shots.cjs)
 shots/
+dist-e2e
+*-debug.log

@@ -3,11 +3,12 @@ import { getAuth } from "firebase/auth";
 import { getDatabase, ref, set } from "firebase/database";
 import { getMessaging, getToken, onMessage } from "firebase/messaging";
 
+// VITE_FIREBASE_* перевизначають конфіг лише для e2e-збірки (емулятор БД); у проді змінні не задані.
 const firebaseConfig = {
-  apiKey: "AIzaSyDO6-LTuBoNHi6uS5KcOpmBuyvgJSouYpk",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDO6-LTuBoNHi6uS5KcOpmBuyvgJSouYpk",
   authDomain: "id4drive-booking-44182.firebaseapp.com",
-  databaseURL: "https://id4drive-booking-44182-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "id4drive-booking-44182",
+  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL || "https://id4drive-booking-44182-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "id4drive-booking-44182",
   storageBucket: "id4drive-booking-44182.firebasestorage.app",
   messagingSenderId: "815176240686",
   appId: "1:815176240686:web:1cf54d6c465420230199bf"

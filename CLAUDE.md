@@ -14,7 +14,7 @@
 ```bash
 cd /home/user/webid4          && git pull origin master
 cd /home/user/webOlhaDrive    && git pull origin main
-cd /home/user/webID4client    && git pull origin master
+cd /home/user/webID4client    && git pull origin main
 cd /home/user/webOlhaDriveClient && git pull origin main
 ```
 
@@ -461,6 +461,12 @@ git checkout <feature-branch>
   `git push origin HEAD:preview` → workflow «Preview» → тимчасове посилання (7 днів) у Summary запуску.
   У прод — лише після «ок» користувача.
 - Превʼю працює з РЕАЛЬНОЮ базою і продовими функціями — дії в ньому справжні. Функції й правила БД превʼю не деплоїть.
+
+## E2E (блокує деплой)
+
+- `npm run test:e2e` — Playwright + емулятор RTDB зі справжніми правилами, Auth мокається (`tests/e2e/`).
+- Локально: `CHROME_PATH=/opt/pw-browsers/chromium npm run test:e2e`; один сценарій — `E2E_ONLY=<частина назви>`.
+- Нові кнопки для тестів — `data-testid` (майстер запису: `nb-*`).
 
 ## Тестова сторінка (скріншоти без входу)
 

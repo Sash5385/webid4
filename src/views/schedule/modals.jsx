@@ -1646,8 +1646,8 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   const prev = () => go(skipDT && step === 3 ? 0 : step - 1);
 
   const GRID = (cols, gap = 8) => ({ display:"grid", gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`, gap });
-  const backBtn = <button onClick={prev} style={btnSecondary}><span>‹</span><span>Назад</span></button>;
-  const nextBtn = (on) => <button disabled={!on} onClick={next} style={btnPrimary(on)}><span>Далі</span><span>›</span></button>;
+  const backBtn = <button data-testid="nb-back" onClick={prev} style={btnSecondary}><span>‹</span><span>Назад</span></button>;
+  const nextBtn = (on) => <button data-testid="nb-next" disabled={!on} onClick={next} style={btnPrimary(on)}><span>Далі</span><span>›</span></button>;
 
   const clientOk = isNewStudent ? newName.trim().length > 1 : !!selStudent;
 
@@ -1726,7 +1726,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
             {filtered.map(s => {
               const on = selStudent?.id === s.id;
               return (
-                <button key={s.id} onClick={()=>{setSelStudent(s);setPhone(s.phone);setSearch("");next();}}
+                <button key={s.id} data-testid={`nb-student-${s.id}`} onClick={()=>{setSelStudent(s);setPhone(s.phone);setSearch("");next();}}
                   style={BTN({justifyContent:"space-between",textAlign:"left",...(on && {border:`1.5px solid ${SELC}`,background:`${SELC}1f`})})}>
                   <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{s.name}</span>
                   <span style={{fontSize:12,color:TEXT_FAINT,fontWeight:600,whiteSpace:"nowrap"}}>{s.phone}</span>
@@ -1750,7 +1750,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
         const free = !past && timeItems.some(t => slotState(ds, t.value, isToday) === "free");
         const wk = (dt.getDay() + 6) % 7 >= 5;
         cells.push(
-          <button key={ds} disabled={past} onClick={()=>{
+          <button key={ds} data-testid={`nb-day-${ds}`} disabled={past} onClick={()=>{
             setDateOffset(Math.round((dt - today0) / 864e5));
             if (timeVal != null && slotState(ds, timeVal, isToday) !== "free") setTimeVal(null);
             next();
@@ -1799,7 +1799,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
               const busy = t.s === "busy", on = t.value === timeVal && !busy;
               const lunch = lunchOn && t.value >= lS && t.value < lE;
               return (
-                <button key={t.value} disabled={busy} onClick={()=>{setTimeVal(t.value);next();}} style={BTN({
+                <button key={t.value} data-testid={`nb-time-${fmtTime(t.value)}`} disabled={busy} onClick={()=>{setTimeVal(t.value);next();}} style={BTN({
                   minHeight:48,padding:0,fontSize:15,fontWeight:800,flexDirection:"column",gap:1,
                   ...(busy && {opacity:0.3,textDecoration:"line-through",cursor:"default",boxShadow:"none"}),
                   ...(lunch && !on && {background:`repeating-linear-gradient(45deg,${ink(0.03)},${ink(0.03)} 6px,${ink(0.08)} 6px,${ink(0.08)} 12px)`,color:TEXT_DIM,boxShadow:"none"}),
@@ -1819,7 +1819,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
         {activeServices.map(s => {
           const on = s.id === svcId, c = colorOf(s.colorId || (s.type==="school"?"green":"yellow")), ok = fits(s.duration);
           return (
-            <button key={s.id} onClick={()=>{ setSvcId(s.id); setDurSel(null); next(); }}
+            <button key={s.id} data-testid={`nb-svc-${s.id}`} onClick={()=>{ setSvcId(s.id); setDurSel(null); next(); }}
               style={BTN({justifyContent:"space-between",textAlign:"left",
                 ...(on && {background:`${c}1a`,border:`1.5px solid ${c}`,boxShadow:`0 4px 14px ${c}2a`})})}>
               <span style={{width:9,height:9,borderRadius:"50%",background:c,flexShrink:0}}/>
@@ -1910,7 +1910,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     </>;
     if (curStep.k === "fin") return <>
       {backBtn}
-      <button disabled={!canConfirm} onClick={handleConfirm} style={btnPrimary(canConfirm)}><span>Створити</span><span>✓</span></button>
+      <button data-testid="nb-confirm" disabled={!canConfirm} onClick={handleConfirm} style={btnPrimary(canConfirm)}><span>Створити</span><span>✓</span></button>
     </>;
     return <>{backBtn}{nextBtn(curStep.k==="d" || (curStep.k==="t" ? timeVal!=null : !!selSvc))}</>;
   };
@@ -1958,7 +1958,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
           {chips.length > 0 && (
             <div style={{display:"flex",flexWrap:"wrap",gap:6,justifyContent:"center",padding:"10px 14px 0",flexShrink:0}}>
               {chips.map(([i,v]) => (
-                <button key={i} onClick={()=>go(i)} style={{...chip,background:SURFACE,boxShadow:SHADOW_OUT}}>{v}</button>
+                <button key={i} data-testid={`nb-chip-${i}`} onClick={()=>go(i)} style={{...chip,background:SURFACE,boxShadow:SHADOW_OUT}}>{v}</button>
               ))}
             </div>
           )}

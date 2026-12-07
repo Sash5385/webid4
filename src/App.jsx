@@ -108,7 +108,7 @@ function InstallBanner({ theme }) {
 
   return (
     <div style={{
-      position:"fixed", left:12, right:12, bottom:"calc(env(safe-area-inset-bottom,0px) + 76px)", zIndex:200,
+      position:"fixed", left:12, right:12, bottom:"calc(env(safe-area-inset-bottom,0px) + 76px)", zIndex:55, // над навбаром (50), але ПІД модалками — не перекриває їх кнопки
       background:theme.SHEET || `linear-gradient(145deg,${theme.SURF_HI},${theme.SURFACE})`,
       border:`1px solid ${theme.BORDER}`, borderRadius:16, padding:"12px 14px",
       boxShadow:"0 10px 30px rgba(0,0,0,0.4)",
@@ -1212,7 +1212,11 @@ const pendingDeletesRef = React.useRef(new Set());
           Promise.resolve().then(() => {
             const fbKey = b._fbKey || b.id;
             const now = Date.now();
-            update(ref(db, `bookings/${b.userId}/${fbKey}`), { status:'cancelled', cancelledAt:now, cancelledBy:'admin' }).catch(() =>
+            // Особиста подія не має статусу «скасовано» — лише видалення (інакше лишався огризок {status:'cancelled'})
+            const write = b.userId === 'personal'
+              ? remove(ref(db, `bookings/personal/${fbKey}`))
+              : update(ref(db, `bookings/${b.userId}/${fbKey}`), { status:'cancelled', cancelledAt:now, cancelledBy:'admin' });
+            write.catch(() =>
               remove(ref(db, `bookings/${b.userId}/${fbKey}`)).catch(dbFail("App:1013"))
             ).finally(() => setTimeout(() => pendingDeletesRef.current.delete(b.id), 3000));
           });
@@ -1430,6 +1434,8 @@ const pendingDeletesRef = React.useRef(new Set());
         <BottomNav active={tab} onChange={switchTab} settings={settings} chatUnread={chatUnread} journalUnread={journalUnread}
           onAdd={() => { if (tab !== "schedule") switchTab("schedule"); setNewBookingReq(n => n + 1); }}
           onAddLong={() => { if (tab !== "students") switchTab("students"); setNewStudentReq(n => n + 1); }}/>
+        {/* Банер — у тому ж контексті накладання, що й модалки (zIndex 200), тож лежить ПІД ними */}
+        <InstallBanner theme={theme}/>
       </div>
       {needRefresh && (
         <div className={`update-banner${isUpdating ? ' update-banner--loading' : ''}`} onClick={updateServiceWorker}>
@@ -1440,7 +1446,6 @@ const pendingDeletesRef = React.useRef(new Set());
         </div>
       )}
       {settingsLoaded && settings.autoSlots && adminUser && <Suspense fallback={null}><AutoSlots settings={settings} bookings={bookings}/></Suspense>}
-      <InstallBanner theme={theme}/>
     </>
     </SettingsGroupProvider>
     </LangContext.Provider>

@@ -1,0 +1,163 @@
+// E2E адмінки (Chromium iPhone + емулятор RTDB зі справжніми правилами, Auth мокається під UID адміна).
+// Перевіряє розклад і винесені модалки: картка запису, майстер нового запису, меню довгого тапу,
+// опції слота, особиста подія. Запускається з run.cjs всередині `firebase emulators:exec`.
+const { spawn } = require('child_process')
+const path = require('path')
+const L = require('./lib.cjs')
+
+const PORT = 4175
+const URL = `http://localhost:${PORT}`
+const fail = []
+const check = (ok, msg) => { console.log((ok ? '  ✓ ' : '  ✗ ') + msg); if (!ok) fail.push(msg) }
+const noise = /TUNNEL|reCAPTCHA|Failed to load resource|ServiceWorker|google|FCM|messaging/i
+const MONTHS = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня']
+
+async function waitFor(url, ms = 20000) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) { try { if ((await fetch(url)).ok) return } catch { /* ще не піднявся */ } await new Promise(r => setTimeout(r, 300)) }
+  throw new Error('preview не піднявся')
+}
+// withBanner=false — без банера встановлення і підказки «+» (як у користувача, що вже їх бачив)
+async function newPage(browser, errs, { withBanner = false } = {}) {
+  const p = await browser.newPage({ ...L.devices['iPhone 15 Pro Max'] })
+  await L.mockAuth(p)
+  await p.addInitScript(b => { localStorage.setItem('nav_add_hint_seen', '1'); if (!b) localStorage.setItem('pwa_install_offered', '1') }, withBanner)
+  p.on('pageerror', e => { if (!noise.test(e.message)) errs.push('pageerror: ' + e.message) })
+  p.on('console', m => { if (m.type() === 'error' && !noise.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)) })
+  return p
+}
+async function login(p) {
+  await p.goto(URL + '/')
+  await p.locator('input[type=email]').fill(L.EMAIL)
+  await p.locator('input[type=password]').fill('secret1')
+  await p.getByRole('button', { name: /Увійти/ }).first().click()
+  await p.getByRole('button', { name: 'Новий запис' }).first().waitFor({ timeout: 15000 })
+  await p.waitForTimeout(1500)
+}
+// Довгий тап по клітинці розкладу: колонка дати ds, рядок часу time
+async function longTap(p, ds, time) {
+  const d = new Date(ds + 'T12:00:00')
+  const head = await p.getByText(`${d.getDate()} ${MONTHS[d.getMonth()]}`, { exact: true }).first().boundingBox()
+  const row = await p.getByText(time, { exact: true }).first().boundingBox()
+  const x = head.x + head.width / 2, y = row.y + row.height / 2 + 14 // трохи нижче лінії години — всередині слота
+  await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900); await p.mouse.up()
+  await p.waitForTimeout(600)
+}
+const noErrors = errs => check(errs.length === 0, 'немає помилок у консолі' + (errs.length ? ': ' + errs.join(' | ') : ''))
+
+const scenarios = {
+  async 'правила БД діють для адміна'() {
+    await L.seed()
+    check(await L.readAs(L.ADMIN_UID, 'users') === 200, 'адмін читає список учнів')
+    check(await L.readAs('random-student', 'users') === 401, 'учень — ні')
+  },
+
+  async 'розклад і картка запису'(browser) {
+    await L.seed(); const d = L.dayPlus(1); const id = await L.seedBooking(d, '10:00'); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    check(await p.getByText('Петро').first().isVisible(), 'запис учня видно в розкладі')
+    await p.getByText('Петро').first().click()
+    await p.getByRole('button', { name: 'Скасувати запис' }).waitFor({ timeout: 5000 })
+    check(true, 'картка запису (BookingModal) відкрилась')
+    await p.getByRole('button', { name: 'Скасувати запис' }).click()
+    await p.waitForTimeout(1500)
+    const b = await L.read(`bookings/${L.STUDENT}/${id}`)
+    check(b && b.status === 'cancelled', 'запис скасовано адміном')
+    const slot = await L.read(`timeslots/${d}/slot1000`)
+    check(!slot || slot.available !== false, 'слот 10:00 звільнено')
+    noErrors(errs); await p.close()
+  },
+
+  async 'майстер нового запису (з банером встановлення)'(browser) {
+    await L.seed(); const d = L.dayPlus(2); const errs = []
+    const p = await newPage(browser, errs, { withBanner: true }) // регрес: банер перекривав «Далі»/«Створити»
+    await login(p)
+    await p.getByRole('button', { name: 'Новий запис' }).first().click()
+    await p.getByTestId('nb-student-' + L.STUDENT).click()
+    await p.locator('[data-testid^=nb-day-]').first().waitFor({ timeout: 5000 }) // крок дати
+    for (let i = 0; i < 2 && !(await p.getByTestId('nb-day-' + d).count()); i++) await p.getByRole('button', { name: 'Наступний місяць' }).click()
+    await p.getByTestId('nb-day-' + d).click()
+    await p.getByTestId('nb-time-10:00').click()
+    await p.getByTestId('nb-svc-svc1').click()
+    await p.getByTestId('nb-confirm').click({ timeout: 5000 })
+    await p.waitForTimeout(1500)
+    const list = Object.values((await L.read(`bookings/${L.STUDENT}`)) || {})
+    check(list.length === 1, 'створено 1 запис учню')
+    const b = list[0] || {}
+    check(b.date === d && b.time === '10:00' && b.serviceId === 'svc1', `запис на ${d} 10:00, послуга svc1`)
+    check(b.status === 'confirmed' && b.createdBy === 'admin', 'статус confirmed, createdBy=admin')
+    const slot = await L.read(`timeslots/${d}/slot1000`)
+    check(slot && slot.available === false, 'слот 10:00 зайнято')
+    noErrors(errs); await p.close()
+  },
+
+  async 'меню довгого тапу: вільний слот'(browser) {
+    await L.seed(); const d = L.dayPlus(2); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    await longTap(p, d, '14:00')
+    await p.getByRole('button', { name: /Вільний слот/ }).click()
+    await p.waitForTimeout(1200)
+    const slot = await L.read(`timeslots/${d}/slot1400`)
+    check(slot && slot.available === true, 'створено вільний слот 14:00' + (slot ? '' : ' (є: ' + Object.keys((await L.read(`timeslots/${d}`)) || {}).join(',') + ')'))
+    noErrors(errs); await p.close()
+  },
+
+  async 'опції слота: блокування і видалення'(browser) {
+    await L.seed(); const d = L.dayPlus(2); const errs = []
+    await L.put(`timeslots/${d}/slot1400`, { time: '14:00', available: true })
+    const p = await newPage(browser, errs)
+    await login(p)
+    await longTap(p, d, '14:00')
+    await p.getByRole('button', { name: /Заблокувати слот/ }).click()
+    await p.waitForTimeout(1200)
+    let slot = await L.read(`timeslots/${d}/slot1400`)
+    check(slot && slot.adminBlocked === true && slot.available === false, 'слот заблоковано (adminBlocked)')
+    await longTap(p, d, '14:00')
+    await p.getByRole('button', { name: /Видалити слот/ }).click()
+    await p.waitForTimeout(1200)
+    slot = await L.read(`timeslots/${d}/slot1400`)
+    check(!slot, 'слот видалено')
+    noErrors(errs); await p.close()
+  },
+
+  async 'особиста подія'(browser) {
+    await L.seed(); const d = L.dayPlus(2); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    await longTap(p, d, '14:00')
+    await p.getByRole('button', { name: /Особиста подія/ }).click()
+    await p.getByPlaceholder(/Лікар/).fill('Лікар')
+    await p.getByRole('button', { name: 'Зберегти' }).click({ timeout: 5000 })
+    await p.waitForTimeout(1500)
+    const list = Object.values((await L.read('bookings/personal')) || {})
+    check(list.length === 1 && list[0].date === d && list[0].startMin === 840, 'особисту подію збережено на 14:00')
+    // Перегляд події (PersonalEventSheet)
+    const pe = p.locator('.slot-base', { hasText: 'Лікар' }).first()
+    // блок анімований — клік за координатами, без очікування «стабільності»
+    const bb = await pe.boundingBox()
+    await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2)
+    await p.waitForTimeout(800)
+    await p.getByRole('button', { name: 'Видалити подію' }).click({ timeout: 5000 })
+    await p.waitForTimeout(1200)
+    check(!(await L.read('bookings/personal')), 'подію видалено з картки перегляду')
+    noErrors(errs); await p.close()
+  },
+}
+
+;(async () => {
+  const preview = spawn('npx', ['vite', 'preview', '--outDir', 'dist-e2e', '--port', String(PORT), '--strictPort'], { cwd: path.join(__dirname, '../..'), stdio: 'ignore' })
+  const browser = await L.launch()
+  try {
+    await waitFor(URL)
+    const only = process.env.E2E_ONLY
+    for (const [name, fn] of Object.entries(scenarios)) {
+      if (only && !name.includes(only)) continue
+      console.log('Сценарій: ' + name)
+      try { await fn(browser) } catch (e) { fail.push(name + ': ' + e.message.split('\n')[0]); console.error('  ✗ виняток:', e.message.split('\n').slice(0, 3).join(' | ')) }
+    }
+  } finally { await browser.close(); preview.kill() }
+  if (fail.length) { console.error(`\nПровалено: ${fail.length}`); process.exit(1) }
+  console.log('\nE2E: усе ок')
+})()
