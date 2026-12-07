@@ -482,6 +482,49 @@ function DurPicker({ value, onChange, dark, min = 15, max = 480 }) {
   );
 }
 
+// ─── Підтвердження присутності учнем (bookings/…/studentConfirmed) ───
+// Майбутній урок реального учня: «✅ підтвердив» або «⏳ ще ні» + повторне нагадування
+// (push_tasks kind:"confirmReminder" → onPushTask шле push лише тим, хто досі не підтвердив).
+const bookingDateStr = (b) => b.date || (() => {
+  const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() + (b.day || 0));
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+})();
+const isStudentLesson = (b) => !!b && !!b.userId && b.userId !== "personal" && b.userId !== "admin"
+  && !String(b.userId).startsWith("guest_") && b.status !== "cancelled" && b.type !== "vip-slot" && b.status !== "personal";
+function AttendanceRow({ booking, bookings = [] }) {
+  const { TEXT, DIM, GREEN, GOLD } = useContext(ThemeContext);
+  const [sent, setSent] = useState(""); // "one" | "all" — уже надіслано в цьому вікні
+  if (!isStudentLesson(booking)) return null;
+  const ds = bookingDateStr(booking);
+  const start = new Date(`${ds}T00:00:00`); start.setMinutes(booking.startMin || 0);
+  if (start.getTime() < Date.now()) return null; // минулий урок — не актуально
+  const sameDayUnconfirmed = bookings.filter(x => isStudentLesson(x) && !x.studentConfirmed && bookingDateStr(x) === ds);
+  const remind = async (list, kind) => {
+    if (!list.length || sent) return;
+    try {
+      await fbPush(ref(db, "push_tasks"), { kind: "confirmReminder", targets: list.map(x => ({ uid: x.userId, bookingId: x.id })), createdAt: Date.now(), status: "pending" });
+      setSent(kind);
+    } catch (e) { dbFail("modals:confirmReminder")(e); }
+  };
+  const pill = { padding:"6px 10px", borderRadius:10, border:"none", cursor:"pointer", fontFamily:"inherit", fontSize:12, fontWeight:800 };
+  if (booking.studentConfirmed) return (
+    <div data-testid="attendance-ok" style={{ margin:"12px 14px 0", padding:"9px 14px", borderRadius:14, background:`${GREEN}14`, border:`1px solid ${GREEN}40`, fontSize:13, fontWeight:700, color:TEXT }}>
+      ✅ Учень підтвердив присутність
+    </div>
+  );
+  return (
+    <div data-testid="attendance-wait" style={{ margin:"12px 14px 0", padding:"9px 12px 9px 14px", borderRadius:14, background:`${GOLD}12`, border:`1px solid ${GOLD}40`, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
+      <div style={{ flex:"1 1 140px", fontSize:13, fontWeight:700, color:TEXT }}>⏳ Ще не підтвердив</div>
+      {sent ? <div style={{ fontSize:12, fontWeight:700, color:DIM }}>✓ Нагадування надіслано</div> : <>
+        <button data-testid="attendance-remind" onClick={() => remind([booking], "one")} style={{ ...pill, background:`${GOLD}2a`, color:TEXT }}>🔔 Нагадати</button>
+        {sameDayUnconfirmed.length > 1 && (
+          <button data-testid="attendance-remind-all" onClick={() => remind(sameDayUnconfirmed, "all")} style={{ ...pill, background:"transparent", color:DIM, border:`1px solid ${GOLD}40` }}>Усім за день ({sameDayUnconfirmed.length})</button>
+        )}
+      </>}
+    </div>
+  );
+}
+
 function BookingModal({ booking, onClose, onAction, settings, bookings, onViewStudent, mergeInfo, autoTag }) {
   const { BG_DEEP, SURF_HI, SURF_LO, TEXT, DIM, FAINT, ACC_HI, SO, SI, GLOW, SHADE, INK } = useContext(ThemeContext);
   const glow=a=>`rgba(${GLOW},${a})`,shade=a=>`rgba(${SHADE},${a})`,ink=a=>`rgba(${INK},${a})`;
@@ -787,6 +830,8 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
               background:`${GOLD}1f`,color:GOLD,fontSize:13,fontWeight:800,
             }}>{IcoHistory} Історія</button>
           </div>
+
+          <AttendanceRow booking={booking} bookings={bookings}/>
 
           {/* Ціна/час — синя колірна картка (редагувати + дата/час/ціна разом) */}
           {booking.studentNote && (

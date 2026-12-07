@@ -3134,6 +3134,17 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                           pointerEvents:"none",
                         }}>🔔</div>
                       )}
+                      {/* Учень підтвердив присутність (кнопка «Підтверджую» у кабінеті) */}
+                      {b.studentConfirmed && !isPersonal && !isBlock && !isVipSlot && b.status !== "cancelled" && height >= 14 && (
+                        <div data-testid="slot-confirmed" title="Учень підтвердив присутність" style={{
+                          position:"absolute", bottom:3, right:3, zIndex:6,
+                          width:14, height:14, borderRadius:"50%", background:"#22c55e",
+                          display:"flex", alignItems:"center", justifyContent:"center",
+                          boxShadow:`0 1px 3px ${shade(0.5)}`, pointerEvents:"none",
+                        }}>
+                          <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                        </div>
+                      )}
                       {/* Queue badge */}
                       {queueCount > 0 && !isBlock && !isVipSlot && height >= 14 && (
                         <div style={{

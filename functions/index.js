@@ -308,7 +308,7 @@ function matchesReminderBucket(tpl, targetHours) {
 // повернути true при провалі обох каналів, прапорець "відправлено"
 // назавжди заблокував би повторні спроби (той самий клас багу, що вже
 // фіксився для 24г/2г нагадувань).
-async function sendActiveTemplates(uid, triggerId, vars = {}, filterFn = null) {
+async function sendActiveTemplates(uid, triggerId, vars = {}, filterFn = null, pushData = {}) {
   const snap = await db.ref("admin_data/templates").get();
   const list = snap.val();
   if (!Array.isArray(list)) return false;
@@ -332,7 +332,7 @@ async function sendActiveTemplates(uid, triggerId, vars = {}, filterFn = null) {
         }).catch(() => {});
       }
     }
-    const pushed = await pushStudent(uid, tpl.title || "Повідомлення", text, {}).catch(() => false);
+    const pushed = await pushStudent(uid, tpl.title || "Повідомлення", text, pushData).catch(() => false);
     if (pushed) await saveNotification(uid, tpl.title || "Повідомлення", text, "template").catch(() => {});
     if (chatSent || pushed) delivered = true;
   }
@@ -580,6 +580,8 @@ exports.onBookingChanged = onValueWritten(
     if (rescheduled) {
       const blockUpd = await buildRescheduleSlotUpdates(before, after, slotOwnerUid(uid, after));
       if (Object.keys(blockUpd).length) await db.ref("/").update(blockUpd).catch(() => {});
+      // Підтвердження присутності стосувалось старого часу — скидаємо (учень підтвердить новий)
+      if (after.studentConfirmed) await db.ref(`bookings/${uid}/${bookingId}/studentConfirmed`).remove().catch(() => {});
       const oldDate = before.date || "—";
       const oldTime = before.time || "—";
       const body = `Новий час: ${date} о ${time} (було ${oldDate} о ${oldTime})`;
@@ -1224,6 +1226,8 @@ exports.sendLessonReminders = onSchedule(
         });
 
         const reminderVars = { "ім'я": b.studentName || "Учень", "дата": dateFmt, "час": b.time };
+        // Тап по нагадуванню відкриває запис із кнопкою «Підтверджую» (клієнт: BookingsTab, ?confirm=)
+        const confirmUrl = `https://id4drive.pro/cabinet/bookings?confirm=${encodeURIComponent(bookingId)}`;
 
         // 24г нагадування (вікно 23–24г, не в тихі години)
         if (!sent.r24 && !(kyivHour >= 23 || kyivHour < 6)
@@ -1231,12 +1235,12 @@ exports.sendLessonReminders = onSchedule(
           // Позначаємо "відправлено" лише якщо push реально дійшов — інакше
           // (немає токена/помилка) прапорець назавжди блокував би повторні
           // спроби на наступних годинних запусках.
-          const usedTpl24 = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, 24)).catch(() => false);
+          const usedTpl24 = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, 24), { url: confirmUrl }).catch(() => false);
           if (usedTpl24) {
             updates[`sentReminders/${uid}/${bookingId}/r24`] = true;
           } else {
             const pushed = await pushStudent(uid, "🚗 Нагадування про урок", `Завтра о ${b.time} — ${dateFmt}`, {
-              url: "https://id4drive.pro/cabinet/bookings",
+              url: confirmUrl,
             }).catch(() => false);
             if (pushed) {
               await saveNotification(uid, "🚗 Нагадування про урок", `Завтра о ${b.time} — ${dateFmt}`, "reminder");
@@ -1247,12 +1251,12 @@ exports.sendLessonReminders = onSchedule(
 
         // 2г нагадування (вікно 1г45хв–2г, завжди)
         if (!sent.r2 && diffMs >= 105 * 60000 && diffMs <= 120 * 60000) {
-          const usedTpl2 = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, 2)).catch(() => false);
+          const usedTpl2 = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, 2), { url: confirmUrl }).catch(() => false);
           if (usedTpl2) {
             updates[`sentReminders/${uid}/${bookingId}/r2`] = true;
           } else {
             const pushed = await pushStudent(uid, "⏰ Урок через 2 години", `о ${b.time} — ${dateFmt}`, {
-              url: "https://id4drive.pro/cabinet/bookings",
+              url: confirmUrl,
             }).catch(() => false);
             if (pushed) {
               await saveNotification(uid, "⏰ Урок через 2 години", `о ${b.time} — ${dateFmt}`, "reminder");
@@ -1316,6 +1320,27 @@ exports.onPushTask = onValueCreated(
     if (!task || task.status === "sent") return;
     const { date, slots, comment } = task;
     const taskId = event.params.taskId;
+
+    // Адмін: «Нагадати ще раз» тим, хто не підтвердив присутність (targets: [{uid, bookingId}])
+    if (task.kind === "confirmReminder") {
+      const targets = Array.isArray(task.targets) ? task.targets : Object.values(task.targets || {});
+      let sentCount = 0;
+      for (const t of targets) {
+        if (!t || !t.uid || !t.bookingId) continue;
+        const b = (await db.ref(`bookings/${t.uid}/${t.bookingId}`).get()).val();
+        // Уже підтвердив / скасовано — не турбуємо
+        if (!b || b.status === "cancelled" || b.studentConfirmed) continue;
+        const dateFmt = new Date(b.date + "T00:00:00").toLocaleDateString("uk", { day: "numeric", month: "long", weekday: "short" });
+        const title = "🚗 Підтвердіть урок";
+        const body = `${dateFmt} о ${b.time} — натисніть, щоб підтвердити`;
+        const ok = await pushStudent(t.uid, title, body, {
+          url: `https://id4drive.pro/cabinet/bookings?confirm=${encodeURIComponent(t.bookingId)}`,
+        }).catch(() => false);
+        if (ok) { sentCount++; await saveNotification(t.uid, title, body, "reminder").catch(() => {}); }
+      }
+      await db.ref(`push_tasks/${taskId}`).update({ status: "sent", sentCount, sentAt: Date.now() });
+      return;
+    }
 
     const tokenSnap = await db.ref("studentTokens").get();
     const tokened = tokenSnap.exists()

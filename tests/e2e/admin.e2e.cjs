@@ -69,6 +69,27 @@ const scenarios = {
     noErrors(errs); await p.close()
   },
 
+  async 'підтвердження присутності: ✅ у розкладі і «Нагадати»'(browser) {
+    await L.seed(); const d = L.dayPlus(1); const errs = []
+    await L.seedBooking(d, '10:00', 'bk-ok'); await L.put(`bookings/${L.STUDENT}/bk-ok/studentConfirmed`, true)
+    await L.seedBooking(d, '14:00', 'bk-wait')
+    const p = await newPage(browser, errs)
+    await login(p)
+    check(await p.getByTestId('slot-confirmed').count() === 1, 'позначка ✅ лише на підтвердженому записі')
+    await p.screenshot({ path: 'dist-e2e/confirm-schedule.png' })
+    const wait = p.locator('.slot-base', { hasText: 'Петро' }).filter({ hasNot: p.getByTestId('slot-confirmed') }).first()
+    const bb = await wait.boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2)
+    await p.getByTestId('attendance-wait').waitFor({ timeout: 5000 })
+    check(true, 'у картці непідтвердженого — «Ще не підтвердив»')
+    await p.screenshot({ path: 'dist-e2e/confirm-modal.png' })
+    await p.getByTestId('attendance-remind').click()
+    await p.waitForTimeout(1200)
+    const tasks = Object.values((await L.read('push_tasks')) || {})
+    const t = tasks.find(x => x.kind === 'confirmReminder')
+    check(!!t && t.targets.length === 1 && t.targets[0].bookingId === 'bk-wait' && t.targets[0].uid === L.STUDENT, 'нагадування поставлено лише непідтвердженому')
+    noErrors(errs); await p.close()
+  },
+
   async 'майстер нового запису (з банером встановлення)'(browser) {
     await L.seed(); const d = L.dayPlus(2); const errs = []
     const p = await newPage(browser, errs, { withBanner: true }) // регрес: банер перекривав «Далі»/«Створити»
