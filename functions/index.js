@@ -1722,7 +1722,15 @@ exports.reconcileSlots = onSchedule({ schedule: "every 3 hours", region: "europe
     candidates: cand,
     status: { at: Date.now(), freed, blocked, pending: Object.keys(cand).length },
   });
-  if (freed || blocked) console.log(`reconcileSlots: freed=${freed} blocked=${blocked}`);
+  if (freed || blocked) {
+    console.log(`reconcileSlots: freed=${freed} blocked=${blocked}`);
+    // Розбіжність, що трималась два прогони, — ознака бага в логіці запису: повідомляємо адміна
+    const dates = [...new Set(Object.keys(updates).map(k => k.split("/")[1]))].sort();
+    const parts = [];
+    if (freed) parts.push(`видалено зайнятих без запису: ${freed}`);
+    if (blocked) parts.push(`дописано зайнятість записам: ${blocked}`);
+    await pushAdmin("🛠 Автозвірка слотів", `${parts.join(", ")}\nДати: ${dates.slice(0, 5).join(", ")}${dates.length > 5 ? "…" : ""}`).catch(() => {});
+  }
 });
 
 // Щодня прибирає журнал помилок старше 14 діб і лічильники частоти
