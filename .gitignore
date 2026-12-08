@@ -30,3 +30,5 @@ dist-ssr
 shots/
 dist-e2e
 *-debug.log
+# лог емулятора RTDB (e2e, аудит)
+database-debug.log

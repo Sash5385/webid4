@@ -232,10 +232,10 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
   const [pressing, setPressing] = useState(false); // візуальний відгук (на iPhone вібрації немає)
   // Вузькі екрани (iPhone SE, 320–359px): компактніші іконки/підписи, щоб слова не обрізались
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 360);
-  // Типові телефони 360–399px: підписи на крок дрібніші, щоб «Журнал»/«Шаблони» не обрізались
-  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth < 400);
+  // Типові телефони 360–419px: підписи на крок дрібніші, щоб «Журнал»/«Шаблони» не обрізались
+  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth < 420);
   useEffect(() => {
-    const on = () => { setNarrow(window.innerWidth < 360); setCompact(window.innerWidth < 400); };
+    const on = () => { setNarrow(window.innerWidth < 360); setCompact(window.innerWidth < 420); };
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
@@ -302,7 +302,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
       position:"relative",fontFamily:"inherit"
     }}>
       <div style={{position:"relative"}}>{icon}<Badge n={badge}/></div>
-      <span style={{fontSize:narrow ? 10 : compact ? 11 : 12,letterSpacing:narrow ? -0.3 : compact ? -0.2 : 0,fontWeight:700,color:isActive?theme.GREEN:labelInactive,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"}}>{label}</span>
+      <span style={{fontSize:narrow ? 10 : compact ? 10.5 : 12,letterSpacing:narrow || compact ? -0.3 : 0,fontWeight:700,color:isActive?theme.GREEN:labelInactive,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"calc(100% + 4px)"}}>{label}</span>
     </button>
   );
 

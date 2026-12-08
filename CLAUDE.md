@@ -474,3 +474,10 @@ git checkout <feature-branch>
 - Сцени: `/dev.html?scene=booking|student|settings|nav&theme=fog|dark|light`.
 - Усі скріншоти: `npm run dev`, потім `node scripts/shots.cjs http://localhost:5173` → `shots/` (у .gitignore).
 - Перед деплоєм змін інтерфейсу — переглянути скріншоти.
+
+## Аудит верстки (`npm run audit:ui`)
+
+- Знімає всі основні екрани на тестових даних (довгі імена/послуги) і шукає: текст, обрізаний без «…», вихід за екран, сторінку, ширшу за екран.
+- Результат: `shots/audit/index.html` (галерея, екрани з проблемами — червоною рамкою) + підсумок у консолі.
+- Локально: `CHROME_PATH=/opt/pw-browsers/chromium npm run audit:ui`. Параметри: `AUDIT_WIDTHS=320,375`, `AUDIT_ONLY=<частина назви екрана>`, `AUDIT_CONTRAST=1` (наближена перевірка контрасту), `AUDIT_THEMES=fog,dark,light`.
+- Перед деплоєм змін інтерфейсу — прогнати хоча б на 320 px.
