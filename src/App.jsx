@@ -232,8 +232,10 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
   const [pressing, setPressing] = useState(false); // візуальний відгук (на iPhone вібрації немає)
   // Вузькі екрани (iPhone SE, 320–359px): компактніші іконки/підписи, щоб слова не обрізались
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 360);
+  // Типові телефони 360–399px: підписи на крок дрібніші, щоб «Журнал»/«Шаблони» не обрізались
+  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth < 400);
   useEffect(() => {
-    const on = () => setNarrow(window.innerWidth < 360);
+    const on = () => { setNarrow(window.innerWidth < 360); setCompact(window.innerWidth < 400); };
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
@@ -293,14 +295,14 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
 
   const tabBtn = (key, isActive, icon, label, badge, onClick) => (
     <button key={key} onClick={onClick} aria-label={label} style={{
-      flex:"1 1 0",minWidth:0,padding:narrow ? "8px 0 7px" : "8px 2px 7px",
+      flex:"1 1 0",minWidth:0,padding:compact ? "8px 0 7px" : "8px 2px 7px",
       background: isActive ? activeBg : "transparent",
       border:"none",cursor:"pointer",borderRadius:11,
       display:"flex",flexDirection:"column",alignItems:"center",gap:4,
       position:"relative",fontFamily:"inherit"
     }}>
       <div style={{position:"relative"}}>{icon}<Badge n={badge}/></div>
-      <span style={{fontSize:narrow ? 10 : 12,letterSpacing:narrow ? -0.3 : 0,fontWeight:700,color:isActive?theme.GREEN:labelInactive,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"}}>{label}</span>
+      <span style={{fontSize:narrow ? 10 : compact ? 11 : 12,letterSpacing:narrow ? -0.3 : compact ? -0.2 : 0,fontWeight:700,color:isActive?theme.GREEN:labelInactive,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"}}>{label}</span>
     </button>
   );
 
@@ -487,7 +489,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
 
   const btnBase = {
     flex:"1 1 0",minWidth:0,padding:"4px 2px",borderRadius:9,border:"none",cursor:"pointer",
-    transition:"all .15s",
+    transition:"all .15s",overflow:"hidden",
     display:"flex",flexDirection:"column",alignItems:"center",lineHeight:1,gap:1,
   };
 
@@ -513,7 +515,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
         {tab==="schedule" && settings && setSettings ? (
           <>
             {/* Left: годин buttons */}
-            <div style={{flex:1,display:"flex",gap:3,alignItems:"center"}}>
+            <div style={{flex:1,minWidth:0,display:"flex",gap:3,alignItems:"center"}}>
               <button key="hauto" onClick={()=>setSettings(s=>({...s,autoHourHeight:true}))} style={{
                 ...btnBase,
                 background:settings.autoHourHeight?`linear-gradient(165deg,#5b9bff,#2563eb)`:btnInactive,
@@ -521,7 +523,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
                 boxShadow:settings.autoHourHeight?`0 3px 8px rgba(91,155,255,0.5)`:"none",
               }}>
                 <span style={{fontSize:11,fontWeight:800}}>Авто</span>
-                <span style={{fontSize:8,fontWeight:600,opacity:0.8}}>годин</span>
+                <span style={{fontSize:8,fontWeight:600,opacity:0.8}}>год</span>
               </button>
               {[8,10,12,14].map(n=>{
                 const totalH = (settings.workEnd - settings.workStart) * 60;
@@ -535,7 +537,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
                     boxShadow:active?`0 3px 8px rgba(91,155,255,0.5)`:"none",
                   }}>
                     <span style={{fontSize:15,fontWeight:800}}>{n}</span>
-                    <span style={{fontSize:8,fontWeight:600,opacity:0.8}}>годин</span>
+                    <span style={{fontSize:8,fontWeight:600,opacity:0.8}}>год</span>
                   </button>
                 );
               })}
@@ -545,7 +547,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
             <div id="topbar-key-portal" style={{flex:"0 0 auto",display:"flex",justifyContent:"center",alignItems:"center",padding:"0 6px",minWidth:36}}/>
 
             {/* Right: діб buttons */}
-            <div style={{flex:1,display:"flex",gap:3,alignItems:"center"}}>
+            <div style={{flex:1,minWidth:0,display:"flex",gap:3,alignItems:"center"}}>
               {[3,4,5,6,7].map(n=>{
                 const active = settings.daysShown===n;
                 return (

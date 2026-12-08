@@ -111,28 +111,28 @@ function Row({ label, hint, children, last, color, compact }) {
   const { BG_DEEP, ACCENT, FOG, TEXT, DIM } = useContext(ThemeContext);
   const c = color || ACCENT;
   if (FOG) return (
-    <div className="fog-row" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,minHeight:56,padding:"9px 0"}}>
-      <div style={{flex:1,minWidth:0}}>
+    <div className="fog-row" style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:12,minHeight:56,padding:"9px 0"}}>
+      <div style={{flex:"1 1 140px",minWidth:0}}>
         <div style={{fontSize:14,fontWeight:600,color:TEXT}}>{label}</div>
         {hint && <div style={{fontSize:11.5,color:DIM,marginTop:2,lineHeight:1.35}}>{hint}</div>}
       </div>
-      <div style={{flexShrink:0}}>{children}</div>
+      <div style={{flexShrink:0,marginLeft:"auto"}}>{children}</div>
     </div>
   );
   return (
     <div style={{
-      display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,
+      display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:12,
       padding: compact ? "6px 10px" : "9px 12px",
       borderRadius:11,
       background:`linear-gradient(135deg,color-mix(in srgb,${c} 42%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
       border:`1px solid color-mix(in srgb,${c} 35%,transparent)`,
       marginBottom: last ? 0 : (compact ? 4 : 6),
     }}>
-      <div style={{flex:1,minWidth:0}}>
+      <div style={{flex:"1 1 140px",minWidth:0}}>
         <div style={{fontSize:compact?12:13,fontWeight:700,color:PK.main}}>{label}</div>
         {hint && <div style={{fontSize:compact?9:10,color:PK.sub,marginTop:compact?1:2,lineHeight:1.35}}>{hint}</div>}
       </div>
-      <div style={{flexShrink:0}}>{children}</div>
+      <div style={{flexShrink:0,marginLeft:"auto"}}>{children}</div>
     </div>
   );
 }
@@ -899,7 +899,7 @@ select{color-scheme:${isKava?"light":"dark"}}
               style={{
                 background:`linear-gradient(145deg,${BG_DEEP},${SURF_LO})`,
                 border:"none",outline:"none",color:TEXT,fontSize:13,fontWeight:700,
-                padding:"8px 12px",borderRadius:10,boxShadow:SI,width:170,textAlign:"right",
+                padding:"8px 12px",borderRadius:10,boxShadow:SI,width:192,maxWidth:"100%",boxSizing:"border-box",textAlign:"right",
                 fontFamily:"inherit",
               }}/>
           </Row>
