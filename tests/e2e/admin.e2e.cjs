@@ -10,7 +10,6 @@ const URL = `http://localhost:${PORT}`
 const fail = []
 const check = (ok, msg) => { console.log((ok ? '  ✓ ' : '  ✗ ') + msg); if (!ok) fail.push(msg) }
 const noise = /TUNNEL|reCAPTCHA|Failed to load resource|ServiceWorker|google|FCM|messaging/i
-const MONTHS = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня']
 
 async function waitFor(url, ms = 20000) {
   const t0 = Date.now()
@@ -36,8 +35,7 @@ async function login(p) {
 }
 // Довгий тап по клітинці розкладу: колонка дати ds, рядок часу time
 async function longTap(p, ds, time) {
-  const d = new Date(ds + 'T12:00:00')
-  const head = await p.getByText(`${d.getDate()} ${MONTHS[d.getMonth()]}`, { exact: true }).first().boundingBox()
+  const head = await p.getByTestId(`col-${ds}`).first().boundingBox()
   const row = await p.getByText(time, { exact: true }).first().boundingBox()
   const x = head.x + head.width / 2, y = row.y + row.height / 2 + 14 // трохи нижче лінії години — всередині слота
   await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900); await p.mouse.up()
