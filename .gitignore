@@ -23,7 +23,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-.claude/
+.claude/*
+!.claude/skills/
 
 # скріншоти тестової сторінки (scripts/shots.cjs)
 shots/
