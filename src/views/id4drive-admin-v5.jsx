@@ -2330,11 +2330,12 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   color: isWorkDay ? GREEN : RED,
                   letterSpacing:0.3, overflow:"hidden", whiteSpace:"nowrap",
                   maxWidth:"100%", textOverflow:"ellipsis",
-                }}>{day.fullLabel}</div>
+                }}>{COL_W < 74 ? day.label : day.fullLabel}</div>
                 <div style={{fontSize:10.5, fontWeight:800, lineHeight:1.2, color:TEXT,
                   overflow:"hidden", whiteSpace:"nowrap", maxWidth:"100%", textOverflow:"ellipsis",
                 }}>
-                  {day.num} {day.monthFull}{day.year !== currentYear ? ` ${day.year}` : ""}
+                  {/* Вузькі колонки (6–7 днів на телефоні): «Пн / 7 гру» замість обрізаного «Пон… / 7 гр…» */}
+                  {COL_W < 74 ? (COL_W < 50 ? day.num : `${day.num} ${day.month}`) : `${day.num} ${day.monthFull}`}{day.year !== currentYear ? ` ${day.year}` : ""}
                 </div>
                 {!isPastDay && !isClosedDay && !isLoadingCol && (
                   <div style={{
