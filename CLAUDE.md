@@ -481,3 +481,4 @@ git checkout <feature-branch>
 - Результат: `shots/audit/index.html` (галерея, екрани з проблемами — червоною рамкою) + підсумок у консолі.
 - Локально: `CHROME_PATH=/opt/pw-browsers/chromium npm run audit:ui`. Параметри: `AUDIT_WIDTHS=320,375`, `AUDIT_ONLY=<частина назви екрана>`, `AUDIT_CONTRAST=1` (наближена перевірка контрасту), `AUDIT_THEMES=fog,dark,light`.
 - Перед деплоєм змін інтерфейсу — прогнати хоча б на 320 px.
+- У CI: workflow «UI audit» після кожного пушу в master (320 px) — підсумок у Summary запуску, скріншоти в артефакті `ui-audit`. Деплой не блокує.
