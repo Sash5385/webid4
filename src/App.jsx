@@ -705,7 +705,7 @@ export default function App() {
       if (now - last < 5000) return;
       last = now;
       const denied = /permission/i.test(e.detail?.code || "");
-      setDbErrToast(denied ? "Немає прав на зміну — дію не збережено" : "Не вдалося зберегти зміни. Перевірте інтернет і повторіть");
+      setDbErrToast(e.detail?.message || (denied ? "Немає прав на зміну — дію не збережено" : "Не вдалося зберегти зміни. Перевірте інтернет і повторіть"));
       clearTimeout(t);
       t = setTimeout(() => setDbErrToast(null), 4000);
     };

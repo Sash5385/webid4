@@ -41,7 +41,15 @@ async function longTap(p, ds, time) {
   await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900); await p.mouse.up()
   await p.waitForTimeout(600)
 }
-const noErrors = errs => check(errs.length === 0, 'немає помилок у консолі' + (errs.length ? ': ' + errs.join(' | ') : ''))
+const consoleClean = errs => check(errs.length === 0, 'немає помилок у консолі' + (errs.length ? ': ' + errs.join(' | ') : ''))
+// Плюс автоперевірка дій (src/actionGuard.js): звичайні сценарії не дають ні «мертвих кліків», ні «Виникла помилка»
+async function noErrors(errs, p) {
+  consoleClean(errs)
+  if (!p) return
+  await p.waitForFunction(() => !window.__actionGuardPending, null, { timeout: 15000 }).catch(() => {})
+  const log = await p.evaluate(() => window.__actionGuardLog || []).catch(() => [])
+  check(log.length === 0, 'автоперевірка дій: без тривог' + (log.length ? ': ' + log.map(x => `${x.kind} ${x.text}`).join(' | ') : ''))
+}
 
 const scenarios = {
   async 'правила БД діють для адміна'() {
@@ -64,7 +72,7 @@ const scenarios = {
     check(b && b.status === 'cancelled', 'запис скасовано адміном')
     const slot = await L.read(`timeslots/${d}/slot1000`)
     check(!slot || slot.available !== false, 'слот 10:00 звільнено')
-    noErrors(errs); await p.close()
+    await noErrors(errs, p); await p.close()
   },
 
   async 'підтвердження присутності: ✅ у розкладі і «Нагадати»'(browser) {
@@ -85,7 +93,7 @@ const scenarios = {
     const tasks = Object.values((await L.read('push_tasks')) || {})
     const t = tasks.find(x => x.kind === 'confirmReminder')
     check(!!t && t.targets.length === 1 && t.targets[0].bookingId === 'bk-wait' && t.targets[0].uid === L.STUDENT, 'нагадування поставлено лише непідтвердженому')
-    noErrors(errs); await p.close()
+    await noErrors(errs, p); await p.close()
   },
 
   async 'майстер нового запису (з банером встановлення)'(browser) {
@@ -108,7 +116,7 @@ const scenarios = {
     check(b.status === 'confirmed' && b.createdBy === 'admin', 'статус confirmed, createdBy=admin')
     const slot = await L.read(`timeslots/${d}/slot1000`)
     check(slot && slot.available === false, 'слот 10:00 зайнято')
-    noErrors(errs); await p.close()
+    await noErrors(errs, p); await p.close()
   },
 
   async 'меню довгого тапу: вільний слот'(browser) {
@@ -120,7 +128,7 @@ const scenarios = {
     await p.waitForTimeout(1200)
     const slot = await L.read(`timeslots/${d}/slot1400`)
     check(slot && slot.available === true, 'створено вільний слот 14:00' + (slot ? '' : ' (є: ' + Object.keys((await L.read(`timeslots/${d}`)) || {}).join(',') + ')'))
-    noErrors(errs); await p.close()
+    await noErrors(errs, p); await p.close()
   },
 
   async 'опції слота: блокування і видалення'(browser) {
@@ -138,7 +146,7 @@ const scenarios = {
     await p.waitForTimeout(1200)
     slot = await L.read(`timeslots/${d}/slot1400`)
     check(!slot, 'слот видалено')
-    noErrors(errs); await p.close()
+    await noErrors(errs, p); await p.close()
   },
 
   async 'особиста подія'(browser) {
@@ -161,7 +169,7 @@ const scenarios = {
     await p.getByRole('button', { name: 'Видалити подію' }).click({ timeout: 5000 })
     await p.waitForTimeout(1200)
     check(!(await L.read('bookings/personal')), 'подію видалено з картки перегляду')
-    noErrors(errs); await p.close()
+    await noErrors(errs, p); await p.close()
   },
 }
 

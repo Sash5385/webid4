@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import { initErrorReporter } from './errorReporter.js'
+import { initDeadClickWatch } from './actionGuard.js'
 
 initErrorReporter()
+initDeadClickWatch() // «натиснув — нічого не сталося» → звіт у «Помилки»
 
 // Після деплою старі файли застосунку зникають із сервера: відкрита (або закешована) стара версія просить «чанк», якого вже немає,
 // і замість JS отримує index.html (помилка «text/html is not a valid JavaScript MIME type»). Тоді просто перезавантажуємо сторінку

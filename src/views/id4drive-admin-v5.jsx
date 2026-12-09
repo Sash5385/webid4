@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ref, update, get, onValue, off, remove } from "firebase/database";
 import { db } from "../firebase";
 import { dbFail } from "../errorReporter.js";
+import { guardAction } from "../actionGuard.js";
 import { ThemeContext, PURPLE, GOLD } from "../theme.js";
 import { useFX } from "../ui";
 import { MANUAL_DEFAULT_COLOR } from "../studentColors";
@@ -993,7 +994,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       status: "confirmed", hours: 0,
       createdAt: Date.now(), createdBy: "admin",
     };
-    update(ref(db, `bookings/${src.userId}/${id}`), fbData).catch(dbFail("admin-v5:2315"));
+    guardAction("копія запису", update(ref(db, `bookings/${src.userId}/${id}`), fbData)).catch(dbFail("admin-v5:2315"));
     blockSlotRange(dateStr, startMin, durMin, { bookingStart: true }).catch(dbFail("admin-v5:1127"));
     copyRecentRef.current.push({ dateStr, startMin, durMin, t: Date.now() });
     navigator.vibrate?.(40);
@@ -1347,9 +1348,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             }).catch(dbFail("admin-v5:1477"));
           } else if (fb.userId && fb.type !== "block" && fb.type !== "vip-slot") {
             // Початок змінився — це «перенесення», слоти перебудує бекенд; інакше — тут.
-            update(ref(db, `bookings/${fb.userId}/${key}`), {
+            guardAction("зміна часу запису", update(ref(db, `bookings/${fb.userId}/${key}`), {
               time: fmtTime(fb.startMin), startMin: fb.startMin, durMin: fb.durMin, durationHours: fb.durMin / 60,
-            }).catch(dbFail("admin-v5:1482"));
+            })).catch(dbFail("admin-v5:1482"));
             if (!startChanged) {
               const keep = (bookingsRef.current || [])
                 .filter(x => x.id !== fb.id && x.status !== "cancelled" && x.type !== "vip-slot" && (x.date || absDayToDateStr(x.day)) === dStr)
@@ -1407,9 +1408,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               (seg.day !== draggedMeta.startDay || seg.startMin !== draggedMeta.startMinutes)) {
             const newDateStr = absDayToDateStr(seg.day);
             const key = seg._fbKey || seg.id;
-            update(ref(db, `bookings/${seg.userId}/${key}`), {
+            guardAction("перенос запису", update(ref(db, `bookings/${seg.userId}/${key}`), {
               date: newDateStr, time: fmtTime(seg.startMin), startMin: seg.startMin,
-            }).catch(dbFail("admin-v5:1542"));
+            })).catch(dbFail("admin-v5:1542"));
             pushUndo({ type: "move", personal: false, id: seg.id, userId: seg.userId, key, oldDay: draggedMeta.startDay, oldDate: absDayToDateStr(draggedMeta.startDay), oldStart: draggedMeta.startMinutes, durMin: seg.durMin });
           }
         }
@@ -1788,8 +1789,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         // Позначити cancelled у Firebase (обидва можливих ключі)
         if (mb.userId) {
           const ks = [...new Set([mb._fbKey, mb.id].filter(Boolean))];
-          ks.forEach(k => update(ref(db, `bookings/${mb.userId}/${k}`),
-            { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(dbFail("admin-v5:3111")));
+          ks.forEach(k => guardAction("скасування запису", update(ref(db, `bookings/${mb.userId}/${k}`),
+            { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" })).catch(dbFail("admin-v5:3111")));
         }
         if (mb.startMin !== undefined && mb.durMin) {
           try {
@@ -3259,8 +3260,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                             const mb = bookingsRef.current?.find(x => x.id === id) || (id === b.id ? b : null);
                             if (!mb?.userId) return;
                             const ks = [...new Set([mb._fbKey, mb.id].filter(Boolean))];
-                            ks.forEach(k => update(ref(db, `bookings/${mb.userId}/${k}`),
-                              { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(dbFail("admin-v5:4559")));
+                            ks.forEach(k => guardAction("скасування запису", update(ref(db, `bookings/${mb.userId}/${k}`),
+                              { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" })).catch(dbFail("admin-v5:4559")));
                           });
                           // Звільняємо слоти за єдиними правилами (phantom видаляється,
                           // справжні повертаються як були) — раніше ВСІ позиції, включно
@@ -4094,7 +4095,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             ...(b.tag && { tag: b.tag, tagManual: true }),
           };
           if (b.userId) {
-            update(ref(db, `bookings/${b.userId}/${b.id}`), fbData).catch(dbFail("admin-v5:5370"));
+            guardAction("створення запису", update(ref(db, `bookings/${b.userId}/${b.id}`), fbData)).catch(dbFail("admin-v5:5370"));
           } else {
             // Клієнт без акаунту (гість) — пишемо в той самий bookings/ дерево під
             // синтетичним guest_<телефон> uid, а не в окремий bookings_by_phone.
