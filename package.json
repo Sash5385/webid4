@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "check-shared": "node scripts/sync-shared.mjs --check",
-    "test": "node --test tests/bookingPrice.test.mjs functions/autoSlots.test.js functions/slotRules.test.js && node functions/pricing.test.js",
+    "test": "node --test tests/bookingPrice.test.mjs functions/autoSlots.test.js functions/slotRules.test.js functions/calendarFeed.test.js && node functions/pricing.test.js",
     "test:e2e": "node tests/e2e/run.cjs",
     "test:sw": "node tests/e2e/sw-update.cjs",
     "audit:ui": "node tests/e2e/run-audit.cjs"

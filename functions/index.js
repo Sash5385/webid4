@@ -5,6 +5,7 @@ const { onValueCreated, onValueUpdated, onValueWritten } = require("firebase-fun
 const admin = require("firebase-admin");
 const { blockRangeUpdates, restoreRangeUpdates } = require("./slotRules");
 const { computeExpectedBookingPrice, buildPricePatch } = require("./pricing");
+const { buildIcs, newCalToken, tokenFromPath, TOKEN_RE } = require("./calendarFeed");
 const {
   CALENDAR_SECRETS, getCalendarClient, buildEvent, getBookingSchedule, fromCalendarEvent, isIgnorableCalendarError,
 } = require("./googleCalendar");
@@ -1721,6 +1722,59 @@ exports.reportError = onRequest({ region: "europe-west1", cors: true }, async (r
   } catch (e) {
     console.error("reportError error:", e);
     if (!res.headersSent) res.status(500).json({ ok: false });
+  }
+});
+
+// ─── Підписка учня на календар (.ics) ───
+// calendarLink: учень (ID-токен Firebase) отримує своє секретне посилання; reset — відкликати старе й видати нове.
+// calendarFeed: /cal/<токен>.ics — календар учня; викликається через rewrite хостингу клієнта.
+// calFeeds/<токен> = uid — читає й пише лише функція (клієнтам закрито правилами за замовчуванням).
+const CAL = { name: "ID4Drive · уроки водіння", location: "Київ, вул. Верховинна, 44", domain: "id4drive.pro" };
+
+exports.calendarLink = onRequest({ region: "europe-west1", cors: true }, async (req, res) => {
+  if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+  try {
+    const m = /^Bearer (.+)$/.exec(req.get("authorization") || "");
+    if (!m) { res.status(401).json({ ok: false }); return; }
+    const { uid } = await admin.auth().verifyIdToken(m[1]);
+    let b = req.body || {};
+    if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } }
+    const tokRef = db.ref(`users/${uid}/calToken`);
+    const old = (await tokRef.get()).val();
+    if (old && TOKEN_RE.test(old) && b.reset !== true) { res.status(200).json({ ok: true, token: old }); return; }
+    const token = newCalToken();
+    const upd = { [`calFeeds/${token}`]: uid, [`users/${uid}/calToken`]: token };
+    if (old && TOKEN_RE.test(old)) upd[`calFeeds/${old}`] = null; // старе посилання перестає працювати
+    await db.ref().update(upd);
+    res.status(200).json({ ok: true, token });
+  } catch (e) {
+    const auth = String(e && e.code || "").startsWith("auth/");
+    if (!auth) console.error("calendarLink error:", e);
+    if (!res.headersSent) res.status(auth ? 401 : 500).json({ ok: false });
+  }
+});
+
+exports.calendarFeed = onRequest({ region: "europe-west1" }, async (req, res) => {
+  try {
+    const token = tokenFromPath(req.path);
+    const uid = token && (await db.ref(`calFeeds/${token}`).get()).val();
+    if (!uid || typeof uid !== "string") { res.status(404).send("Not found"); return; }
+    const phone = String((await db.ref(`users/${uid}/profile/phone`).get()).val() || "").replace(/\D/g, "");
+    const [own, byPhone] = await Promise.all([
+      db.ref(`bookings/${uid}`).get(),
+      phone ? db.ref(`bookings_by_phone/${phone}`).get() : Promise.resolve(null),
+    ]);
+    const list = [];
+    for (const snap of [own, byPhone]) {
+      const v = snap && snap.val();
+      if (v && typeof v === "object") for (const [id, bk] of Object.entries(v)) if (bk && typeof bk === "object") list.push({ ...bk, id });
+    }
+    res.set("Content-Type", "text/calendar; charset=utf-8");
+    res.set("Cache-Control", "private, max-age=300");
+    res.status(200).send(buildIcs(list, { calName: CAL.name, location: CAL.location, domain: CAL.domain }));
+  } catch (e) {
+    console.error("calendarFeed error:", e);
+    if (!res.headersSent) res.status(500).send("Error");
   }
 });
 
