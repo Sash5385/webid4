@@ -1759,7 +1759,12 @@ exports.calendarFeed = onRequest({ region: "europe-west1" }, async (req, res) =>
     const token = tokenFromPath(req.path);
     const uid = token && (await db.ref(`calFeeds/${token}`).get()).val();
     if (!uid || typeof uid !== "string") { res.status(404).send("Not found"); return; }
-    const phone = String((await db.ref(`users/${uid}/profile/phone`).get()).val() || "").replace(/\D/g, "");
+    const [tokSnap, phoneSnap, fetchedSnap] = await Promise.all([
+      db.ref(`users/${uid}/calToken`).get(), db.ref(`users/${uid}/profile/phone`).get(), db.ref(`users/${uid}/calFetchedAt`).get(),
+    ]);
+    // Учня видалено або посилання відкликано — старий токен більше не діє
+    if (tokSnap.val() !== token) { res.status(404).send("Not found"); return; }
+    const phone = String(phoneSnap.val() || "").replace(/\D/g, "");
     const [own, byPhone] = await Promise.all([
       db.ref(`bookings/${uid}`).get(),
       phone ? db.ref(`bookings_by_phone/${phone}`).get() : Promise.resolve(null),
@@ -1769,6 +1774,9 @@ exports.calendarFeed = onRequest({ region: "europe-west1" }, async (req, res) =>
       const v = snap && snap.val();
       if (v && typeof v === "object") for (const [id, bk] of Object.entries(v)) if (bk && typeof bk === "object") list.push({ ...bk, id });
     }
+    // Коли календар телефону востаннє забирав уроки — адмінка бачить, що підписка справді працює (не частіше раза на годину)
+    const now = Date.now();
+    if (!(Number(fetchedSnap.val()) > now - 3600e3)) db.ref(`users/${uid}/calFetchedAt`).set(now).catch(() => {});
     res.set("Content-Type", "text/calendar; charset=utf-8");
     res.set("Cache-Control", "private, max-age=300");
     res.status(200).send(buildIcs(list, { calName: CAL.name, location: CAL.location, domain: CAL.domain }));

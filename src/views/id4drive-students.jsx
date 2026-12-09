@@ -782,19 +782,23 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   }}>{s.filmingConsent===undefined?"Не вказано":(s.filmingConsent?"Так":"Ні")}</span>
                 </div>
 
-                {/* Підписка на календар уроків (учень натискав «Синхронізувати з календарем» у Профілі) */}
-                <div style={{display:"flex",alignItems:"center",gap:10,borderRadius:10,padding:"10px 13px",background:glow(0.04),border:`1px solid ${BORDER}`}}>
-                  <span style={{fontSize:16,lineHeight:1}}>📅</span>
-                  <div style={{flex:1}}>
-                    <div style={{fontSize:12,fontWeight:700,color:TEXT}}>Уроки в календарі телефону</div>
-                    <div style={{fontSize:10,color:FAINT,marginTop:2}}>{s.calSynced?"Учень підключив синхронізацію":"Можна підказати: Профіль → «Синхронізувати з календарем»"}</div>
-                  </div>
-                  <span style={{
-                    fontSize:11,fontWeight:800,padding:"3px 9px",borderRadius:7,
-                    color:s.calSynced?GREEN:FAINT,
-                    background:s.calSynced?`${GREEN}1a`:glow(0.06),
-                  }}>{s.calSynced?"Так":"Ні"}</span>
-                </div>
+                {/* Підписка на календар уроків: calFetchedAt пише функція calendarFeed, коли календар телефону забирає уроки */}
+                {(()=>{
+                  const m=s.calAgeMin, at=m!=null;
+                  const ago=m<60?`${m} хв тому`:m<1440?`${Math.round(m/60)} год тому`:`${Math.round(m/1440)} дн тому`;
+                  const st=!at?"Ні":m<7*1440?"Так":"Давно";
+                  const c=st==="Так"?GREEN:st==="Давно"?GOLD:FAINT;
+                  return (
+                    <div style={{display:"flex",alignItems:"center",gap:10,borderRadius:10,padding:"10px 13px",background:glow(0.04),border:`1px solid ${BORDER}`}}>
+                      <span style={{fontSize:16,lineHeight:1}}>📅</span>
+                      <div style={{flex:1}}>
+                        <div style={{fontSize:12,fontWeight:700,color:TEXT}}>Уроки в календарі телефону</div>
+                        <div style={{fontSize:10,color:FAINT,marginTop:2}}>{at?`Календар учня оновлювався ${ago}`:"Можна підказати: Профіль → «Синхронізувати з календарем»"}</div>
+                      </div>
+                      <span style={{fontSize:11,fontWeight:800,padding:"3px 9px",borderRadius:7,color:c,background:at?`${c}1a`:glow(0.06)}}>{st}</span>
+                    </div>
+                  );
+                })()}
 
                 {/* Маневри — статистика спроб/успіху */}
                 {Object.keys(s.maneuverCounts||{}).length > 0 && (
@@ -983,7 +987,8 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
           discount:u.discount||0, customPrice:u.customPrice??null, notes:u.notes||"", blocked:u.blocked||false, isVip:u.isVip||false,
           noIntervalLimit:u.noIntervalLimit||false,
           filmingConsent:p.filmingConsent,
-          calSynced:!!u.calToken,
+          // хвилин від останнього оновлення календаря учня (рахуємо тут, а не під час рендеру)
+          calAgeMin:Number(u.calFetchedAt)>0?Math.max(1,Math.round((Date.now()-Number(u.calFetchedAt))/60000)):null,
           experience:p.experience||u.experience||null,
           createdAt:p.createdAt||u.createdAt||null,
           maneuverCounts:u.maneuverCounts||{}, maneuverSuccessCounts:u.maneuverSuccessCounts||{},
