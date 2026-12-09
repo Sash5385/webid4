@@ -782,6 +782,20 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   }}>{s.filmingConsent===undefined?"Не вказано":(s.filmingConsent?"Так":"Ні")}</span>
                 </div>
 
+                {/* Підписка на календар уроків (учень натискав «Синхронізувати з календарем» у Профілі) */}
+                <div style={{display:"flex",alignItems:"center",gap:10,borderRadius:10,padding:"10px 13px",background:glow(0.04),border:`1px solid ${BORDER}`}}>
+                  <span style={{fontSize:16,lineHeight:1}}>📅</span>
+                  <div style={{flex:1}}>
+                    <div style={{fontSize:12,fontWeight:700,color:TEXT}}>Уроки в календарі телефону</div>
+                    <div style={{fontSize:10,color:FAINT,marginTop:2}}>{s.calSynced?"Учень підключив синхронізацію":"Можна підказати: Профіль → «Синхронізувати з календарем»"}</div>
+                  </div>
+                  <span style={{
+                    fontSize:11,fontWeight:800,padding:"3px 9px",borderRadius:7,
+                    color:s.calSynced?GREEN:FAINT,
+                    background:s.calSynced?`${GREEN}1a`:glow(0.06),
+                  }}>{s.calSynced?"Так":"Ні"}</span>
+                </div>
+
                 {/* Маневри — статистика спроб/успіху */}
                 {Object.keys(s.maneuverCounts||{}).length > 0 && (
                   <div style={{background:glow(0.04),borderRadius:10,padding:"10px 12px",border:`1px solid ${BORDER}`}}>
@@ -969,6 +983,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
           discount:u.discount||0, customPrice:u.customPrice??null, notes:u.notes||"", blocked:u.blocked||false, isVip:u.isVip||false,
           noIntervalLimit:u.noIntervalLimit||false,
           filmingConsent:p.filmingConsent,
+          calSynced:!!u.calToken,
           experience:p.experience||u.experience||null,
           createdAt:p.createdAt||u.createdAt||null,
           maneuverCounts:u.maneuverCounts||{}, maneuverSuccessCounts:u.maneuverSuccessCounts||{},
