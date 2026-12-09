@@ -467,6 +467,7 @@ git checkout <feature-branch>
 - `npm run test:e2e` — Playwright + емулятор RTDB зі справжніми правилами, Auth мокається (`tests/e2e/`).
 - Локально: `CHROME_PATH=/opt/pw-browsers/chromium npm run test:e2e`; один сценарій — `E2E_ONLY=<частина назви>`.
 - Нові кнопки для тестів — `data-testid` (майстер запису: `nb-*`).
+- `npm run test:sw` — механізм оновлення (service worker + version guard): перший візит без перезавантаження, нова версія доходить у відкриту вкладку. Входить в e2e CI. Після змін у `vite.config.js`/PWA — обовʼязково.
 
 ## Тестова сторінка (скріншоти без входу)
 
