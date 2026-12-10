@@ -2323,7 +2323,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   height:HEADER_H, flexShrink:0, marginBottom:10,
                   display:"flex", flexDirection:"column", gap:1,
                   alignItems:"center", justifyContent:"center",
-                  padding:"2px 4px", borderRadius:10, cursor: isPastDay ? "default" : "pointer",
+                  padding:"2px 4px", borderRadius:14, cursor: isPastDay ? "default" : "pointer",
                   opacity: isPastDay ? 0.35 : 1, overflow:"visible",
                   // Робочі дні за розкладом — зелені, неробочі — червоні (isWorkDay,
                   // не просто субота/неділя по календарю).
