@@ -146,7 +146,7 @@ export default defineConfig({
         // useAppUpdate.js сам шле SKIP_WAITING (по кліку на банер АБО
         // автоматично, коли вкладку згортають), а versionGuard() рятує сесії,
         // де навіть це не спрацювало.
-        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico}', 'coffee-bg.jpg'],
         // Serve navigations network-first so an online client always gets the
         // freshest index.html (and thus the freshest bundle) through the SW,
         // instead of an indefinitely stale precached shell.
