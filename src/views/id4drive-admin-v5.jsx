@@ -2229,6 +2229,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               timeColRef.current.style.transform = `translateY(-${e.currentTarget.scrollTop}px)`;
             computeVRange();
             const el = e.currentTarget;
+            // Скільки сітки зараз під заголовками днів — стільки зверху й не малюємо (маска колонок)
+            el.style.setProperty("--hdr-cut", `${el.scrollTop}px`);
             if (edgeFadeRef.current) edgeFadeRef.current.style.opacity = el.scrollLeft + el.clientWidth < el.scrollWidth - 2 ? "1" : "0";
             const cw = calcRef.current.COL_W;
             if (cw) {
@@ -2452,6 +2454,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 style={{
                   width:COL_W, height:gridHeight,
                   position:"relative", padding:"0 4px",
+                  // Частина колонки, що прокрутилась під заголовки днів, не малюється — у проміжках видно панель, а не сітку
+                  maskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
+                  WebkitMaskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
                   background: isLight ? `linear-gradient(135deg,${SURF_LO},${BG_DEEP})` : `linear-gradient(135deg,color-mix(in srgb,${BG_DEEP} 50%,transparent),rgba(0,0,0,0.275))`,
                   borderRadius:14, boxShadow:SHADOW_IN, cursor: isPastDay ? "default" : "cell",
                   userSelect:"none", WebkitUserSelect:"none", WebkitTouchCallout:"none",
