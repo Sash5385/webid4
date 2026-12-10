@@ -1,3 +1,4 @@
+import { RAD } from "./radius.js";
 // ═══════════════════════════════════════════════════════════════
 // ID4Drive · Shared UI design system
 // Single source of truth for windows: panels, modals, fields, buttons.
@@ -31,7 +32,7 @@ export function useBackClose(active, onClose) {
 }
 
 // ── design tokens ──────────────────────────────────────────────
-export const RADIUS = { pill: 7, chip: 8, control: 10, avatar: 10, card: 14, button: 14, modal: 24 };
+export const RADIUS = { pill: RAD.xs, chip: RAD.sm, control: RAD.sm, avatar: RAD.sm, card: RAD.md, button: RAD.md, modal: RAD.xl };
 export const GAP    = { xs: 6, sm: 8, md: 10, lg: 12 };
 export const PAD    = { card: "12px 14px", control: "10px 14px", button: "13px", tile: "10px 8px", sheet: "20px 18px 36px", popup: "20px" };
 export const SCRIM  = 0.75; // modal dimmer opacity (warm-brown on coffee)
@@ -59,9 +60,9 @@ export function UICss() {
 .icon3d{display:inline-flex;align-items:center;justify-content:center;border-radius:${RADIUS.avatar}px;position:relative;overflow:hidden;flex-shrink:0;box-shadow:-2px 4px 10px rgba(${SHADE},0.5),inset 1px 1px 0 rgba(${GLOW},0.25),inset -1px -1px 0 rgba(${SHADE},0.3)}
 .icon3d::before{content:'';position:absolute;top:0;right:0;width:60%;height:50%;background:radial-gradient(ellipse at top right,rgba(${GLOW},0.4) 0%,transparent 70%);pointer-events:none}
 .icon3d>svg{position:relative;z-index:1;filter:drop-shadow(0 1px 2px rgba(${SHADE},0.4))}
-.ui-toggle{width:46px;height:26px;border-radius:13px;cursor:pointer;position:relative;transition:background .2s;background:${SURF_LO};box-shadow:inset 2px 2px 5px rgba(${SHADE},0.4);flex-shrink:0}
+.ui-toggle{width:46px;height:26px;border-radius:var(--r-full);cursor:pointer;position:relative;transition:background .2s;background:${SURF_LO};box-shadow:inset 2px 2px 5px rgba(${SHADE},0.4);flex-shrink:0}
 .ui-toggle.on{background:${BTN_GRAD || `linear-gradient(165deg,${GREEN},color-mix(in srgb,${GREEN} 70%,#000))`}}
-.ui-toggle-thumb{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:10px;background:linear-gradient(135deg,#fff,#ccc);transition:left .2s;box-shadow:-1px 2px 4px rgba(${SHADE},0.3)}
+.ui-toggle-thumb{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:var(--r-full);background:linear-gradient(135deg,#fff,#ccc);transition:left .2s;box-shadow:-1px 2px 4px rgba(${SHADE},0.3)}
 .ui-toggle.on .ui-toggle-thumb{left:23px}
 .drag-item{transition:transform .12s,box-shadow .12s;touch-action:none}
 .drag-item.dragging{opacity:.85;box-shadow:0 16px 40px rgba(${SHADE},0.6);z-index:50;transform:scale(1.01)}
@@ -158,7 +159,7 @@ export function Chip({ active, color, onClick, children, style = {} }) {
   const { SURF_HI, SURFACE, DIM, SO, CHIP_R } = useContext(ThemeContext);
   return (
     <button onClick={onClick} style={{
-      padding: "7px 12px", borderRadius: CHIP_R ?? RADIUS.chip + 1, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: "inherit",
+      padding: "7px 12px", borderRadius: CHIP_R ?? RADIUS.chip, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: "inherit",
       background: active ? `linear-gradient(145deg,${color}55,${color}22)` : `linear-gradient(145deg,${SURF_HI},${SURFACE})`,
       color: active ? (CHIP_R != null ? `color-mix(in srgb,${color} 60%,#fff)` : color) : DIM, boxShadow: SO, ...style,
     }}>{children}</button>
@@ -216,9 +217,9 @@ export function Modal({ open, onClose, children, size = "md", sheet = true, titl
         {sheet && grabber && <div style={{ width: 36, height: 4, borderRadius: 2, background: ink(0.18), margin: "10px auto 0", flexShrink: 0 }} />}
         {title && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 20px 12px", borderBottom: `1px solid ${BORDER}`, flexShrink: 0 }}>
-            {icon && <div style={{ width: 34, height: 34, borderRadius: 9, background: ink(0.07), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 }}>{icon}</div>}
+            {icon && <div style={{ width: 34, height: 34, borderRadius: RAD.sm, background: ink(0.07), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 }}>{icon}</div>}
             <div style={{ fontSize: 15, fontWeight: 700, color: TEXT, flex: 1 }}>{title}</div>
-            <div onClick={onClose} style={{ width: 28, height: 28, borderRadius: 8, background: "rgba(239,68,68,0.18)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#ef4444", fontSize: 14, fontWeight: 800, flexShrink: 0, userSelect: "none" }}>✕</div>
+            <div onClick={onClose} style={{ width: 28, height: 28, borderRadius: RAD.sm, background: "rgba(239,68,68,0.18)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#ef4444", fontSize: 14, fontWeight: 800, flexShrink: 0, userSelect: "none" }}>✕</div>
           </div>
         )}
         <div style={{ flex: 1, overflowY: "auto", padding: bodyPad }}>

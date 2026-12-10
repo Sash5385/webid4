@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useRef, useContext, useEffect } from "react";
 import { ref, get, set, push, update, increment } from "firebase/database";
 import { db } from "../firebase";
@@ -12,7 +13,7 @@ import { UICss, Modal, Chip, Btn, Toggle, useFX } from "../ui";
 const makeCSS = () => `
 .bubble-preview{
   background:linear-gradient(135deg,#2a5298,#1e3a6e);
-  border-radius:14px 14px 4px 14px;
+  border-radius:var(--r-md) var(--r-md) 4px var(--r-md);
   padding:10px 14px;
   font-size:13px;color:#fff;line-height:1.5;
   box-shadow:-2px 4px 12px rgba(0,0,0,0.35),inset 1px 1px 0 rgba(255,255,255,0.12);
@@ -20,7 +21,7 @@ const makeCSS = () => `
 }
 .var-chip{
   display:inline-block;background:rgba(91,155,255,0.25);color:${BLUE};
-  border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700;
+  border-radius:var(--r-xs);padding:1px 6px;font-size:12px;font-weight:700;
   border:1px solid rgba(91,155,255,0.35);cursor:pointer;
   transition:background .12s;
 }
@@ -93,7 +94,7 @@ const SAMPLE_VARS = { "ім'я":"Олексій", "дата":"5 жовтня, п
 // ─── HELPERS ────────────────────────────────────────────────────
 function Inset({ children, style={} }) {
   const { SURF_HI, SURFACE, SI } = useContext(ThemeContext);
-  return <div style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:12,boxShadow:SI,padding:"10px 14px",...style}}>{children}</div>;
+  return <div style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:RAD.md,boxShadow:SI,padding:"10px 14px",...style}}>{children}</div>;
 }
 const chOf  = id => CHANNELS.find(c=>c.id===id)||CHANNELS[0];
 const catOf = id => CATEGORIES.find(c=>c.id===id)||CATEGORIES[5];
@@ -172,7 +173,7 @@ function SendModal({ tpl, onClose }) {
   const allIds   = students.map(s => s.uid);
   const toggleSel = uid => setSelected(sel => sel.includes(uid) ? sel.filter(x=>x!==uid) : [...sel,uid]);
   const selBtn = (active, color) => ({
-    padding:"7px 12px",borderRadius:12,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,fontFamily:"inherit",
+    padding:"7px 12px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,fontFamily:"inherit",
     background:active?`linear-gradient(165deg,${color}99,${color}44)`:`linear-gradient(135deg,${SURF_HI},${SURFACE})`,
     color:active?color:DIM,boxShadow:SO,
   });
@@ -304,7 +305,7 @@ function EditModal({ tpl, onSave, onClose }) {
         <div style={{display:"flex",flexDirection:"column",gap:6}}>
           {TRIGGERS.map(t=>(
             <button key={t.id} onClick={()=>upd("trigger",t.id)} style={{
-              padding:"10px 14px",borderRadius:12,border:"none",cursor:"pointer",textAlign:"left",fontFamily:"inherit",
+              padding:"10px 14px",borderRadius:RAD.md,border:"none",cursor:"pointer",textAlign:"left",fontFamily:"inherit",
               background:form.trigger===t.id?`linear-gradient(135deg,${BLUE}33,${BLUE}14)`:`linear-gradient(135deg,${SURF_HI},${SURFACE})`,
               color:form.trigger===t.id?BLUE:DIM,fontSize:12,fontWeight:700,
               borderLeft:form.trigger===t.id?`3px solid ${BLUE}`:"3px solid transparent"
@@ -322,7 +323,7 @@ function EditModal({ tpl, onSave, onClose }) {
           <div style={{display:"flex",gap:6}}>
             {[24,2].map(h=>(
               <button key={h} onClick={()=>upd("reminderHours",h)} style={{
-                padding:"10px 14px",borderRadius:12,border:"none",cursor:"pointer",fontFamily:"inherit",flex:1,
+                padding:"10px 14px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontFamily:"inherit",flex:1,
                 background:(form.reminderHours??24)===h?`linear-gradient(135deg,${BLUE}33,${BLUE}14)`:`linear-gradient(135deg,${SURF_HI},${SURFACE})`,
                 color:(form.reminderHours??24)===h?BLUE:DIM,fontSize:12,fontWeight:700,
                 borderLeft:(form.reminderHours??24)===h?`3px solid ${BLUE}`:"3px solid transparent"
@@ -357,7 +358,7 @@ function EditModal({ tpl, onSave, onClose }) {
       )}
 
       {/* active */}
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:0,padding:"12px 14px",background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:12,boxShadow:SI}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:0,padding:"12px 14px",background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:RAD.md,boxShadow:SI}}>
         <div>
           <div style={{fontSize:13,fontWeight:700,color:TEXT}}>Активний шаблон</div>
           <div style={{fontSize:11,color:DIM,marginTop:2}}>Вимкнений шаблон не відправляється автоматично</div>
@@ -379,7 +380,7 @@ function TemplateCard({ tpl, onEdit, onSend, onToggle, onDelete }) {
 
   return (
     <div className="fade-in" onClick={()=>onEdit(tpl)} style={{
-      position:"relative",overflow:"hidden",borderRadius:14,marginBottom:8,padding:"9px 11px 8px",cursor:"pointer",
+      position:"relative",overflow:"hidden",borderRadius:RAD.md,marginBottom:8,padding:"9px 11px 8px",cursor:"pointer",
       background:`linear-gradient(155deg,color-mix(in srgb,${cat.color} 50%,${BG_DEEP}) 0%,color-mix(in srgb,${cat.color} 18%,${BG_DEEP}) 100%)`,
       border:`1px solid color-mix(in srgb,${cat.color} 45%,transparent)`,
       boxShadow:`-2px 5px 13px ${shade(0.45)},inset 1px 1px 0 ${glow(0.15)}`,
@@ -410,7 +411,7 @@ function TemplateCard({ tpl, onEdit, onSend, onToggle, onDelete }) {
 
       <div style={{position:"relative",zIndex:2,display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
         <button onClick={e=>{stop(e);onSend(tpl);}} style={{
-          padding:"6px 10px",border:"none",borderRadius:8,cursor:"pointer",fontFamily:"inherit",
+          padding:"6px 10px",border:"none",borderRadius:RAD.sm,cursor:"pointer",fontFamily:"inherit",
           background:"rgba(0,0,0,0.22)",color:"#fff",fontSize:10.5,fontWeight:700,
           display:"flex",alignItems:"center",gap:5,
         }}>
@@ -461,7 +462,7 @@ function SimpleEditModal({ tpl, onSave, onClose }) {
             <div style={{display:"flex",gap:6}}>
               {[24,2].map(h=>(
                 <button key={h} onClick={()=>setHours(h)} style={{
-                  padding:"10px 14px",borderRadius:12,border:"none",cursor:"pointer",fontFamily:"inherit",flex:1,
+                  padding:"10px 14px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontFamily:"inherit",flex:1,
                   background:hours===h?`linear-gradient(135deg,${BLUE}33,${BLUE}14)`:`linear-gradient(135deg,${SURF_HI},${SURFACE})`,
                   color:hours===h?BLUE:DIM,fontSize:12,fontWeight:700,
                   borderLeft:hours===h?`3px solid ${BLUE}`:"3px solid transparent"
@@ -508,7 +509,7 @@ function SimpleRow({ emoji, title, hint, color, active, onToggle, onEdit, snippe
   const stop = e => e.stopPropagation();
   return (
     <div className="fade-in" onClick={onEdit} style={{
-      position:"relative",overflow:"hidden",borderRadius:14,padding:"11px 13px",cursor:"pointer",
+      position:"relative",overflow:"hidden",borderRadius:RAD.md,padding:"11px 13px",cursor:"pointer",
       background:`linear-gradient(155deg,color-mix(in srgb,${color} 38%,${BG_DEEP}) 0%,color-mix(in srgb,${color} 14%,${BG_DEEP}) 100%)`,
       border:`1px solid color-mix(in srgb,${color} 40%,transparent)`,
       boxShadow:`-2px 5px 13px ${shade(0.45)},inset 1px 1px 0 ${glow(0.15)}`,
@@ -605,7 +606,7 @@ export default function TemplatesView() {
               <div style={{display:"flex",flexDirection:"column",gap:6,marginTop:9}} onClick={e=>e.stopPropagation()}>
                 {reminders.map(r=>(
                   <div key={r.id} onClick={()=>setSimpleTpl(r)} style={{
-                    display:"flex",alignItems:"center",gap:8,padding:"7px 10px",borderRadius:10,cursor:"pointer",
+                    display:"flex",alignItems:"center",gap:8,padding:"7px 10px",borderRadius:RAD.sm,cursor:"pointer",
                     background:"rgba(0,0,0,0.22)",opacity:r.active?1:0.55,
                   }}>
                     <div style={{flex:1,minWidth:0}}>
@@ -628,7 +629,7 @@ export default function TemplatesView() {
                 onToggle={manual ? undefined : (v=>onToggle(tpl.id,v))}
                 action={manual ? (
                   <button onClick={e=>{e.stopPropagation();setSendTpl(tpl);}} style={{
-                    padding:"7px 11px",border:"none",borderRadius:9,cursor:"pointer",fontFamily:"inherit",
+                    padding:"7px 11px",border:"none",borderRadius:RAD.sm,cursor:"pointer",fontFamily:"inherit",
                     background:"rgba(0,0,0,0.28)",color:"#fff",fontSize:11,fontWeight:800,flexShrink:0,
                   }}>Надіслати</button>
                 ) : null}/>
@@ -639,7 +640,7 @@ export default function TemplatesView() {
         {/* ── ДОДАТКОВО: свої шаблони, канали, умови ── */}
         <div style={{marginTop:6}}>
           <div onClick={()=>setAdvOpen(o=>!o)} style={{
-            display:"flex",alignItems:"center",gap:9,padding:"12px 13px",borderRadius:14,cursor:"pointer",
+            display:"flex",alignItems:"center",gap:9,padding:"12px 13px",borderRadius:RAD.md,cursor:"pointer",
             background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.1)",
           }}>
             <span style={{fontSize:18}}>⚙️</span>
@@ -663,7 +664,7 @@ export default function TemplatesView() {
                 <div style={{textAlign:"center",padding:"14px 10px",color:FAINT,fontSize:12}}>Своїх шаблонів ще немає</div>
               )}
               <Btn variant="primary" onClick={()=>setEditTpl(false)} style={{width:"100%",marginTop:4}}>
-                <div className="icon3d" style={{width:28,height:28,background:"rgba(255,255,255,0.2)",borderRadius:8}}>
+                <div className="icon3d" style={{width:28,height:28,background:"rgba(255,255,255,0.2)",borderRadius:RAD.sm}}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" style={{position:"relative",zIndex:1}}><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </div>
                 Новий шаблон

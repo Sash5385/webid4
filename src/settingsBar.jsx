@@ -1,3 +1,4 @@
+import { RAD } from "./radius.js";
 /* eslint-disable react-refresh/only-export-components */
 // Кнопки груп Налаштувань у верхньому рядку (TopBar) + іконки розділів.
 // Обрана група й «червона крапка» живуть у контексті над App, а не в SettingsView:
@@ -82,7 +83,7 @@ export function SettingsGroupBar({ isKava }) {
             display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:2,
             background: on ? `color-mix(in srgb, ${GREEN} 20%, ${SURF_LO})` : SURF_LO,
             border:`1px solid ${on ? `color-mix(in srgb, ${GREEN} 55%, transparent)` : BORDER}`,
-            cursor:"pointer", borderRadius:11, fontFamily:"inherit",
+            cursor:"pointer", borderRadius:RAD.sm, fontFamily:"inherit",
           }}>
             <span style={{ position:"relative", display:"flex", flexShrink:0 }}>
               <SecIcon id={g.icon} color={theme[g.colorKey]} active={on} isKava={isKava} size={22}/>

@@ -1,3 +1,4 @@
+import { RAD } from "../../radius.js";
 // Самодостатні віджети розкладу, винесені з id4drive-admin-v5.jsx без змін логіки.
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
@@ -119,7 +120,7 @@ export function LessonRatePanel({ b, cx, cy, title, onSave, onClose }) {
     <div data-fan="1" onClick={e => { e.stopPropagation(); onClose(); }} onPointerDown={e => e.stopPropagation()}
       style={{ position:"fixed", inset:0, zIndex:10060 }}>
       <div onClick={e => e.stopPropagation()} style={{
-        position:"absolute", left, width:w, boxSizing:"border-box", padding:12, borderRadius:16, ...pos,
+        position:"absolute", left, width:w, boxSizing:"border-box", padding:12, borderRadius:RAD.md, ...pos,
         background:"rgba(28,28,40,0.97)", border:"1px solid rgba(255,255,255,0.14)", color:"#fff",
         boxShadow:"0 10px 30px rgba(0,0,0,0.55)",
       }}>
@@ -134,11 +135,11 @@ export function LessonRatePanel({ b, cx, cy, title, onSave, onClose }) {
         </div>
         <textarea value={note} maxLength={500} rows={3} onChange={e => setNote(e.target.value)}
           placeholder={"Коментар до уроку"} style={{
-            width:"100%", boxSizing:"border-box", resize:"none", borderRadius:10, padding:8, fontSize:16,
+            width:"100%", boxSizing:"border-box", resize:"none", borderRadius:RAD.sm, padding:8, fontSize:16,
             background:"rgba(0,0,0,0.35)", color:"#fff", border:"1px solid rgba(255,255,255,0.14)", fontFamily:"inherit", outline:"none",
           }}/>
         <button onClick={() => onSave(stars || null, note.trim().slice(0, 500))} style={{
-          marginTop:8, width:"100%", padding:"9px 0", borderRadius:10, border:"none", cursor:"pointer",
+          marginTop:8, width:"100%", padding:"9px 0", borderRadius:RAD.sm, border:"none", cursor:"pointer",
           background:"linear-gradient(145deg,#fbbf24,#d97706)", color:"#1f1300", fontWeight:800, fontSize:13, fontFamily:"inherit",
         }}>{"Зберегти"}</button>
       </div>

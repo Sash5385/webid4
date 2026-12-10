@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useEffect, useRef, useMemo, useContext } from "react";
 import { ref, onValue, update, remove } from "firebase/database";
 import { db } from "../firebase";
@@ -89,7 +90,7 @@ function QueueRow({ item, pos, onInvite, onBooked, onArchive, onDelete, dragHand
 
   return (
     <div className={`drag-item fade-in ${isDragging?"dragging":""}`} style={{
-      position:"relative", borderRadius:14, marginBottom:8, overflow:"hidden",
+      position:"relative", borderRadius:RAD.md, marginBottom:8, overflow:"hidden",
       background:`linear-gradient(155deg,color-mix(in srgb,${st.color} 50%,${BG_DEEP}) 0%,color-mix(in srgb,${st.color} 18%,${BG_DEEP}) 100%)`,
       border:`1px solid color-mix(in srgb,${st.color} 45%,transparent)`,
       boxShadow:`-2px 5px 13px ${shade(0.45)},inset 1px 1px 0 ${glow(0.15)}`,
@@ -101,14 +102,14 @@ function QueueRow({ item, pos, onInvite, onBooked, onArchive, onDelete, dragHand
       <div {...dragHandleProps} style={{position:"relative",zIndex:2,display:"flex",alignItems:"center",gap:10,padding:"9px 11px",cursor:"grab",touchAction:"none"}}>
         <div style={{position:"relative",flexShrink:0}}>
           <div style={{
-            width:36,height:36,borderRadius:11,
+            width:36,height:36,borderRadius:RAD.sm,
             background:`linear-gradient(155deg,${st.color},color-mix(in srgb,${st.color} 40%,#000))`,
             display:"flex",alignItems:"center",justifyContent:"center",
             fontSize:13,fontWeight:900,color:"#fff",
             boxShadow:`-2px 3px 8px color-mix(in srgb,${st.color} 40%,transparent)`,
           }}>{initials}</div>
           <div style={{
-            position:"absolute",top:-5,left:-5,width:15,height:15,borderRadius:5,
+            position:"absolute",top:-5,left:-5,width:15,height:15,borderRadius:RAD.xs,
             background:BG_DEEP,color:st.color,fontSize:8.5,fontWeight:900,
             display:"flex",alignItems:"center",justifyContent:"center",
             border:`1px solid color-mix(in srgb,${st.color} 45%,transparent)`,
@@ -132,7 +133,7 @@ function QueueRow({ item, pos, onInvite, onBooked, onArchive, onDelete, dragHand
         <div style={{display:"grid",gridTemplateColumns:`repeat(${item.status==="waiting"?4:item.status==="offered"?3:2},1fr)`,borderTop:`1px solid ${BORDER}`}}>
           {item.status === "waiting" && (
             <button onClick={onInvite} style={{padding:"8px 0",border:"none",borderRight:`1px solid ${BORDER}`,cursor:"pointer",background:"transparent",color:PURPLE,fontSize:11,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
-              <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#c084fc,#7c3aed)",borderRadius:7}}>
+              <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#c084fc,#7c3aed)",borderRadius:RAD.xs}}>
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:1}}><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
               </div>
               Запросити
@@ -140,20 +141,20 @@ function QueueRow({ item, pos, onInvite, onBooked, onArchive, onDelete, dragHand
           )}
           {(item.status === "waiting" || item.status === "offered") && (
             <button onClick={onBooked} style={{padding:"8px 0",border:"none",borderRight:`1px solid ${BORDER}`,cursor:"pointer",background:"transparent",color:GREEN,fontSize:11,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
-              <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#9ee07a,#5fb83d)",borderRadius:7}}>
+              <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#9ee07a,#5fb83d)",borderRadius:RAD.xs}}>
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" style={{position:"relative",zIndex:1}}><polyline points="5 12 10 17 19 8"/></svg>
               </div>
               Записаний
             </button>
           )}
           <button onClick={onArchive} style={{padding:"8px 0",border:"none",borderRight:`1px solid ${BORDER}`,cursor:"pointer",background:"transparent",color:FAINT,fontSize:11,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
-            <div className="icon3d" style={{width:22,height:22,background:`linear-gradient(165deg,#5a5e66,#3a3e44)`,borderRadius:7}}>
+            <div className="icon3d" style={{width:22,height:22,background:`linear-gradient(165deg,#5a5e66,#3a3e44)`,borderRadius:RAD.xs}}>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" style={{position:"relative",zIndex:1}}><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
             </div>
             Архів
           </button>
           <button onClick={onDelete} style={{padding:"8px 0",border:"none",cursor:"pointer",background:"transparent",color:`${RED}cc`,fontSize:11,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
-            <div className="icon3d" style={{width:22,height:22,background:`linear-gradient(165deg,#f87171,#dc2626)`,borderRadius:7}}>
+            <div className="icon3d" style={{width:22,height:22,background:`linear-gradient(165deg,#f87171,#dc2626)`,borderRadius:RAD.xs}}>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:1}}><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
             </div>
             Відмінити
@@ -247,7 +248,7 @@ export default function QueueView({ settings }) {
             {value:booked_c, label:"Записані",  color:GREEN},
           ].map((s,i)=>(
             <div key={i} style={{
-              borderRadius:11, padding:"10px 6px", textAlign:"center",
+              borderRadius:RAD.sm, padding:"10px 6px", textAlign:"center",
               background:`linear-gradient(155deg,color-mix(in srgb,${s.color} 22%,${BG_DEEP}),color-mix(in srgb,${s.color} 6%,${BG_DEEP}))`,
               border:`1px solid color-mix(in srgb,${s.color} 32%,transparent)`,
             }}>
@@ -258,7 +259,7 @@ export default function QueueView({ settings }) {
         </div>
 
         {/* ── MODE BADGE ── */}
-        <div style={{display:"flex",alignItems:"center",gap:8,padding:"8px 12px",background:`linear-gradient(145deg,${PURPLE}1a,${PURPLE}0d)`,borderRadius:10,border:`1px solid ${PURPLE}30`}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,padding:"8px 12px",background:`linear-gradient(145deg,${PURPLE}1a,${PURPLE}0d)`,borderRadius:RAD.sm,border:`1px solid ${PURPLE}30`}}>
           <span style={{fontSize:13}}>⚙️</span>
           <span style={{fontSize:12,color:DIM}}>Режим черги:</span>
           <span style={{fontSize:12,fontWeight:800,color:PURPLE}}>

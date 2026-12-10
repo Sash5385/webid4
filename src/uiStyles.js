@@ -1,3 +1,4 @@
+import { RAD } from "./radius.js";
 import { DARK } from "./theme.js";
 
 // Стиль «Туман» (з Juno): напівпрозорі скляні картки поверх синьо-індиго фону.
@@ -16,7 +17,7 @@ export const FOG_STYLE = {
     BG: "#10141c", BG_DEEP: "#0b0f16", TEXT: "#e8edf6", DIM: "#c0c9d9", FAINT: "#b0bacc",
     ...TUMAN_ACCENT, FOG: true,
     SHEET: "linear-gradient(180deg,#1a2132,#10141c)",
-    BTN_R: 16, CARD_R: 18, CHIP_R: 99, MODAL_R: 28, TABS: "seg",
+    BTN_R: RAD.md, CARD_R: RAD.lg, CHIP_R: RAD.full, MODAL_R: RAD.xl, TABS: "seg",
     BTN_TX: "#06182e", BTN_GRAD: `linear-gradient(165deg,${TUMAN_ACCENT.ACC_HI},${TUMAN_ACCENT.ACCENT})`, BTN_SH: `0 6px 16px ${TUMAN_ACCENT.ACCENT}59`,
   },
 };

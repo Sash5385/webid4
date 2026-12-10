@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useContext } from "react";
 import { createPortal } from "react-dom";
 import { ref, update, get, onValue, off, remove } from "firebase/database";
@@ -2036,7 +2037,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           <div style={{
             position:"absolute", top:6, left:"50%", transform:"translateX(-50%)", zIndex:40,
             display:"flex", alignItems:"center", gap:8, maxWidth:"calc(100% - 16px)",
-            padding:"7px 12px", borderRadius:14, whiteSpace:"nowrap",
+            padding:"7px 12px", borderRadius:RAD.md, whiteSpace:"nowrap",
             background:"linear-gradient(145deg,#60a5fa,#1d4ed8)", color:"#fff",
             fontSize:12, fontWeight:800, boxShadow:"0 4px 14px rgba(29,78,216,0.55)",
           }}>
@@ -2044,14 +2045,14 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             <span style={{opacity:0.7}}>·</span>
             <button onClick={()=>{ setCopySource(null); copyTapRef.current = null; }} style={{
               border:"none", background:"rgba(255,255,255,0.22)", color:"#fff", cursor:"pointer",
-              fontSize:12, fontWeight:800, padding:"3px 9px", borderRadius:9, fontFamily:"inherit",
+              fontSize:12, fontWeight:800, padding:"3px 9px", borderRadius:RAD.sm, fontFamily:"inherit",
             }}>{"Скасувати"}</button>
           </div>
         )}
         {copyToast && (
           <div style={{
             position:"absolute", bottom:16, left:"50%", transform:"translateX(-50%)", zIndex:40,
-            padding:"8px 14px", borderRadius:14, whiteSpace:"nowrap", pointerEvents:"none",
+            padding:"8px 14px", borderRadius:RAD.md, whiteSpace:"nowrap", pointerEvents:"none",
             background:"linear-gradient(145deg,#f87171,#b91c1c)", color:"#fff",
             fontSize:12, fontWeight:800, boxShadow:"0 4px 14px rgba(185,28,28,0.55)",
           }}>{copyToast}</div>
@@ -2106,7 +2107,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     flexShrink:0,
                   }}>
                   <div style={{
-                    width:48, height:32, borderRadius:11, display:"flex", alignItems:"center", justifyContent:"center",
+                    width:48, height:32, borderRadius:RAD.sm, display:"flex", alignItems:"center", justifyContent:"center",
                     background:`linear-gradient(135deg,color-mix(in srgb,${c} 42%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
                     border:`1px solid color-mix(in srgb,${c} 35%,transparent)`,
                     transition:"background .15s",
@@ -2154,7 +2155,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   transform:"translateY(-50%)",
                   background:"#ef4444", color:"#fff",
                   fontSize:10, fontWeight:900, lineHeight:1,
-                  borderRadius:6, padding:"3px 0", textAlign:"center",
+                  borderRadius:RAD.xs, padding:"3px 0", textAlign:"center",
                   boxShadow:"0 2px 8px rgba(239,68,68,0.5)",
                 }}>{String(Math.floor(nowMin/60)).padStart(2,"0")}:{String(nowMin%60).padStart(2,"0")}</div>
               )}
@@ -2173,7 +2174,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             }}
           >
             <div style={{
-              width:32, height:32, borderRadius:11, display:"flex", alignItems:"center", justifyContent:"center",
+              width:32, height:32, borderRadius:RAD.sm, display:"flex", alignItems:"center", justifyContent:"center",
               background: scheduleLocked
                 ? `linear-gradient(135deg,color-mix(in srgb,${RED} 48%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`
                 : `linear-gradient(135deg,color-mix(in srgb,${GREEN} 42%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
@@ -2203,13 +2204,13 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             {undoN > 0 && (
               <button onClick={undoLast} aria-label="Відмінити" style={{
                 position:"fixed",bottom:118,right:90,zIndex:25,
-                width:60,height:60,borderRadius:30,border:"none",cursor:"pointer",
+                width:60,height:60,borderRadius:RAD.full,border:"none",cursor:"pointer",
                 background:"linear-gradient(165deg,#4ade80,#16a34a)",color:"#fff",fontSize:28,
                 display:"flex",alignItems:"center",justifyContent:"center",
                 boxShadow:"0 8px 24px rgba(22,163,74,0.5),0 4px 8px rgba(0,0,0,0.3),inset 1px 1px 0 rgba(255,255,255,0.3)",
               }}>↩</button>
             )}
-            {undoMsg && <div style={{position:"fixed",right:18,bottom:188,zIndex:25,maxWidth:"calc(100vw - 36px)",background:"rgba(30,30,40,0.92)",color:"#fff",fontSize:12,fontWeight:700,padding:"8px 12px",borderRadius:10}}>{undoMsg}</div>}
+            {undoMsg && <div style={{position:"fixed",right:18,bottom:188,zIndex:25,maxWidth:"calc(100vw - 36px)",background:"rgba(30,30,40,0.92)",color:"#fff",fontSize:12,fontWeight:700,padding:"8px 12px",borderRadius:RAD.sm}}>{undoMsg}</div>}
           </>,
           document.body
         )}
@@ -2323,7 +2324,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   height:HEADER_H, flexShrink:0, marginBottom:10,
                   display:"flex", flexDirection:"column", gap:1,
                   alignItems:"center", justifyContent:"center",
-                  padding:"2px 4px", borderRadius:14, cursor: isPastDay ? "default" : "pointer",
+                  padding:"2px 4px", borderRadius:RAD.md, cursor: isPastDay ? "default" : "pointer",
                   opacity: isPastDay ? 0.35 : 1, overflow:"visible",
                   // Робочі дні за розкладом — зелені, неробочі — червоні (isWorkDay,
                   // не просто субота/неділя по календарю).
@@ -2458,7 +2459,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   maskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
                   WebkitMaskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
                   background: isLight ? `linear-gradient(135deg,${SURF_LO},${BG_DEEP})` : `linear-gradient(135deg,color-mix(in srgb,${BG_DEEP} 50%,transparent),rgba(0,0,0,0.275))`,
-                  borderRadius:14, boxShadow:SHADOW_IN, cursor: isPastDay ? "default" : "cell",
+                  borderRadius:RAD.md, boxShadow:SHADOW_IN, cursor: isPastDay ? "default" : "cell",
                   userSelect:"none", WebkitUserSelect:"none", WebkitTouchCallout:"none",
                   opacity: isPastDay ? 0.38 : 1,
                 }}>
@@ -2645,7 +2646,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                       background: bg,
                       border: `1.5px solid ${borderColor}`,
                       boxShadow: isBeingDragged || isBeingResized ? `0 4px 14px rgba(0,0,0,0.35)` : emptyShadow,
-                      borderRadius:8, cursor: isPlainFree ? "grab" : "pointer", zIndex: isBeingDragged || isBeingResized ? 6 : 1,
+                      borderRadius:RAD.sm, cursor: isPlainFree ? "grab" : "pointer", zIndex: isBeingDragged || isBeingResized ? 6 : 1,
                       display:"flex", flexDirection:"column",
                       alignItems:"center", justifyContent:"center",
                       padding:0,
@@ -2775,7 +2776,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                           cursor:"ns-resize", touchAction:"none", zIndex:7,
                         }}
                       >
-                        <div style={{width:26, height:8, borderRadius:5, background:borderColor, boxShadow:"0 2px 4px rgba(0,0,0,0.4)", pointerEvents:"none", transform:"translateY(5px)"}}/>
+                        <div style={{width:26, height:8, borderRadius:RAD.xs, background:borderColor, boxShadow:"0 2px 4px rgba(0,0,0,0.4)", pointerEvents:"none", transform:"translateY(5px)"}}/>
                       </div>
                     )}
                   </div>
@@ -2802,7 +2803,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   height:(colLunch.end - colLunch.start)*60*PX_PER_MIN,
                   background: isLight ? `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(0,0,0,0.05) 6px, rgba(0,0,0,0.05) 12px)` : `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(255,255,255,0.04) 6px, rgba(255,255,255,0.04) 12px)`,
                   border:`2px solid #1d4ed8`,
-                  borderRadius:8, pointerEvents:"none",
+                  borderRadius:RAD.sm, pointerEvents:"none",
                   display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,
                 }}>
                   <svg viewBox="0 0 272.7 238.5" style={{width:Math.min(24,(colLunch.end-colLunch.start)*60*PX_PER_MIN*0.45),opacity:0.9,marginTop:6}} fill="#FFC72C">
@@ -2828,7 +2829,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     top:topPx, height:60*PX_PER_MIN,
                     background:"rgba(247,201,72,0.10)",
                     borderLeft:"2px solid rgba(247,201,72,0.5)",
-                    borderRadius:6, pointerEvents:"none",
+                    borderRadius:RAD.xs, pointerEvents:"none",
                     display:"flex", alignItems:"center", paddingLeft:5,
                     gap:3,
                   }}>
@@ -2842,7 +2843,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 <div style={{
                   position:"absolute", left:0, right:0,
                   top:minToPx(copyGhost.startMin)+1, height:copyGhost.durMin*PX_PER_MIN-2,
-                  zIndex:25, pointerEvents:"none", borderRadius:8,
+                  zIndex:25, pointerEvents:"none", borderRadius:RAD.sm,
                   border:`2px dashed ${copyGhost.busy ? "#f87171" : "#60a5fa"}`,
                   background: copyGhost.busy ? "rgba(248,113,113,0.25)" : "rgba(96,165,250,0.30)",
                   boxShadow:"0 4px 14px rgba(0,0,0,0.35)",
@@ -2907,7 +2908,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     height:height-2, overflow:"visible",
                     zIndex: dragId===b.id?10:quickCancelId===b.id?20:2, // з ✕/📋 — над сусідніми картками
                     background: BG_DEEP,
-                    borderRadius: 8,
+                    borderRadius: RAD.sm,
                   }}>
                     {/* Мітка (іспит/перевірка/1-й урок/борг/повтор) — бейдж-пігулка у
                         верхньому правому куті картки, під кутом (як цінник на маркерах карт).
@@ -2931,7 +2932,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                           <div style={{
                             fontSize:tagFs, fontWeight:900, color:"#fff", lineHeight:1.3,
                             padding: showText ? `${Math.max(1, Math.round(tagFs*0.25))}px ${Math.max(5, Math.round(tagFs*0.85))}px` : "2px 3px",
-                            borderRadius:999,
+                            borderRadius:RAD.full,
                             background:`linear-gradient(135deg, color-mix(in srgb, ${tp.color} 90%, #fff), ${tp.color})`,
                             boxShadow:"0 4px 10px rgba(0,0,0,0.45)",
                             whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis",
@@ -2986,7 +2987,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                       }}
                       style={isVipSlot ? {
                         position:"relative", width:"100%", height:"100%",
-                        borderRadius:8,
+                        borderRadius:RAD.sm,
                         background:"rgba(168,85,247,0.13)",
                         border:"1.5px solid rgba(168,85,247,0.5)",
                         display:"flex", flexDirection:"column",
@@ -2994,7 +2995,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                         padding:"0 7px", overflow:"hidden",
                       } : isPersonal ? {
                         position:"relative", width:"100%", height:"100%",
-                        borderRadius:8,
+                        borderRadius:RAD.sm,
                         background:"rgba(45,212,191,0.12)",
                         border:"1.5px solid rgba(45,212,191,0.4)",
                         display:"flex", flexDirection:"column",
@@ -3002,7 +3003,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                         padding:"0 7px", overflow:"hidden",
                       } : isBlock ? {
                         position:"relative", width:"100%", height:"100%",
-                        borderRadius:8,
+                        borderRadius:RAD.sm,
                         background:`repeating-linear-gradient(45deg,${STRIPE_A},${STRIPE_A} 6px,${STRIPE_B} 6px,${STRIPE_B} 12px)`,
                         border:`1px solid ${ink(0.08)}`,
                         boxShadow:`inset 0 1px 0 ${glow(0.04)}`,
@@ -3160,7 +3161,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                       {queueCount > 0 && !isBlock && !isVipSlot && height >= 14 && (
                         <div style={{
                           position:"absolute", bottom:3, left:3, zIndex:4,
-                          background:`${shade(0.55)}`, borderRadius:5,
+                          background:`${shade(0.55)}`, borderRadius:RAD.xs,
                           padding:"1px 4px", display:"flex", alignItems:"center", gap:2,
                           pointerEvents:"none",
                         }}>
@@ -3183,7 +3184,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                           width:0, height:0,
                           borderStyle:"solid", borderWidth:"0 0 9px 9px",
                           borderColor:"transparent transparent #f7c948 transparent",
-                          borderBottomRightRadius:8,
+                          borderBottomRightRadius:RAD.sm,
                           filter:`drop-shadow(-1px -1px 2px ${shade(0.35)})`,
                           pointerEvents:"none",
                         }}/>
@@ -3308,7 +3309,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     flexShrink:0, marginTop:4,
                     background:`linear-gradient(180deg, color-mix(in srgb, ${SURF_HI} 78%, transparent), color-mix(in srgb, ${SURFACE} 78%, transparent))`,
                     backdropFilter:"blur(10px)", WebkitBackdropFilter:"blur(10px)",
-                    borderRadius:7,
+                    borderRadius:RAD.xs,
                     border:`1px solid ${ink(0.08)}`,
                     boxShadow:`0 2px 6px ${shade(0.35)}`,
                     padding:"2px 4px",
@@ -3375,7 +3376,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         onClick={()=>setFormData({ day: 0, startMin: null, full: true })}
         title="Новий запис" aria-label="Новий запис"
         style={{
-          width:32, height:32, borderRadius:11, cursor:"pointer",
+          width:32, height:32, borderRadius:RAD.sm, cursor:"pointer",
           background:`linear-gradient(135deg,color-mix(in srgb,${GREEN} 45%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
           border:`1px solid color-mix(in srgb,${GREEN} 35%,transparent)`,
           display:"flex", alignItems:"center", justifyContent:"center",
@@ -3387,7 +3388,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         onClick={openMonthCal}
         title="Місячний календар"
         style={{
-          width:32, height:32, borderRadius:11, cursor:"pointer",
+          width:32, height:32, borderRadius:RAD.sm, cursor:"pointer",
           background:`linear-gradient(135deg,color-mix(in srgb,${BLUE} 45%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
           border:`1px solid color-mix(in srgb,${BLUE} 35%,transparent)`,
           display:"flex", alignItems:"center", justifyContent:"center",
@@ -3446,7 +3447,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               }}>
               <button className="hit44" onClick={_closeBlock} style={{
                 position:"absolute", top:10, right:12, zIndex:5,
-                width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
+                width:26, height:26, borderRadius:RAD.sm, border:"none", cursor:"pointer",
                 background:"rgba(239,68,68,0.18)", color:"#ef4444",
                 display:"flex", alignItems:"center", justifyContent:"center",
                 fontSize:13, fontWeight:800, lineHeight:1,
@@ -3460,7 +3461,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 <div style={{width:38,height:4,borderRadius:2,background:`${ink(0.1)}`,margin:"0 auto 14px"}}/>
                 <div style={{display:"flex",alignItems:"center",gap:14}}>
                   <div style={{
-                    width:50,height:50,borderRadius:25,flexShrink:0,
+                    width:50,height:50,borderRadius:RAD.full,flexShrink:0,
                     background:`${ink(0.06)}`,border:`1.5px solid ${ink(0.1)}`,
                     display:"flex",alignItems:"center",justifyContent:"center",
                   }}>
@@ -3482,7 +3483,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   setBookings(bs=>bs.filter(x=>x.id!==blockModal.id));
                   _closeBlock();
                 }} style={{
-                  width:"100%",padding:"14px",borderRadius:18,border:"none",cursor:"pointer",
+                  width:"100%",padding:"14px",borderRadius:RAD.lg,border:"none",cursor:"pointer",
                   background:`linear-gradient(160deg,${GREEN},#4ade80)`,
                   color:"#fff",fontSize:14,fontWeight:800,
                   boxShadow:`0 6px 20px ${GREEN}55`,
@@ -3490,7 +3491,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   🔓 Розблокувати
                 </button>
                 <button onClick={_closeBlock} style={{
-                  width:"100%",padding:"13px",borderRadius:18,border:"none",cursor:"pointer",
+                  width:"100%",padding:"13px",borderRadius:RAD.lg,border:"none",cursor:"pointer",
                   background:"linear-gradient(145deg,#f87171,#b91c1c)",
                   color:"#fff",fontSize:13,fontWeight:700,
                   boxShadow:"0 4px 14px #b91c1c66",
@@ -3510,7 +3511,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           left: Math.max(10, Math.min(addSlotPos.clientX - 10, window.innerWidth - 180)),
           width:168,
           background:`linear-gradient(135deg,${SURFACE},${BG_DEEP})`,
-          borderRadius:14, padding:"10px 12px",
+          borderRadius:RAD.md, padding:"10px 12px",
           boxShadow:"0 8px 32px rgba(0,0,0,0.65),inset 1px 1px 0 rgba(255,255,255,0.08)",
           border:`1px solid ${BORDER}`
         }}>
@@ -3525,7 +3526,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             }).catch(dbFail("admin-v5:3630"));
             setAddSlotPos(null);
           }} style={{
-            width:"100%",padding:"9px 12px",borderRadius:10,border:"none",cursor:"pointer",
+            width:"100%",padding:"9px 12px",borderRadius:RAD.sm,border:"none",cursor:"pointer",
             background:`linear-gradient(165deg,rgba(99,211,120,0.9),rgba(34,197,94,0.85))`,
             color:"#fff",fontSize:12,fontWeight:800,
             boxShadow:`0 4px 12px rgba(99,211,120,0.35)`,
@@ -3542,7 +3543,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           left: Math.max(10, Math.min(bubbleData.clientX - 10, window.innerWidth - 180)),
           width:168,
           background:`linear-gradient(135deg,${SURFACE},${BG_DEEP})`,
-          borderRadius:14, padding:"10px 12px",
+          borderRadius:RAD.md, padding:"10px 12px",
           boxShadow:`0 8px 32px ${shade(0.65)},inset 1px 1px 0 ${glow(0.08)}`,
           border:`1px solid ${BORDER}`
         }}>
@@ -3553,7 +3554,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             </span>
           </div>
           <button onClick={()=>{setFormData(bubbleData);setBubbleData(null);}} style={{
-            width:"100%",padding:"9px 12px",borderRadius:10,border:"none",cursor:"pointer",
+            width:"100%",padding:"9px 12px",borderRadius:RAD.sm,border:"none",cursor:"pointer",
             background:`linear-gradient(165deg,#f59e0b,#d97706)`,
             color:"#fff",fontSize:12,fontWeight:800,
             boxShadow:`0 4px 12px rgba(245,158,11,0.4)`,
@@ -3564,7 +3565,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             setPersonalEventData({ dateStr: bubbleData.dateStr || absDayToDateStr(bubbleData.day), time: `${sh}:${sn}` });
             setBubbleData(null);
           }} style={{
-            marginTop:8, width:"100%",padding:"9px 12px",borderRadius:10,cursor:"pointer",
+            marginTop:8, width:"100%",padding:"9px 12px",borderRadius:RAD.sm,cursor:"pointer",
             background:"rgba(45,212,191,0.12)",
             color:"#2dd4bf",fontSize:12,fontWeight:800,
             border:"1px solid rgba(45,212,191,0.3)",
@@ -3622,7 +3623,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             {!_anyClose && (
               <button className="hit44" onClick={_closeLtm} style={{
                 position:"absolute", top:8, right:12, zIndex:5,
-                width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
+                width:26, height:26, borderRadius:RAD.sm, border:"none", cursor:"pointer",
                 background:"rgba(239,68,68,0.18)", color:"#ef4444",
                 display:"flex", alignItems:"center", justifyContent:"center",
                 fontSize:13, fontWeight:800, lineHeight:1,
@@ -3642,7 +3643,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   const _isActive = _cm === (_menu.selectedMin ?? _menu.startMin);
                   return (
                     <button key={delta} onClick={()=>setLongTapMenu(prev=>({...prev,selectedMin:_cm}))} style={{
-                      flex:1,padding:"8px 2px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",
+                      flex:1,padding:"8px 2px",borderRadius:RAD.lg,cursor:"pointer",fontFamily:"inherit",
                       background: _isActive ? ink(0.14) : "transparent",
                       color: _isActive ? TEXT : TEXT_FAINT,
                       fontSize: _isActive ? 18 : 13,
@@ -3674,7 +3675,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   update(ref(db, `timeslots/${_menu.dateStr}/slot${_hh}${_mm}`), { available: true, time: `${_hh}:${_mm}`, lunchOverride: true }).catch(dbFail("admin-v5:4953"));
                   _closeLtm();
                 }} style={{
-                  flex:1,padding:"16px 8px",borderRadius:16,cursor:"pointer",fontFamily:"inherit",
+                  flex:1,padding:"16px 8px",borderRadius:RAD.md,cursor:"pointer",fontFamily:"inherit",
                   background:`linear-gradient(160deg,rgba(99,211,120,0.22),rgba(34,197,94,0.14))`,
                   color:GREEN,fontSize:12,fontWeight:800,
                   display:"flex",flexDirection:"column",alignItems:"center",gap:6,
@@ -3688,7 +3689,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 setPersonalEventData({ dateStr: _menu.dateStr, time: fmtTime(_menu.selectedMin ?? _menu.startMin) });
                 _scatterLtm();
               }} style={{
-                flex:1,padding:"16px 8px",borderRadius:16,cursor:"pointer",fontFamily:"inherit",
+                flex:1,padding:"16px 8px",borderRadius:RAD.md,cursor:"pointer",fontFamily:"inherit",
                 background:"rgba(45,212,191,0.1)",
                 color:"#2dd4bf",fontSize:12,fontWeight:800,
                 display:"flex",flexDirection:"column",alignItems:"center",gap:6,
@@ -3705,7 +3706,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 setFormData({ day: Math.max(0, dayOffset), startMin: _sm });
                 _scatterLtm();
               }} style={{
-                flex:1,padding:"16px 8px",borderRadius:16,cursor:"pointer",fontFamily:"inherit",
+                flex:1,padding:"16px 8px",borderRadius:RAD.md,cursor:"pointer",fontFamily:"inherit",
                 background:"rgba(99,102,241,0.1)",
                 color:"#818cf8",fontSize:12,fontWeight:800,
                 display:"flex",flexDirection:"column",alignItems:"center",gap:6,
@@ -3719,7 +3720,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 toggleDayBlocked(_menu.dateStr);
                 _closeLtm();
               }} style={{
-                flex:1,padding:"16px 8px",borderRadius:16,cursor:"pointer",fontFamily:"inherit",
+                flex:1,padding:"16px 8px",borderRadius:RAD.md,cursor:"pointer",fontFamily:"inherit",
                 background:"rgba(239,68,68,0.09)",
                 color:"#f87171",fontSize:12,fontWeight:800,
                 display:"flex",flexDirection:"column",alignItems:"center",gap:6,
@@ -3776,7 +3777,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             }}>
             <button className="hit44" onClick={_closeSO} style={{
               position:"absolute", top:10, right:12, zIndex:5,
-              width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
+              width:26, height:26, borderRadius:RAD.sm, border:"none", cursor:"pointer",
               background:"rgba(239,68,68,0.18)", color:"#ef4444",
               display:"flex", alignItems:"center", justifyContent:"center",
               fontSize:13, fontWeight:800, lineHeight:1,
@@ -3802,7 +3803,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   const _isActive = _cm === _soSelMin;
                   return (
                     <button key={delta} onClick={()=>setSlotOptions(prev=>({...prev, selectedMin:_cm}))} style={{
-                      flex:1,padding:"8px 2px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",
+                      flex:1,padding:"8px 2px",borderRadius:RAD.lg,cursor:"pointer",fontFamily:"inherit",
                       background: _isActive ? ink(0.14) : "transparent",
                       color: _isActive ? TEXT : TEXT_FAINT,
                       fontSize: _isActive ? 18 : 13,
@@ -3828,7 +3829,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 setSlotOptions(null);
               }} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(245,158,11,0.09)",borderRadius:12,
+                background:"rgba(245,158,11,0.09)",borderRadius:RAD.md,
                 color:"#f59e0b",fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -3840,7 +3841,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 setSlotOptions(null);
               }} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(45,212,191,0.09)",borderRadius:12,
+                background:"rgba(45,212,191,0.09)",borderRadius:RAD.md,
                 color:"#2dd4bf",fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -3852,7 +3853,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 setSlotOptions(null);
               }} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(129,140,248,0.09)",borderRadius:12,
+                background:"rgba(129,140,248,0.09)",borderRadius:RAD.md,
                 color:"#818cf8",fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -3861,7 +3862,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               {/* VIP слот */}
               <button onClick={()=>applySlotOption(_so.dateStr, fmtTime(_soSelMin), "vip")} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(192,132,252,0.09)",borderRadius:12,
+                background:"rgba(192,132,252,0.09)",borderRadius:RAD.md,
                 color:"#c084fc",fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -3871,7 +3872,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               {/* Приватний слот */}
               <button onClick={()=>applySlotOption(_so.dateStr, fmtTime(_soSelMin), "private")} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(234,179,8,0.09)",borderRadius:12,
+                background:"rgba(234,179,8,0.09)",borderRadius:RAD.md,
                 color:"#eab308",fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -3884,7 +3885,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 setFixedPriceEditing(v=>!v);
               }} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(74,222,128,0.09)",borderRadius:12,
+                background:"rgba(74,222,128,0.09)",borderRadius:RAD.md,
                 color:GREEN,fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -3896,10 +3897,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   <input type="number" min={0} step={50} autoFocus value={fixedPriceInput}
                     onChange={e=>setFixedPriceInput(e.target.value)}
                     placeholder="Сума, ₴"
-                    style={{flex:1,padding:"10px 12px",borderRadius:10,border:`1px solid ${ink(0.12)}`,background:BG_DEEP,color:TEXT,fontSize:14,fontWeight:700,fontFamily:"inherit"}}/>
+                    style={{flex:1,padding:"10px 12px",borderRadius:RAD.sm,border:`1px solid ${ink(0.12)}`,background:BG_DEEP,color:TEXT,fontSize:14,fontWeight:700,fontFamily:"inherit"}}/>
                   {_so.slot?.fixedPrice != null && (
                     <button onClick={()=>{ applySlotOption(_so.dateStr, fmtTime(_soSelMin), "fixedPrice_remove"); setFixedPriceEditing(false); }} style={{
-                      padding:"10px 14px",borderRadius:10,border:"none",cursor:"pointer",fontFamily:"inherit",
+                      padding:"10px 14px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontFamily:"inherit",
                       background:"rgba(239,68,68,0.12)",color:"#f87171",fontSize:13,fontWeight:700,
                     }}>Скинути</button>
                   )}
@@ -3909,7 +3910,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     applySlotOption(_so.dateStr, fmtTime(_soSelMin), { fixedPrice: n });
                     setFixedPriceEditing(false);
                   }} style={{
-                    padding:"10px 16px",borderRadius:10,border:"none",cursor:"pointer",fontFamily:"inherit",
+                    padding:"10px 16px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontFamily:"inherit",
                     background:GREEN,color:"#062910",fontSize:13,fontWeight:800,
                   }}>Застосувати</button>
                 </div>
@@ -3917,7 +3918,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               {/* Надбавка — фіксована сума з налаштувань (Settings → Надбавки) */}
               <button onClick={()=>setSurchargeEditing(v=>!v)} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(245,158,11,0.09)",borderRadius:12,
+                background:"rgba(245,158,11,0.09)",borderRadius:RAD.md,
                 color:GOLD,fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -3930,7 +3931,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     const _isActive = _so.slot?.surcharge === amt;
                     return (
                       <button key={amt} onClick={()=>{ applySlotOption(_so.dateStr, fmtTime(_soSelMin), amt); setSurchargeEditing(false); }} style={{
-                        flex:1,padding:"9px 4px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",
+                        flex:1,padding:"9px 4px",borderRadius:RAD.lg,cursor:"pointer",fontFamily:"inherit",
                         background: _isActive ? "rgba(245,158,11,0.22)" : "transparent",
                         color: _isActive ? "#f59e0b" : GOLD,
                         fontSize:14,fontWeight:700,
@@ -3941,7 +3942,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   })}
                   {_so.slot?.surcharge != null && (
                     <button onClick={()=>{ applySlotOption(_so.dateStr, fmtTime(_soSelMin), "surcharge_remove"); setSurchargeEditing(false); }} style={{
-                      padding:"9px 12px",borderRadius:20,border:"none",cursor:"pointer",fontFamily:"inherit",
+                      padding:"9px 12px",borderRadius:RAD.lg,border:"none",cursor:"pointer",fontFamily:"inherit",
                       background:"rgba(239,68,68,0.12)",color:"#f87171",fontSize:13,fontWeight:700,
                     }}>×</button>
                   )}
@@ -3954,7 +3955,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               }} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
                 background: _so.slot?.adminBlocked ? "rgba(34,197,94,0.09)" : "rgba(239,68,68,0.09)",
-                borderRadius:12,
+                borderRadius:RAD.md,
                 color: _so.slot?.adminBlocked ? GREEN : "#f87171",
                 fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
@@ -3968,7 +3969,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 _closeSO();
               }} style={{
                 width:"100%",padding:"13px 14px",border:"none",cursor:"pointer",
-                background:"rgba(239,68,68,0.09)",borderRadius:12,
+                background:"rgba(239,68,68,0.09)",borderRadius:RAD.md,
                 color:"#f87171",fontSize:15,fontWeight:700,
                 display:"flex",alignItems:"center",gap:10,
               }}>
@@ -4020,7 +4021,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               }}>
               <button className="hit44" onClick={_closeVip} style={{
                 position:"absolute", top:10, right:12, zIndex:5,
-                width:26, height:26, borderRadius:8, border:"none", cursor:"pointer",
+                width:26, height:26, borderRadius:RAD.sm, border:"none", cursor:"pointer",
                 background:"rgba(239,68,68,0.18)", color:"#ef4444",
                 display:"flex", alignItems:"center", justifyContent:"center",
                 fontSize:13, fontWeight:800, lineHeight:1,
@@ -4033,7 +4034,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 <div style={{width:38,height:4,borderRadius:2,background:`${ink(0.1)}`,margin:"0 auto 14px"}}/>
                 <div style={{display:"flex",alignItems:"center",gap:14}}>
                   <div style={{
-                    width:52,height:52,borderRadius:26,flexShrink:0,
+                    width:52,height:52,borderRadius:RAD.full,flexShrink:0,
                     background:"linear-gradient(145deg,#a855f7,#7c3aed)",
                     boxShadow:"0 0 0 3px rgba(168,85,247,0.3), 0 6px 20px rgba(168,85,247,0.4)",
                     display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,
@@ -4058,13 +4059,13 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   update(ref(db, `timeslots/${dateStr}/slot${hh}${mm}`), { vipOnly: false }).catch(dbFail("admin-v5:5337"));
                   _closeVip();
                 }} style={{
-                  width:"100%",padding:"14px",borderRadius:18,border:"none",cursor:"pointer",
+                  width:"100%",padding:"14px",borderRadius:RAD.lg,border:"none",cursor:"pointer",
                   background:`linear-gradient(160deg,${GREEN},#4ade80)`,
                   color:"#fff",fontSize:14,fontWeight:800,
                   boxShadow:`0 6px 20px ${GREEN}55`,
                 }}>🗑 Видалити VIP слот</button>
                 <button onClick={_closeVip} style={{
-                  width:"100%",padding:"13px",borderRadius:18,border:"none",cursor:"pointer",
+                  width:"100%",padding:"13px",borderRadius:RAD.lg,border:"none",cursor:"pointer",
                   background:`linear-gradient(135deg,${SURFACE_HI},${SURFACE})`,
                   color:TEXT_DIM,fontSize:13,fontWeight:700,boxShadow:SHADOW_OUT,
                 }}>Закрити</button>
@@ -4160,7 +4161,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       }}>
         <div onClick={e=>e.stopPropagation()} style={{
           width:300,background:BG_DEEP,
-          borderRadius:20,overflow:"hidden",
+          borderRadius:RAD.lg,overflow:"hidden",
           boxShadow:`0 8px 40px ${shade(0.7)}, 0 0 0 1.5px rgba(45,212,191,0.3)`,
         }}>
           <div style={{
@@ -4177,7 +4178,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 value={peEditTitle}
                 onChange={e=>setPeEditTitle(e.target.value)}
                 style={{
-                  width:"100%",padding:"9px 11px",borderRadius:11,
+                  width:"100%",padding:"9px 11px",borderRadius:RAD.sm,
                   background:SURF_LO,border:`1px solid ${BORDER}`,
                   color:TEXT,fontSize:14,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                 }}
@@ -4191,7 +4192,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   value={peEditDate}
                   onChange={e=>setPeEditDate(e.target.value)}
                   style={{
-                    width:"100%",padding:"9px 11px",borderRadius:11,
+                    width:"100%",padding:"9px 11px",borderRadius:RAD.sm,
                     background:SURF_LO,border:`1px solid ${BORDER}`,
                     color:TEXT,fontSize:13,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                   }}
@@ -4204,7 +4205,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     value={peEditTime.split(":")[0] || "09"}
                     onChange={e=>setPeEditTime(`${e.target.value}:${peEditTime.split(":")[1] || "00"}`)}
                     style={{
-                      flex:1,padding:"9px 4px",borderRadius:11,
+                      flex:1,padding:"9px 4px",borderRadius:RAD.sm,
                       background:SURF_LO,border:`1px solid ${BORDER}`,
                       color:TEXT,fontSize:13,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                     }}
@@ -4217,7 +4218,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     value={peEditTime.split(":")[1] || "00"}
                     onChange={e=>setPeEditTime(`${peEditTime.split(":")[0] || "09"}:${e.target.value}`)}
                     style={{
-                      flex:1,padding:"9px 4px",borderRadius:11,
+                      flex:1,padding:"9px 4px",borderRadius:RAD.sm,
                       background:SURF_LO,border:`1px solid ${BORDER}`,
                       color:TEXT,fontSize:13,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                     }}
@@ -4236,7 +4237,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   value={String(Math.floor(peEditDur/60))}
                   onChange={e=>setPeEditDur(Math.max(15, Number(e.target.value)*60 + (peEditDur%60)))}
                   style={{
-                    flex:1,padding:"9px 4px",borderRadius:11,
+                    flex:1,padding:"9px 4px",borderRadius:RAD.sm,
                     background:SURF_LO,border:`1px solid ${BORDER}`,
                     color:TEXT,fontSize:13,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                   }}
@@ -4249,7 +4250,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   value={String(peEditDur%60).padStart(2,"0")}
                   onChange={e=>setPeEditDur(Math.max(15, Math.floor(peEditDur/60)*60 + Number(e.target.value)))}
                   style={{
-                    flex:1,padding:"9px 4px",borderRadius:11,
+                    flex:1,padding:"9px 4px",borderRadius:RAD.sm,
                     background:SURF_LO,border:`1px solid ${BORDER}`,
                     color:TEXT,fontSize:13,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                   }}
@@ -4262,7 +4263,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               <div style={{display:"flex",gap:4,marginTop:6}}>
                 {[1,2,3,4,5].map(h=>(
                   <button key={h} onClick={()=>setPeEditDur(h*60)} style={{
-                    flex:1,padding:"5px 0",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,fontFamily:"inherit",
+                    flex:1,padding:"5px 0",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,fontFamily:"inherit",
                     background: peEditDur===h*60 ? "rgba(45,212,191,0.2)" : SURFACE,
                     color: peEditDur===h*60 ? "#2dd4bf" : DIM,
                   }}>{h}г</button>
@@ -4276,7 +4277,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 onChange={e=>setPeEditNote(e.target.value)}
                 rows={2}
                 style={{
-                  width:"100%",padding:"9px 11px",borderRadius:11,resize:"none",
+                  width:"100%",padding:"9px 11px",borderRadius:RAD.sm,resize:"none",
                   background:SURF_LO,border:`1px solid ${BORDER}`,
                   color:TEXT,fontSize:13,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                 }}
@@ -4288,7 +4289,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 value={peEditReminderHours ?? ""}
                 onChange={e=>setPeEditReminderHours(e.target.value === "" ? null : Number(e.target.value))}
                 style={{
-                  width:"100%",padding:"9px 11px",borderRadius:11,
+                  width:"100%",padding:"9px 11px",borderRadius:RAD.sm,
                   background:SURF_LO,border:`1px solid ${BORDER}`,
                   color:TEXT,fontSize:13,outline:"none",boxSizing:"border-box",fontFamily:"inherit",
                 }}
@@ -4306,7 +4307,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               disabled={!peEditTitle.trim()}
               onClick={savePersonalEventEdit}
               style={{
-                width:"100%",padding:"12px",borderRadius:12,border:"none",cursor:"pointer",fontFamily:"inherit",
+                width:"100%",padding:"12px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontFamily:"inherit",
                 background: peEditTitle.trim() ? "linear-gradient(145deg,#2dd4bf,#14b8a6)" : ink(0.07),
                 color: peEditTitle.trim() ? "#fff" : FAINT,
                 fontSize:14,fontWeight:800,

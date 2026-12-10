@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useRef, useEffect, useContext } from "react";
 import { ref, get, set } from "firebase/database";
 import { db } from "../firebase";
@@ -72,7 +73,7 @@ function SlotPreview({ svc, height=80 }) {
 // ─── INSET ───────────────────────────────────────────────────────
 function Inset({ children, style={} }) {
   const { BG_DEEP, SURF_LO, SI } = useContext(ThemeContext);
-  return <div style={{background:`linear-gradient(135deg,${BG_DEEP},${SURF_LO})`,borderRadius:12,boxShadow:SI,padding:"10px 14px",...style}}>{children}</div>;
+  return <div style={{background:`linear-gradient(135deg,${BG_DEEP},${SURF_LO})`,borderRadius:RAD.md,boxShadow:SI,padding:"10px 14px",...style}}>{children}</div>;
 }
 
 // ─── SERVICE FORM MODAL ──────────────────────────────────────────
@@ -143,7 +144,7 @@ function ServiceFormModal({ svc, onSave, onClose }) {
           <div style={{display:"flex",gap:5,marginTop:6,flexWrap:"wrap"}}>
             {[30,60,90,120,180].map(v=>(
               <button key={v} onClick={()=>upd("duration",v)} style={{
-                padding:"4px 8px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,fontFamily:"inherit",
+                padding:"4px 8px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,fontFamily:"inherit",
                 background:form.duration===v?`linear-gradient(165deg,${ACC_HI},${ACCENT})`:`linear-gradient(135deg,${SURF_HI},${SURFACE})`,
                 color:form.duration===v?"#fff":DIM,boxShadow:SO,
               }}>{v}</button>
@@ -176,7 +177,7 @@ function ServiceFormModal({ svc, onSave, onClose }) {
           </Inset>
           {(form.nextPrice != null || form.nextPriceFrom) && (
             <button onClick={()=>{upd("nextPrice",null);upd("nextPriceFrom",null);}} style={{
-              width:32,height:32,borderRadius:9,border:"none",cursor:"pointer",
+              width:32,height:32,borderRadius:RAD.sm,border:"none",cursor:"pointer",
               background:`${ACCENT}1f`,color:ACCENT,fontSize:14,fontWeight:800,
             }}>✕</button>
           )}
@@ -194,7 +195,7 @@ function ServiceFormModal({ svc, onSave, onClose }) {
         <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:8}}>
           {PALETTE.map(p=>(
             <button key={p.id} title={p.name} onClick={()=>upd("colorId",p.id)} style={{
-              width:"100%",aspectRatio:"1",borderRadius:10,cursor:"pointer",
+              width:"100%",aspectRatio:"1",borderRadius:RAD.sm,cursor:"pointer",
               background:`linear-gradient(155deg,${p.color}bb,${p.color}44)`,
               border:form.colorId===p.id?`2.5px solid #fff`:"2px solid transparent",
               boxShadow:form.colorId===p.id?`0 0 12px ${p.color}88,inset 1px 1px 0 ${glow(0.4)}`:`inset 1px 1px 0 ${glow(0.2)},0 2px 6px ${shade(0.3)}`,
@@ -220,12 +221,12 @@ function DeleteConfirm({ svc, onConfirm, onArchive, onClose }) {
       </div>
       <div style={{display:"flex",flexDirection:"column",gap:10}}>
         <button onClick={()=>{onArchive(svc.id);onClose();}} style={{
-          padding:"14px",borderRadius:14,border:"none",cursor:"pointer",fontFamily:"inherit",
+          padding:"14px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontFamily:"inherit",
           background:`linear-gradient(165deg,#fb923c,#ea580c)`,color:"#fff",fontSize:13,fontWeight:700,
           boxShadow:`-2px 5px 14px rgba(251,146,60,0.4),inset 1px 1px 0 rgba(255,255,255,0.3)`,
         }}>📦 Архівувати (зберегти статистику)</button>
         <button onClick={()=>{onConfirm(svc.id);onClose();}} style={{
-          padding:"14px",borderRadius:14,border:"none",cursor:"pointer",fontFamily:"inherit",
+          padding:"14px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontFamily:"inherit",
           background:`linear-gradient(165deg,#f87171,#dc2626)`,color:"#fff",fontSize:13,fontWeight:700,
           boxShadow:`-2px 5px 14px rgba(239,68,68,0.4),inset 1px 1px 0 rgba(255,255,255,0.3)`,
         }}>🗑 Видалити назавжди</button>
@@ -246,11 +247,11 @@ function ServiceCard({ svc, isDragging, onEdit, onToggle, onDelete, dragHandlePr
   const c = PALETTE.find(p=>p.id===svc.colorId)?.color || theme.GREEN;
   return (
     <div className={`fade-in drag-item ${isDragging?"dragging":""}`}
-      style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,border:`1px solid ${BORDER}`,borderRadius:13,overflow:"hidden",boxShadow:SO,marginBottom:10,opacity:svc.archived?0.5:svc.active?1:0.7}}>
+      style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,border:`1px solid ${BORDER}`,borderRadius:RAD.md,overflow:"hidden",boxShadow:SO,marginBottom:10,opacity:svc.archived?0.5:svc.active?1:0.7}}>
 
       {/* ROW 1 */}
       <div style={{display:"flex",alignItems:"center",gap:10,padding:"14px 14px 12px"}}>
-        <div style={{width:46,height:46,borderRadius:13,flexShrink:0,background:`linear-gradient(155deg,${c}cc,${c}44)`,border:`1.5px solid ${c}55`,
+        <div style={{width:46,height:46,borderRadius:RAD.md,flexShrink:0,background:`linear-gradient(155deg,${c}cc,${c}44)`,border:`1.5px solid ${c}55`,
           display:"flex",alignItems:"center",justifyContent:"center",
           boxShadow:`-2px 4px 10px ${shade(0.4)},inset 1px 1px 0 ${glow(0.2)}`}}>
           {svc.type==="school"?Ic.school(28):Ic.car(28)}
@@ -293,10 +294,10 @@ function ServiceCard({ svc, isDragging, onEdit, onToggle, onDelete, dragHandlePr
 
       {/* ROW 4: actions */}
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr"}}>
-        <button onClick={()=>onEdit(svc)} style={{padding:"11px 0",border:"none",borderRight:`1px solid ${BORDER}`,cursor:"pointer",background:"transparent",color:BLUE,fontSize:12,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:6,borderRadius:"0 0 0 13px",fontFamily:"inherit"}}>
+        <button onClick={()=>onEdit(svc)} style={{padding:"11px 0",border:"none",borderRight:`1px solid ${BORDER}`,cursor:"pointer",background:"transparent",color:BLUE,fontSize:12,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:6,borderRadius:"0 0 0 14px",fontFamily:"inherit"}}>
           {Ic.edit(20)} Редагувати
         </button>
-        <button onClick={()=>onDelete(svc)} style={{padding:"11px 0",border:"none",cursor:"pointer",background:"transparent",color:RED,fontSize:12,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:6,borderRadius:"0 0 13px 0",fontFamily:"inherit"}}>
+        <button onClick={()=>onDelete(svc)} style={{padding:"11px 0",border:"none",cursor:"pointer",background:"transparent",color:RED,fontSize:12,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:6,borderRadius:"0 0 14px 0",fontFamily:"inherit"}}>
           {Ic.trash(20)} Видалити
         </button>
       </div>
@@ -318,7 +319,7 @@ function ServiceRow({ svc, onEdit, onToggle, onDelete, dragHandleProps, isDraggi
   const stop = e => e.stopPropagation();
   return (
     <div className={`drag-item color-card ${isDragging?"dragging":""}`} onClick={()=>onEdit(svc)} style={{
-      position:"relative",overflow:"hidden",borderRadius:14,marginBottom:8,padding:"9px 11px 8px",cursor:"pointer",
+      position:"relative",overflow:"hidden",borderRadius:RAD.md,marginBottom:8,padding:"9px 11px 8px",cursor:"pointer",
       background:`linear-gradient(155deg,color-mix(in srgb,${c} 50%,${BG_DEEP}) 0%,color-mix(in srgb,${c} 18%,${BG_DEEP}) 100%)`,
       border:`1px solid color-mix(in srgb,${c} 45%,transparent)`,
       boxShadow:`-2px 5px 13px ${shade(0.45)},inset 1px 1px 0 ${glow(0.15)}`,
@@ -356,13 +357,13 @@ function ServiceRow({ svc, onEdit, onToggle, onDelete, dragHandleProps, isDraggi
       </div>
 
       {hasInstructions && (
-        <button onClick={e=>{stop(e);setOpen(v=>!v);}} style={{position:"relative",zIndex:2,background:"rgba(0,0,0,0.22)",border:"none",borderRadius:7,cursor:"pointer",marginTop:6,padding:"4px 7px",color:"rgba(255,255,255,0.85)",fontSize:10,fontWeight:700,display:"flex",alignItems:"center",gap:5,fontFamily:"inherit"}}>
+        <button onClick={e=>{stop(e);setOpen(v=>!v);}} style={{position:"relative",zIndex:2,background:"rgba(0,0,0,0.22)",border:"none",borderRadius:RAD.xs,cursor:"pointer",marginTop:6,padding:"4px 7px",color:"rgba(255,255,255,0.85)",fontSize:10,fontWeight:700,display:"flex",alignItems:"center",gap:5,fontFamily:"inherit"}}>
           📋 Інструкція
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" style={{transform:open?"rotate(180deg)":"none",transition:"transform .2s"}}><polyline points="6 9 12 15 18 9"/></svg>
         </button>
       )}
       {open && hasInstructions && (
-        <div onClick={stop} style={{position:"relative",zIndex:2,marginTop:5,padding:"7px 9px",borderRadius:9,background:"rgba(0,0,0,0.22)",fontSize:11,color:"rgba(255,255,255,0.9)",lineHeight:1.5}}>{svc.instructions}</div>
+        <div onClick={stop} style={{position:"relative",zIndex:2,marginTop:5,padding:"7px 9px",borderRadius:RAD.sm,background:"rgba(0,0,0,0.22)",fontSize:11,color:"rgba(255,255,255,0.9)",lineHeight:1.5}}>{svc.instructions}</div>
       )}
     </div>
   );
@@ -399,9 +400,9 @@ export default function ServicesView() {
   const { SURF_HI, SURFACE, TEXT, DIM, FAINT, ACCENT, ACC_HI, SO } = theme;
   const Ic = makeIc(theme);
   const css = `
-.slot-preview{position:relative;overflow:hidden;border-radius:14px}
+.slot-preview{position:relative;overflow:hidden;border-radius:var(--r-md)}
 .slot-preview::before{content:'';position:absolute;pointer-events:none;top:2px;right:8%;width:50%;height:35%;background:radial-gradient(ellipse at top right,rgba(255,255,255,0.22) 0%,transparent 65%);border-radius:50%;filter:blur(1px);z-index:2}
-.slot-preview::after{content:'';position:absolute;pointer-events:none;bottom:0;left:0;right:0;height:30%;background:linear-gradient(to bottom,transparent,rgba(0,0,0,0.18));border-radius:0 0 14px 14px;z-index:2}
+.slot-preview::after{content:'';position:absolute;pointer-events:none;bottom:0;left:0;right:0;height:30%;background:linear-gradient(to bottom,transparent,rgba(0,0,0,0.18));border-radius:0 0 var(--r-md) var(--r-md);z-index:2}
 .drag-item{transition:transform .15s,box-shadow .15s;touch-action:none}
 .drag-item.dragging{opacity:0.85;z-index:50;transform:scale(1.02)}
 @keyframes fade-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
@@ -458,7 +459,7 @@ export default function ServicesView() {
 
         {archived.length>0 && (
           <button onClick={()=>setShowArchived(v=>!v)} style={{
-            width:"100%",padding:"11px",borderRadius:12,border:"none",cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:"inherit",
+            width:"100%",padding:"11px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:"inherit",
             background:showArchived?`linear-gradient(165deg,#fb923c,#ea580c)`:`linear-gradient(135deg,${SURF_HI},${SURFACE})`,
             color:showArchived?"#fff":DIM,boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"center",gap:8,
           }}>📦 Архів ({archived.length})</button>

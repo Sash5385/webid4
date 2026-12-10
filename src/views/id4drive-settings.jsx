@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ref, get, update, remove, onValue, off } from "firebase/database";
@@ -23,12 +24,12 @@ function Toggle({ on, onChange, color }) {
   const c = color || ACCENT;
   return (
     <div onClick={()=>onChange(!on)} style={{
-      width:44,height:24,borderRadius:12,cursor:"pointer",position:"relative",
+      width:44,height:24,borderRadius:RAD.full,cursor:"pointer",position:"relative",
       background:on?`linear-gradient(145deg,color-mix(in srgb,${c} 85%,#fff),${c})`:`linear-gradient(145deg,${SURF_LO},${BG_DEEP})`,
       boxShadow:on?`0 0 8px ${c}44`:SI,transition:"background .2s",flexShrink:0,
     }}>
       <div style={{
-        position:"absolute",top:3,left:on?21:3,width:18,height:18,borderRadius:9,
+        position:"absolute",top:3,left:on?21:3,width:18,height:18,borderRadius:RAD.full,
         background:"linear-gradient(135deg,#fff,#ddd)",
         boxShadow:`0 1px 4px ${shade(0.4)}`,transition:"left .2s",
       }}/>
@@ -41,19 +42,19 @@ function SmallToggle({ on, onChange, color }) {
   const { shade } = useFX();
   const c = color || ACCENT;
   if (FOG) return (
-    <div onClick={()=>onChange(!on)} style={{width:38,height:22,borderRadius:99,cursor:"pointer",position:"relative",flexShrink:0,transition:"background .2s",
+    <div onClick={()=>onChange(!on)} style={{width:38,height:22,borderRadius:RAD.full,cursor:"pointer",position:"relative",flexShrink:0,transition:"background .2s",
       background:on?(BTN_GRAD||ACCENT):SURF_HI,border:`1px solid ${on?"transparent":BORDER}`}}>
       <div style={{position:"absolute",top:2,left:on?18:2,width:16,height:16,borderRadius:"50%",background:on?"#fff":DIM,transition:"left .2s"}}/>
     </div>
   );
   return (
     <div onClick={()=>onChange(!on)} style={{
-      width:32,height:18,borderRadius:9,cursor:"pointer",position:"relative",
+      width:32,height:18,borderRadius:RAD.full,cursor:"pointer",position:"relative",
       background:on?`linear-gradient(145deg,color-mix(in srgb,${c} 85%,#fff),${c})`:`linear-gradient(145deg,${SURF_LO},${BG_DEEP})`,
       boxShadow:on?`0 0 6px ${c}44`:SI,transition:"background .2s",flexShrink:0,
     }}>
       <div style={{
-        position:"absolute",top:2,left:on?16:2,width:14,height:14,borderRadius:7,
+        position:"absolute",top:2,left:on?16:2,width:14,height:14,borderRadius:RAD.full,
         background:"linear-gradient(135deg,#fff,#ddd)",
         boxShadow:`0 1px 3px ${shade(0.4)}`,transition:"left .2s",
       }}/>
@@ -67,7 +68,7 @@ export function NumInput({ value, onChange, min=0, max=999, suffix="", step=1, c
   if (FOG) {
     const fb = { width:36,height:36,border:"none",cursor:"pointer",background:"transparent",color:ACC_HI,fontSize:18,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,padding:0 };
     return (
-      <div style={{display:"flex",alignItems:"center",background:SURF_HI,borderRadius:12}}>
+      <div style={{display:"flex",alignItems:"center",background:SURF_HI,borderRadius:RAD.md}}>
         <button onClick={()=>onChange(Math.max(min,value-step))} style={fb}>−</button>
         <span style={{fontSize:14,fontWeight:700,color:TEXT,minWidth:54,textAlign:"center"}}>{value}{suffix}</span>
         <button onClick={()=>onChange(Math.min(max,value+step))} style={fb}>+</button>
@@ -75,9 +76,9 @@ export function NumInput({ value, onChange, min=0, max=999, suffix="", step=1, c
     );
   }
   return (
-    <div style={{display:"flex",alignItems:"center",gap:4,background:BG_DEEP,borderRadius:9,boxShadow:SI,padding: compact ? "3px 5px" : "4px 6px"}}>
+    <div style={{display:"flex",alignItems:"center",gap:4,background:BG_DEEP,borderRadius:RAD.sm,boxShadow:SI,padding: compact ? "3px 5px" : "4px 6px"}}>
       <button onClick={()=>onChange(Math.max(min,value-step))} style={{
-        width:bs,height:bs,borderRadius:7,border:"none",cursor:"pointer",
+        width:bs,height:bs,borderRadius:RAD.xs,border:"none",cursor:"pointer",
         background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:TEXT,fontSize:compact?12:14,
         display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:SO,
       }}>−</button>
@@ -85,7 +86,7 @@ export function NumInput({ value, onChange, min=0, max=999, suffix="", step=1, c
         {value}{suffix}
       </span>
       <button onClick={()=>onChange(Math.min(max,value+step))} style={{
-        width:bs,height:bs,borderRadius:7,border:"none",cursor:"pointer",
+        width:bs,height:bs,borderRadius:RAD.xs,border:"none",cursor:"pointer",
         background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:TEXT,fontSize:compact?12:14,
         display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:SO,
       }}>+</button>
@@ -97,7 +98,7 @@ function Radio({ on, onChange }) {
   const { ACCENT, FAINT } = useContext(ThemeContext);
   return (
     <div onClick={onChange} style={{
-      width:20,height:20,borderRadius:10,cursor:"pointer",flexShrink:0,
+      width:20,height:20,borderRadius:RAD.full,cursor:"pointer",flexShrink:0,
       border:`2px solid ${on?ACCENT:FAINT}`,
       background:on?ACCENT:"transparent",
       boxShadow:on?`0 0 8px ${ACCENT}55`:"none",
@@ -123,7 +124,7 @@ function Row({ label, hint, children, last, color, compact }) {
     <div style={{
       display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:12,
       padding: compact ? "6px 10px" : "9px 12px",
-      borderRadius:11,
+      borderRadius:RAD.sm,
       background:`linear-gradient(135deg,color-mix(in srgb,${c} 42%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
       border:`1px solid color-mix(in srgb,${c} 35%,transparent)`,
       marginBottom: last ? 0 : (compact ? 4 : 6),
@@ -156,7 +157,7 @@ function AutoSlotsRunButton() {
   };
   return (
     <div style={{marginBottom:6}}>
-      <button onClick={run} disabled={state==="busy"} style={{width:"100%",minHeight:44,padding:"10px",borderRadius:12,cursor:state==="busy"?"default":"pointer",background:"transparent",border:`1px solid ${BORDER}`,color:TEXT,fontSize:13,fontWeight:700,fontFamily:"inherit",opacity:state==="busy"?0.6:1}}>
+      <button onClick={run} disabled={state==="busy"} style={{width:"100%",minHeight:44,padding:"10px",borderRadius:RAD.md,cursor:state==="busy"?"default":"pointer",background:"transparent",border:`1px solid ${BORDER}`,color:TEXT,fontSize:13,fontWeight:700,fontFamily:"inherit",opacity:state==="busy"?0.6:1}}>
         {state==="busy" ? "Заповнюю…" : "⚡ Заповнити зараз"}
       </button>
       {state==="msg" && <div style={{fontSize:11,color:DIM,marginTop:4,textAlign:"center"}}>{msg}</div>}
@@ -177,7 +178,7 @@ function RowBlock({ label, hint, children, last, color }) {
   );
   return (
     <div style={{
-      padding:"9px 12px", borderRadius:11,
+      padding:"9px 12px", borderRadius:RAD.sm,
       background:`linear-gradient(135deg,color-mix(in srgb,${c} 42%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
       border:`1px solid color-mix(in srgb,${c} 55%,transparent)`,
       backgroundClip:"padding-box",
@@ -194,12 +195,12 @@ function Chip({ label, active, onClick, equal }) {
   const eq = equal ? {flex:"1 1 0",minWidth:0} : null;
   const { ACC_HI, ACCENT, SURF_HI, SURFACE, DIM, SO, FOG, BORDER, BTN_TX } = useContext(ThemeContext);
   if (FOG) return (
-    <button onClick={onClick} style={{flex:"1 1 auto",...eq,padding:"9px 13px",borderRadius:99,cursor:"pointer",fontSize:12,fontWeight:600,fontFamily:"inherit",
+    <button onClick={onClick} style={{flex:"1 1 auto",...eq,padding:"9px 13px",borderRadius:RAD.full,cursor:"pointer",fontSize:12,fontWeight:600,fontFamily:"inherit",
       border:`1px solid ${active?"transparent":BORDER}`,background:active?`linear-gradient(145deg,${ACC_HI},${ACCENT})`:SURFACE,color:active?BTN_TX:DIM}}>{label}</button>
   );
   return (
     <button onClick={onClick} style={{
-      ...eq,padding:"6px 12px",borderRadius:9,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,
+      ...eq,padding:"6px 12px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,
       background:active?`linear-gradient(145deg,${ACC_HI},${ACCENT})`:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,
       color:active?"#fff":DIM,boxShadow:active?"none":SO,
     }}>{label}</button>
@@ -213,7 +214,7 @@ function Info({ title, text, color }) {
     <div style={{
       background:`linear-gradient(145deg,${c}0d,${c}05)`,
       border:`1px solid ${c}30`,
-      borderRadius:10,padding:"10px 12px",marginTop:2,marginBottom:10,
+      borderRadius:RAD.sm,padding:"10px 12px",marginTop:2,marginBottom:10,
     }}>
       <div style={{fontSize:11,fontWeight:700,color:c,marginBottom:4}}>💡 {title}</div>
       <div style={{fontSize:11,color:DIM,lineHeight:1.6,whiteSpace:"pre-line"}}>{text}</div>
@@ -233,12 +234,12 @@ function TimeListSheet({ loM, hiM, sm, curM, onPick, onClose }) {
   const fm = m => `${String(Math.floor(m / 60)).padStart(2,"0")}:${String(m % 60).padStart(2,"0")}`;
   return createPortal(
     <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:2000,background:"rgba(0,0,0,.55)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
-      <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:420,maxHeight:"55vh",overflowY:"auto",background:BG_DEEP,borderRadius:"18px 18px 0 0",padding:"8px 10px calc(12px + env(safe-area-inset-bottom))",boxShadow:"0 -8px 30px rgba(0,0,0,.5)"}}>
+      <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:420,maxHeight:"55vh",overflowY:"auto",background:BG_DEEP,borderRadius:"20px 20px 0 0",padding:"8px 10px calc(12px + env(safe-area-inset-bottom))",boxShadow:"0 -8px 30px rgba(0,0,0,.5)"}}>
         {items.map(m => {
           const on = m === curM;
           return (
             <button key={m} ref={on ? selRef : null} onClick={()=>{ onPick(m); onClose(); }} style={{
-              display:"block",width:"100%",height:44,border:"none",cursor:"pointer",borderRadius:10,marginBottom:2,
+              display:"block",width:"100%",height:44,border:"none",cursor:"pointer",borderRadius:RAD.sm,marginBottom:2,
               fontSize:on?20:17,fontWeight:on?800:600,fontVariantNumeric:"tabular-nums",
               background:on?`color-mix(in srgb,${GREEN} 28%,${SURF_HI||BG_DEEP})`:"transparent",color:on?TEXT:FAINT,
             }}>{fm(m)}</button>
@@ -279,7 +280,7 @@ function TimeInput({ value, onChange, min=0, max=24, step=1/60, compact=false })
   );
   return (
     <>
-    <div style={{display:"flex",alignItems:"center",background:FOG?SURF_HI:BG_DEEP,borderRadius:FOG?12:7,boxShadow:FOG?"none":SI,overflow:"hidden"}}>
+    <div style={{display:"flex",alignItems:"center",background:FOG?SURF_HI:BG_DEEP,borderRadius:FOG?RAD.md:RAD.xs,boxShadow:FOG?"none":SI,overflow:"hidden"}}>
       {btn(-1,"‹")}
       <button onClick={()=>setOpen(true)} style={{fontSize:dS,fontWeight:700,color:TEXT,minWidth:dW,textAlign:"center",cursor:"pointer",border:"none",background:"transparent",padding:0,alignSelf:"stretch"}}>{disp}</button>
       {btn(1,"›")}
@@ -339,7 +340,7 @@ function WeekScheduleEditor({ weekSchedule, updDay, setWeek, step = 5, setStep }
           const on = i === sel;
           return (
             <button key={i} onClick={()=>setSel(i)} style={{
-              flex:1,minWidth:0,padding:"9px 0 8px",borderRadius:14,cursor:"pointer",
+              flex:1,minWidth:0,padding:"9px 0 8px",borderRadius:RAD.md,cursor:"pointer",
               display:"flex",flexDirection:"column",alignItems:"center",gap:2,
               background:on
                 ?`linear-gradient(160deg,color-mix(in srgb,${col} 70%,#fff),${col})`
@@ -354,7 +355,7 @@ function WeekScheduleEditor({ weekSchedule, updDay, setWeek, step = 5, setStep }
           );
         })}
       </div>
-      <div style={{borderRadius:20,padding:"14px 10px 12px",background:`linear-gradient(160deg,${SURF_HI},${SURFACE})`,boxShadow:SO,
+      <div style={{borderRadius:RAD.lg,padding:"14px 10px 12px",background:`linear-gradient(160deg,${SURF_HI},${SURFACE})`,boxShadow:SO,
         border:"1px solid rgba(255,255,255,.06)"}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 4px"}}>
           <div>
@@ -372,7 +373,7 @@ function WeekScheduleEditor({ weekSchedule, updDay, setWeek, step = 5, setStep }
             <Row compact label="Початок"><TimeInput value={day.start} onChange={v=>updDay(sel,{start:v})} min={0} max={day.end-step/60} step={step/60}/></Row>
             <Row compact label="Кінець"><TimeInput value={day.end} onChange={v=>updDay(sel,{end:v})} min={day.start+step/60} max={24} step={step/60}/></Row>
           </div>
-          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:14,padding:"11px 12px",borderRadius:14,
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:14,padding:"11px 12px",borderRadius:RAD.md,
             background:`linear-gradient(135deg,color-mix(in srgb,${GOLD} 22%,${BG_DEEP}),${BG_DEEP})`,border:`1px solid color-mix(in srgb,${GOLD} 35%,transparent)`}}>
             <span style={{fontSize:15,fontWeight:800,color:TEXT}}>🍽 Перерва{day.lunchEnabled?` · ${fmt(lS)}–${fmt(lE)}`:""}</span>
             <Toggle color={day.lunchEnabled?GREEN:RED} on={!!day.lunchEnabled} onChange={v=>updDay(sel,{lunchEnabled:v})}/>
@@ -387,7 +388,7 @@ function WeekScheduleEditor({ weekSchedule, updDay, setWeek, step = 5, setStep }
             <div style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:DIM,marginBottom:6}}>СЛОТИ ДНЯ · {slots.length}</div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(64px,1fr))",gap:5}}>
               {slots.map(m => (
-                <span key={m} style={{textAlign:"center",fontSize:12,fontWeight:800,padding:"4px 8px",borderRadius:8,color:TEXT,
+                <span key={m} style={{textAlign:"center",fontSize:12,fontWeight:800,padding:"4px 8px",borderRadius:RAD.sm,color:TEXT,
                   background:`color-mix(in srgb,${GREEN} 18%,${BG_DEEP})`,border:`1px solid color-mix(in srgb,${GREEN} 35%,transparent)`}}>{fmt(m/60)}</span>
               ))}
             </div>
@@ -398,7 +399,7 @@ function WeekScheduleEditor({ weekSchedule, updDay, setWeek, step = 5, setStep }
         </>)}
       </div>
       {day.enabled && (
-        <button onClick={copyAll} style={{width:"100%",marginTop:10,padding:"13px",borderRadius:14,cursor:"pointer",fontSize:13,fontWeight:800,
+        <button onClick={copyAll} style={{width:"100%",marginTop:10,padding:"13px",borderRadius:RAD.md,cursor:"pointer",fontSize:13,fontWeight:800,
           color:"#fff",background:`linear-gradient(135deg,color-mix(in srgb,${ACCENT} 80%,#000),${ACCENT})`,border:"none",
           boxShadow:`0 4px 14px color-mix(in srgb,${ACCENT} 35%,transparent)`}}>
           Копіювати {DAY_NAMES[sel]} на всі робочі дні
@@ -425,7 +426,7 @@ export default function SettingsView({ settings, setSettings }) {
 
   const css = `
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:2px;background:${BG_DEEP};outline:none;box-shadow:${SI}}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:9px;background:linear-gradient(145deg,${ACC_HI},${ACCENT});cursor:pointer;box-shadow:0 2px 6px rgba(255,90,60,0.5)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:var(--r-full);background:linear-gradient(145deg,${ACC_HI},${ACCENT});cursor:pointer;box-shadow:0 2px 6px rgba(255,90,60,0.5)}
 select{color-scheme:${isKava?"light":"dark"}}
 `;
   const upd = (k, v) => setSettings(s=>({...s,[k]:v}));
@@ -743,7 +744,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       case "snap": return (
         <div>
           {showHint && <Info color={TEAL} title={t('set.snap.info_t')} text={t('set.snap.info')}/>}
-          <div style={{borderRadius:10,padding:"10px",marginBottom:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
+          <div style={{borderRadius:RAD.sm,padding:"10px",marginBottom:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
             <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
               <span style={{fontSize:12,color:DIM}}>{t('set.snap.label')}</span>
               <span style={{fontSize:13,fontWeight:800,color:ACCENT}}>{settings.snapMin} {t('min')}</span>
@@ -755,7 +756,7 @@ select{color-scheme:${isKava?"light":"dark"}}
               ))}
             </div>
           </div>
-          <div style={{borderRadius:10,padding:"10px",background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
+          <div style={{borderRadius:RAD.sm,padding:"10px",background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
             <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
               <span style={{fontSize:12,color:DIM}}>Крок слота (довгий тап)</span>
               <span style={{fontSize:13,fontWeight:800,color:TEAL}}>{settings.slotCreateStep ?? 30} хв</span>
@@ -766,14 +767,14 @@ select{color-scheme:${isKava?"light":"dark"}}
               ))}
             </div>
           </div>
-          <div style={{borderRadius:10,padding:"10px",marginTop:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
+          <div style={{borderRadius:RAD.sm,padding:"10px",marginTop:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
             <div style={{minWidth:0}}>
               <div style={{fontSize:12,color:DIM}}>Час у слоті</div>
               <div style={{fontSize:10,color:DIM,opacity:0.7,marginTop:2}}>Показувати "з–до" всередині слотів у графіку</div>
             </div>
             <Toggle color={svColor(settings.showSlotTimes !== false)} on={settings.showSlotTimes !== false} onChange={v=>upd("showSlotTimes",v)}/>
           </div>
-          <div style={{borderRadius:10,padding:"10px",marginTop:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
+          <div style={{borderRadius:RAD.sm,padding:"10px",marginTop:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
             <div style={{minWidth:0}}>
               <div style={{fontSize:12,color:DIM}}>Автокольори учнів</div>
               <div style={{fontSize:10,color:DIM,opacity:0.7,marginTop:2}}>Увімкнено — кольори слотів розподіляються автоматично. Вимкнено — колір задається вручну в картці учня</div>
@@ -863,7 +864,7 @@ select{color-scheme:${isKava?"light":"dark"}}
                 display:"flex",alignItems:"center",gap:8,
                 background:`linear-gradient(135deg,color-mix(in srgb,${svColor(r.enabled)} ${r.enabled?38:22}%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
                 border:`1px solid color-mix(in srgb,${svColor(r.enabled)} ${r.enabled?35:25}%,transparent)`,
-                borderRadius:10,padding:"7px 10px",
+                borderRadius:RAD.sm,padding:"7px 10px",
               }}>
                 <SmallToggle color={svColor(r.enabled)} on={r.enabled} onChange={v=>updReminder(i,{enabled:v})}/>
                 <span style={{fontSize:12,color:DIM,flex:1}}>
@@ -899,7 +900,7 @@ select{color-scheme:${isKava?"light":"dark"}}
               style={{
                 background:`linear-gradient(145deg,${BG_DEEP},${SURF_LO})`,
                 border:"none",outline:"none",color:TEXT,fontSize:13,fontWeight:700,
-                padding:"8px 12px",borderRadius:10,boxShadow:SI,width:192,maxWidth:"100%",boxSizing:"border-box",textAlign:"right",
+                padding:"8px 12px",borderRadius:RAD.sm,boxShadow:SI,width:192,maxWidth:"100%",boxSizing:"border-box",textAlign:"right",
                 fontFamily:"inherit",
               }}/>
           </Row>
@@ -909,7 +910,7 @@ select{color-scheme:${isKava?"light":"dark"}}
           {(settings.surcharges || []).map((amt, i) => (
             <div key={i} style={{
               display:"flex",alignItems:"center",gap:10,marginBottom:5,
-              padding:"10px 12px",borderRadius:10,
+              padding:"10px 12px",borderRadius:RAD.sm,
               background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,
             }}>
               <span style={{fontSize:13,color:GOLD,fontWeight:700,flex:1}}>Надбавка {i+1}</span>
@@ -926,7 +927,7 @@ select{color-scheme:${isKava?"light":"dark"}}
           ))}
           {(settings.surcharges||[]).length < 5 ? (
             <button onClick={()=>upd("surcharges", [...(settings.surcharges||[]), 100])} style={{
-              width:"100%",padding:"11px",borderRadius:12,border:`1px dashed ${GREEN}88`,cursor:"pointer",
+              width:"100%",padding:"11px",borderRadius:RAD.md,border:`1px dashed ${GREEN}88`,cursor:"pointer",
               background:"transparent",color:GREEN,fontSize:13,fontWeight:700,marginTop:2,
             }}>+ Додати надбавку</button>
           ) : (
@@ -961,11 +962,11 @@ select{color-scheme:${isKava?"light":"dark"}}
         const stColor = !st ? DIM : !st.ok ? RED : ageH > 26 ? GOLD : GREEN;
         const stText = !st ? "Ще не було жодного бекапу" : !st.ok ? `Помилка: ${st.error || "невідома"}` : ageH > 26 ? "Останній бекап старший за добу" : "Усе гаразд";
         const fmtSize = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(b / 1024))} КБ`;
-        const btn = (color) => ({padding:"6px 12px",borderRadius:8,border:"none",cursor:"pointer",fontSize:12,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color,boxShadow:SO});
+        const btn = (color) => ({padding:"6px 12px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:12,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color,boxShadow:SO});
             return (
         <div>
           {showHint && <Info color={TEAL} title="Резервні копії" text="Щоночі о 03:17 уся база (записи, учні, чати, налаштування) зберігається у Cloud Storage. Лишаються 30 останніх копій. Кнопка «Зробити зараз» — додатковий бекап, напр. перед великими змінами. Відновлення — лише вручну через консоль Firebase."/>}
-          <div style={{padding:"12px 14px",borderRadius:11,marginBottom:10,background:SURF_LO,boxShadow:SI}}>
+          <div style={{padding:"12px 14px",borderRadius:RAD.sm,marginBottom:10,background:SURF_LO,boxShadow:SI}}>
             <div style={{display:"flex",alignItems:"center",gap:8}}>
               <span style={{width:10,height:10,borderRadius:"50%",background:stColor,boxShadow:`0 0 8px ${stColor}`,flexShrink:0}}/>
               <div style={{fontSize:13,fontWeight:800,color:TEXT,wordBreak:"break-word"}}>{stText}</div>
@@ -982,7 +983,7 @@ select{color-scheme:${isKava?"light":"dark"}}
           {files.length === 0 ? (
             <div style={{textAlign:"center",padding:"18px 12px",color:DIM,fontSize:12}}>Поки немає збережених копій</div>
           ) : files.map(f => (
-            <div key={f.file} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"8px 12px",borderRadius:11,marginBottom:6,background:SURF_LO,boxShadow:SI}}>
+            <div key={f.file} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"8px 12px",borderRadius:RAD.sm,marginBottom:6,background:SURF_LO,boxShadow:SI}}>
               <div style={{minWidth:0}}>
                 <div style={{fontSize:12,fontWeight:800,color:TEXT,wordBreak:"break-all"}}>{f.file.split("/").pop().replace(".json.gz", "")}</div>
                 <div style={{fontSize:11,color:FAINT}}>{new Date(f.at).toLocaleString("uk-UA")} · {fmtSize(f.size || 0)}</div>
@@ -1004,13 +1005,13 @@ select{color-scheme:${isKava?"light":"dark"}}
                     ? `Остання: ${new Date(slotSvc.at).toLocaleString("uk-UA")} · видалено ${slotSvc.freed || 0} · дописано ${slotSvc.blocked || 0}`
                     : "Ще не запускалась."}
                 </div>
-              <div style={{borderRadius:10,padding:"10px",marginTop:6,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
+              <div style={{borderRadius:RAD.sm,padding:"10px",marginTop:6,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
                 <div style={{fontSize:12,color:DIM,marginBottom:8}}>
                   Видаляє "зайняті" слоти в базі, які не належать жодному активному
                   запису (залишки після тестів/помилок) — по всіх датах одразу.
                 </div>
                 <button onClick={runCleanupOrphanedSlots} disabled={cleaning} style={{
-                  width:"100%", padding:"10px", borderRadius:9, border:"none",
+                  width:"100%", padding:"10px", borderRadius:RAD.sm, border:"none",
                   cursor: cleaning ? "default" : "pointer",
                   background: cleaning ? `linear-gradient(145deg,${SURF_HI},${SURFACE})` : `linear-gradient(145deg,${RED},${RED}cc)`,
                   color:"#fff", fontSize:13, fontWeight:800,
@@ -1023,13 +1024,13 @@ select{color-scheme:${isKava?"light":"dark"}}
                   </div>
                 )}
               </div>
-              <div style={{borderRadius:10,padding:"10px",marginTop:6,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
+              <div style={{borderRadius:RAD.sm,padding:"10px",marginTop:6,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
                 <div style={{fontSize:12,color:DIM,marginBottom:8}}>
                   Відновлює позначки зайнятості для всіх активних записів у базі —
                   нічого не видаляє, лише дописує/підтверджує зайнятість.
                 </div>
                 <button onClick={runRestoreOccupiedMarkers} disabled={restoring} style={{
-                  width:"100%", padding:"10px", borderRadius:9, border:"none",
+                  width:"100%", padding:"10px", borderRadius:RAD.sm, border:"none",
                   cursor: restoring ? "default" : "pointer",
                   background: restoring ? `linear-gradient(145deg,${SURF_HI},${SURFACE})` : `linear-gradient(145deg,${GREEN},${GREEN}cc)`,
                   color:"#fff", fontSize:13, fontWeight:800,
@@ -1052,11 +1053,11 @@ select{color-scheme:${isKava?"light":"dark"}}
           ) : (
             <>
               <div style={{display:"flex",justifyContent:"flex-end",gap:8,marginBottom:10,flexWrap:"wrap"}}>
-                <button onClick={copyErrorsReport} style={{padding:"6px 12px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>📋 Копіювати для Claude</button>
-                <button onClick={async ()=>{ if (await askConfirm("Очистити журнал помилок?")) remove(ref(db, "system/errorLog")).catch(dbFail("settings:993")); }} style={{padding:"6px 12px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:RED,boxShadow:SO}}>Очистити все</button>
+                <button onClick={copyErrorsReport} style={{padding:"6px 12px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>📋 Копіювати для Claude</button>
+                <button onClick={async ()=>{ if (await askConfirm("Очистити журнал помилок?")) remove(ref(db, "system/errorLog")).catch(dbFail("settings:993")); }} style={{padding:"6px 12px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:RED,boxShadow:SO}}>Очистити все</button>
               </div>
               {errorLog.slice(0, 100).map(e => (
-                <div key={e.id} style={{padding:"10px 12px",borderRadius:11,marginBottom:6,background:SURF_LO,boxShadow:SI,opacity:e.fresh?1:0.6}}>
+                <div key={e.id} style={{padding:"10px 12px",borderRadius:RAD.sm,marginBottom:6,background:SURF_LO,boxShadow:SI,opacity:e.fresh?1:0.6}}>
                   <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"flex-start"}}>
                     <div style={{minWidth:0,fontSize:13,fontWeight:800,color:TEXT,wordBreak:"break-word"}}>{e.message}</div>
                     <div style={{fontSize:11,fontWeight:800,color:RED,flexShrink:0}}>×{e.count || 1}</div>
@@ -1066,7 +1067,7 @@ select{color-scheme:${isKava?"light":"dark"}}
                   </div>
                   {e.stack && <pre style={{fontSize:10,color:FAINT,whiteSpace:"pre-wrap",wordBreak:"break-all",margin:"8px 0 0",maxHeight:120,overflow:"auto"}}>{e.stack}</pre>}
                   <div style={{fontSize:10,color:FAINT,marginTop:6,wordBreak:"break-word"}}>{e.ua}</div>
-                  <button onClick={()=>remove(ref(db, `system/errorLog/${e.id}`)).catch(dbFail("settings:1006"))} style={{marginTop:8,padding:"4px 10px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>✓ Виправлено</button>
+                  <button onClick={()=>remove(ref(db, `system/errorLog/${e.id}`)).catch(dbFail("settings:1006"))} style={{marginTop:8,padding:"4px 10px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>✓ Виправлено</button>
                 </div>
               ))}
             </>
@@ -1081,7 +1082,7 @@ select{color-scheme:${isKava?"light":"dark"}}
             <div style={{textAlign:"center",padding:"24px 12px",color:DIM,fontSize:12}}>Поки що немає відгуків</div>
           ) : reviews.map(rv => (
             <div key={`${rv.uid}_${rv.id}`} style={{
-              padding:"10px 12px",borderRadius:11,marginBottom:6,
+              padding:"10px 12px",borderRadius:RAD.sm,marginBottom:6,
               background:SURF_LO,boxShadow:SI,opacity:rv.status==="hidden"?0.5:1,
             }}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
@@ -1092,7 +1093,7 @@ select{color-scheme:${isKava?"light":"dark"}}
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                 <div style={{fontSize:10,color:FAINT}}>{rv.createdAt ? new Date(rv.createdAt).toLocaleDateString("uk-UA") : ""}</div>
                 <button onClick={()=>toggleReviewHidden(rv)} style={{
-                  padding:"4px 10px",borderRadius:8,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,
+                  padding:"4px 10px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontSize:11,fontWeight:700,
                   background:rv.status==="hidden"?`linear-gradient(145deg,${GREEN},${GREEN})`:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,
                   color:rv.status==="hidden"?"#fff":DIM,boxShadow:rv.status==="hidden"?"none":SO,
                 }}>{rv.status==="hidden"?"Показати":"Сховати"}</button>
@@ -1129,7 +1130,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       {toast && createPortal(
         <div role="status" onClick={()=>setToast(null)} style={{
           position:"fixed", left:12, right:12, bottom:"calc(96px + env(safe-area-inset-bottom, 0px))", zIndex:200,
-          margin:"0 auto", maxWidth:420, padding:"12px 16px", borderRadius:14,
+          margin:"0 auto", maxWidth:420, padding:"12px 16px", borderRadius:RAD.md,
           background: toast.kind === "err" ? "linear-gradient(145deg,#f87171,#b91c1c)" : "linear-gradient(145deg,#4ade80,#15803d)",
           color:"#fff", fontSize:14, fontWeight:700, lineHeight:1.4, textAlign:"center",
           boxShadow:"0 6px 20px rgba(0,0,0,0.45)", cursor:"pointer", wordBreak:"break-word",
@@ -1138,11 +1139,11 @@ select{color-scheme:${isKava?"light":"dark"}}
       )}
       {dlg && (
         <div onClick={()=>closeDlg(false)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:340,borderRadius:18,padding:18,background:SHEET || `linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,color:TEXT}}>
+          <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:340,borderRadius:RAD.lg,padding:18,background:SHEET || `linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,color:TEXT}}>
             <div style={{fontSize:14,lineHeight:1.45,marginBottom:16}}>{dlg.text}</div>
             <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
-              {dlg.confirm && <button onClick={()=>closeDlg(false)} style={{padding:"9px 16px",borderRadius:10,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>Скасувати</button>}
-              <button onClick={()=>closeDlg(true)} style={{padding:"9px 16px",borderRadius:10,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:dlg.confirm?RED:ACCENT,boxShadow:SO}}>{dlg.confirm?"Так":"OK"}</button>
+              {dlg.confirm && <button onClick={()=>closeDlg(false)} style={{padding:"9px 16px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>Скасувати</button>}
+              <button onClick={()=>closeDlg(true)} style={{padding:"9px 16px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:dlg.confirm?RED:ACCENT,boxShadow:SO}}>{dlg.confirm?"Так":"OK"}</button>
             </div>
           </div>
         </div>
@@ -1156,7 +1157,7 @@ select{color-scheme:${isKava?"light":"dark"}}
         <div style={{padding:"4px 4px 0", minWidth:0}}>
           <div style={{
             position:"relative",
-            borderRadius:16,
+            borderRadius:RAD.md,
             boxShadow:`0 0 0 1.5px ${isKava?"rgba(0,0,0,0.14)":"rgba(255,255,255,0.18)"}, 0 8px 28px rgba(0,0,0,0.28)`,
             background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,
             padding:"12px 14px 14px",
@@ -1170,7 +1171,7 @@ select{color-scheme:${isKava?"light":"dark"}}
                 </div>
               )}
               <button onClick={()=>setShowHint(v=>!v)} style={{
-                width:28,height:28,borderRadius:8,border:"none",cursor:"pointer",flexShrink:0,
+                width:28,height:28,borderRadius:RAD.sm,border:"none",cursor:"pointer",flexShrink:0,
                 background:showHint?`${GOLD}33`:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,
                 fontSize:15,display:"flex",alignItems:"center",justifyContent:"center",
                 boxShadow:SO,transition:"all .15s",
@@ -1185,7 +1186,7 @@ select{color-scheme:${isKava?"light":"dark"}}
                     <div key={id} style={{marginTop: i ? 10 : 0}}>
                       <button onClick={()=>setOpenSecs(o => ({ ...o, [id]: !open }))} style={{
                         width:"100%", display:"flex", alignItems:"center", justifyContent:"space-between", gap:8,
-                        padding:"9px 10px", borderRadius:10, border:"none", cursor:"pointer", fontFamily:"inherit",
+                        padding:"9px 10px", borderRadius:RAD.sm, border:"none", cursor:"pointer", fontFamily:"inherit",
                         background:SURF_LO, boxShadow:SI, color:sec?.color || TEXT, fontSize:13, fontWeight:800,
                         marginBottom: open ? 8 : 0,
                       }}>
@@ -1210,7 +1211,7 @@ select{color-scheme:${isKava?"light":"dark"}}
         <button onClick={handleInstallClick} style={{
           display:"block", margin:"12px auto 0", background:"rgba(255,255,255,0.05)",
           border:`1px solid ${BORDER}`, color:TEXT, cursor:"pointer",
-          padding:"10px 24px", borderRadius:14, fontSize:13, fontWeight:700,
+          padding:"10px 24px", borderRadius:RAD.md, fontSize:13, fontWeight:700,
         }}>📲 Встановити додаток</button>
       )}
       {license && (() => {
@@ -1223,7 +1224,7 @@ select{color-scheme:${isKava?"light":"dark"}}
         const statusLabel = blocked ? "Призупинено" : license.status === "trial" ? "Пробний період" : "Активна";
         return (
           <div style={{
-            margin:"12px 14px 0", padding:"12px 14px", borderRadius:14,
+            margin:"12px 14px 0", padding:"12px 14px", borderRadius:RAD.md,
             background:SURF_HI, border:`1px solid ${BORDER}`, boxShadow:SI,
           }}>
             <div style={{fontSize:11, fontWeight:800, color:DIM, textTransform:"uppercase", letterSpacing:0.5, marginBottom:4}}>Підписка</div>
@@ -1274,20 +1275,20 @@ function PushDiag() {
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:8,padding:"4px 0"}}>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"8px 12px",background:BG_DEEP,borderRadius:9,boxShadow:SI}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"8px 12px",background:BG_DEEP,borderRadius:RAD.sm,boxShadow:SI}}>
         <span style={{fontSize:12,color:DIM}}>Дозвіл браузера</span>
         <span style={{fontSize:12,fontWeight:800,color:permColor}}>{permLabel}</span>
       </div>
       <div style={{display:"flex",gap:7}}>
         <button onClick={testLocal} style={{
-          flex:1,padding:"10px 8px",borderRadius:10,border:"none",cursor:"pointer",
+          flex:1,padding:"10px 8px",borderRadius:RAD.sm,border:"none",cursor:"pointer",
           background:`linear-gradient(145deg,rgba(126,217,87,0.18),rgba(126,217,87,0.06))`,
           color:GREEN,fontSize:12,fontWeight:700,boxShadow:SO,
         }}>🔔 Тест повідомлення</button>
       </div>
       {status && (
         <div style={{
-          padding:"9px 12px",borderRadius:9,fontSize:12,fontWeight:600,
+          padding:"9px 12px",borderRadius:RAD.sm,fontSize:12,fontWeight:600,
           background:status.ok?"rgba(126,217,87,0.12)":"rgba(239,68,68,0.12)",
           color:status.ok?GREEN:RED,border:`1px solid ${status.ok?"rgba(126,217,87,0.3)":"rgba(239,68,68,0.3)"}`,
         }}>{status.msg}</div>

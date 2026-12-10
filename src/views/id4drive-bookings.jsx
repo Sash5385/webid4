@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useEffect, useContext } from "react";
 import { ref, onValue, update, remove } from "firebase/database";
 import { db } from "../firebase";
@@ -44,7 +45,7 @@ function QueueOfferModal({ cancelledBk, waiting, queueMode, onInvite, onClose, s
       <div style={{display:"flex",flexDirection:"column",gap:6}}>
         {waiting.map(q=>(
           <div key={q.id} onClick={()=>queueMode==="manual"&&toggle(q.id)} style={{
-            display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:11,cursor:queueMode==="manual"?"pointer":"default",boxShadow:SO,
+            display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:RAD.sm,cursor:queueMode==="manual"?"pointer":"default",boxShadow:SO,
             background:selected.includes(q.id)?`linear-gradient(145deg,rgba(192,132,252,0.2),rgba(124,58,237,0.1))`:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,
             border:selected.includes(q.id)?`1px solid ${PURPLE}44`:"1px solid transparent",
           }}>
@@ -93,7 +94,7 @@ function CardShell({ color, children }) {
   const { shade, glow } = useFX();
   return (
     <div className="fade-in" style={{
-      position:"relative", flexShrink:0, borderRadius:14, overflow:"hidden",
+      position:"relative", flexShrink:0, borderRadius:RAD.md, overflow:"hidden",
       background:`linear-gradient(155deg,color-mix(in srgb,${color} 46%,${BG_DEEP}) 0%,color-mix(in srgb,${color} 16%,${BG_DEEP}) 100%)`,
       border:`1px solid color-mix(in srgb,${color} 42%,transparent)`,
       boxShadow:`-2px 5px 13px ${shade(0.45)},inset 1px 1px 0 ${glow(0.15)}`,
@@ -108,14 +109,14 @@ function CardShell({ color, children }) {
 function Pill({ color, children }) {
   const { shade } = useFX();
   return (
-    <span style={{fontSize:9.5,fontWeight:800,color,background:shade(0.35),padding:"2px 8px",borderRadius:7,whiteSpace:"nowrap"}}>{children}</span>
+    <span style={{fontSize:9.5,fontWeight:800,color,background:shade(0.35),padding:"2px 8px",borderRadius:RAD.xs,whiteSpace:"nowrap"}}>{children}</span>
   );
 }
 
 function HoursChip({ h }) {
   const { GOLD } = useContext(ThemeContext);
   if (!h) return null;
-  return <span style={{padding:"2px 7px",borderRadius:7,background:`${GOLD}26`,border:`1px solid ${GOLD}4d`,fontSize:10.5,fontWeight:900,color:GOLD,whiteSpace:"nowrap"}}>{h} год</span>;
+  return <span style={{padding:"2px 7px",borderRadius:RAD.xs,background:`${GOLD}26`,border:`1px solid ${GOLD}4d`,fontSize:10.5,fontWeight:900,color:GOLD,whiteSpace:"nowrap"}}>{h} год</span>;
 }
 
 function BkCard({ b, st }) {
@@ -126,7 +127,7 @@ function BkCard({ b, st }) {
     <CardShell color={st.color}>
       <div style={{display:"flex",alignItems:"center",gap:10,padding:"9px 11px"}}>
         <div style={{
-          width:40,height:40,borderRadius:11,flexShrink:0,color:"#fff",lineHeight:1,
+          width:40,height:40,borderRadius:RAD.sm,flexShrink:0,color:"#fff",lineHeight:1,
           background:`linear-gradient(155deg,${st.color},color-mix(in srgb,${st.color} 40%,#000))`,
           display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
           boxShadow:`-2px 3px 8px color-mix(in srgb,${st.color} 40%,transparent)`,
@@ -166,13 +167,13 @@ function QCard({ q, pos, svc, now, onInvite, onRemove }) {
       <div style={{display:"flex",alignItems:"center",gap:10,padding:"9px 11px"}}>
         <div style={{position:"relative",flexShrink:0}}>
           <div style={{
-            width:36,height:36,borderRadius:11,color:"#fff",fontSize:13,fontWeight:900,
+            width:36,height:36,borderRadius:RAD.sm,color:"#fff",fontSize:13,fontWeight:900,
             background:`linear-gradient(155deg,${color},color-mix(in srgb,${color} 40%,#000))`,
             display:"flex",alignItems:"center",justifyContent:"center",
             boxShadow:`-2px 3px 8px color-mix(in srgb,${color} 40%,transparent)`,
           }}>{initialsOf(q.name)}</div>
           <div style={{
-            position:"absolute",top:-5,left:-5,width:15,height:15,borderRadius:5,
+            position:"absolute",top:-5,left:-5,width:15,height:15,borderRadius:RAD.xs,
             background:BG_DEEP,color,fontSize:8.5,fontWeight:900,
             display:"flex",alignItems:"center",justifyContent:"center",
             border:`1px solid color-mix(in srgb,${color} 45%,transparent)`,
@@ -185,7 +186,7 @@ function QCard({ q, pos, svc, now, onInvite, onRemove }) {
           </div>
           {(q.slotKey || hrs) && (
             <div style={{display:"flex",gap:5,flexWrap:"wrap",marginTop:5}}>
-              {q.slotKey && <span style={{padding:"2px 8px",borderRadius:7,background:shade(0.3),fontSize:10.5,fontWeight:800,color:"#fff",whiteSpace:"nowrap"}}>📅 {slotLabel(q.slotKey)}</span>}
+              {q.slotKey && <span style={{padding:"2px 8px",borderRadius:RAD.xs,background:shade(0.3),fontSize:10.5,fontWeight:800,color:"#fff",whiteSpace:"nowrap"}}>📅 {slotLabel(q.slotKey)}</span>}
               <HoursChip h={hrs}/>
             </div>
           )}
@@ -198,14 +199,14 @@ function QCard({ q, pos, svc, now, onInvite, onRemove }) {
       <div style={{display:"grid",gridTemplateColumns:waiting?"1fr 1fr":"1fr",borderTop:`1px solid ${BORDER}`}}>
         {waiting && (
           <button onClick={onInvite} style={{...btn,borderRight:`1px solid ${BORDER}`,color:PURPLE}}>
-            <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#c084fc,#7c3aed)",borderRadius:7}}>
+            <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#c084fc,#7c3aed)",borderRadius:RAD.xs}}>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:1}}><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
             </div>
             Запросити
           </button>
         )}
         <button onClick={onRemove} style={{...btn,color:`${RED}cc`}}>
-          <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#f87171,#dc2626)",borderRadius:7}}>
+          <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#f87171,#dc2626)",borderRadius:RAD.xs}}>
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:1}}><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
           </div>
           Видалити
@@ -296,9 +297,9 @@ textarea{color-scheme:dark}
       <div style={{display:"flex",flexDirection:"column",gap:10,fontFamily:"ui-sans-serif,-apple-system,system-ui,sans-serif",color:TEXT}}>
 
         {/* ── ЗАПИСИ (спойлер, за замовчуванням згорнуто) ── */}
-        <div style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:14,overflow:"hidden",boxShadow:SO,border:`1px solid ${BORDER}`}}>
+        <div style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:RAD.md,overflow:"hidden",boxShadow:SO,border:`1px solid ${BORDER}`}}>
           <div onClick={()=>setBookingsOpen(v=>!v)} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 14px",cursor:"pointer",userSelect:"none"}}>
-            <div style={{width:32,height:32,borderRadius:10,flexShrink:0,background:"linear-gradient(165deg,#5b9bff,#2563eb)",boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15}}>📋</div>
+            <div style={{width:32,height:32,borderRadius:RAD.sm,flexShrink:0,background:"linear-gradient(165deg,#5b9bff,#2563eb)",boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15}}>📋</div>
             <span style={{flex:1,fontSize:13,fontWeight:800,color:TEXT}}>Записи</span>
             <span style={{fontSize:11,color:DIM,fontWeight:700}}>{(bookings||[]).length}</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={FAINT} strokeWidth="2.2" strokeLinecap="round" style={{transform:bookingsOpen?"rotate(180deg)":"none",transition:"transform .2s",flexShrink:0}}>
@@ -307,7 +308,7 @@ textarea{color-scheme:dark}
           </div>
           {bookingsOpen && (
             <div className="expand-body" style={{borderTop:`1px solid ${BORDER}`,padding:"12px 12px 12px",display:"flex",flexDirection:"column",gap:10}}>
-              <div style={{background:BG_DEEP,borderRadius:11,boxShadow:SI,padding:"3px 11px",display:"flex",alignItems:"center",gap:7}}>
+              <div style={{background:BG_DEEP,borderRadius:RAD.sm,boxShadow:SI,padding:"3px 11px",display:"flex",alignItems:"center",gap:7}}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={FAINT} strokeWidth="2.2" strokeLinecap="round" style={{flexShrink:0}}><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Пошук за ім'ям або телефоном…"
                   style={{flex:1,background:"transparent",border:"none",outline:"none",color:TEXT,padding:"9px 0",fontSize:13,minWidth:0,fontFamily:"inherit"}}/>
@@ -332,12 +333,12 @@ textarea{color-scheme:dark}
         </div>
 
         {/* ── ЧЕРГА ── */}
-        <div style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:14,overflow:"hidden",boxShadow:SO,border:`1px solid ${BORDER}`}}>
+        <div style={{background:`linear-gradient(155deg,${SURF_HI},${SURFACE})`,borderRadius:RAD.md,overflow:"hidden",boxShadow:SO,border:`1px solid ${BORDER}`}}>
           <div onClick={()=>setQueueOpen(v=>!v)} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 14px",cursor:"pointer",userSelect:"none"}}>
-            <div style={{width:32,height:32,borderRadius:10,flexShrink:0,background:"linear-gradient(165deg,#c084fc,#7c3aed)",boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15}}>⏳</div>
+            <div style={{width:32,height:32,borderRadius:RAD.sm,flexShrink:0,background:"linear-gradient(165deg,#c084fc,#7c3aed)",boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15}}>⏳</div>
             <span style={{flex:1,fontSize:13,fontWeight:800,color:TEXT}}>Черга очікування</span>
             {waitingCount>0 && (
-              <span style={{background:"linear-gradient(145deg,#c084fc,#7c3aed)",color:"#fff",borderRadius:8,padding:"1px 8px",fontSize:11,fontWeight:700,boxShadow:"0 0 8px rgba(192,132,252,0.5)"}}>
+              <span style={{background:"linear-gradient(145deg,#c084fc,#7c3aed)",color:"#fff",borderRadius:RAD.sm,padding:"1px 8px",fontSize:11,fontWeight:700,boxShadow:"0 0 8px rgba(192,132,252,0.5)"}}>
                 {waitingCount} очікує
               </span>
             )}

@@ -1,4 +1,6 @@
 :root {
+  /* Шкала заокруглень — синхронно з src/radius.js */
+  --r-xs: 6px; --r-sm: 10px; --r-md: 14px; --r-lg: 20px; --r-xl: 24px; --r-full: 999px;
   --text: #6b6375;
   --text-h: #08060d;
   --bg: #fff;
@@ -120,7 +122,7 @@ code {
   background: #ff5a3c;
   color: #fff;
   padding: 12px 24px;
-  border-radius: 24px;
+  border-radius: var(--r-xl);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;

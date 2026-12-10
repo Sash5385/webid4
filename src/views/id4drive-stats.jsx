@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useEffect, useContext, useRef } from "react";
 import { ref, onValue, get, update } from "firebase/database";
 import { db } from "../firebase";
@@ -207,13 +208,13 @@ const Chip = ({label, active, onClick, color}) => {
   const { ACC_HI, ACCENT, SURF_HI, SURFACE, DIM, SO, FOG, TEXT } = useContext(ThemeContext);
   if (FOG && !color) return (
     <button onClick={onClick} style={{
-      flex:"1 1 0", minWidth:0, padding:"9px 0", borderRadius:11, border:"none", cursor:"pointer", fontSize:11, fontWeight:600, fontFamily:"inherit", textAlign:"center", whiteSpace:"nowrap",
+      flex:"1 1 0", minWidth:0, padding:"9px 0", borderRadius:RAD.sm, border:"none", cursor:"pointer", fontSize:11, fontWeight:600, fontFamily:"inherit", textAlign:"center", whiteSpace:"nowrap",
       background: active ? SURF_HI : "transparent", color: active ? TEXT : DIM, boxShadow: active ? "0 2px 8px rgba(0,0,0,.12)" : "none",
     }}>{label}</button>
   );
   return (
     <button onClick={onClick} style={{
-      flex:1, padding:"7px 4px", borderRadius:9, border:"none", cursor:"pointer", fontSize:11, fontWeight:700, fontFamily:"inherit", textAlign:"center",
+      flex:1, padding:"7px 4px", borderRadius:RAD.sm, border:"none", cursor:"pointer", fontSize:11, fontWeight:700, fontFamily:"inherit", textAlign:"center",
       background: active ? `linear-gradient(145deg,${color||ACC_HI},${color?color+"bb":ACCENT})` : `linear-gradient(145deg,${SURF_HI},${SURFACE})`,
       color: active ? "#fff" : DIM, boxShadow: active ? "none" : SO,
     }}>{label}</button>
@@ -445,7 +446,7 @@ export default function StatsView() {
       <div style={{display:"flex",flexDirection:"column",gap:8,fontFamily:"ui-sans-serif,-apple-system,system-ui,sans-serif",color:TEXT}}>
 
         {/* ── PERIOD ── */}
-        <div style={FOG ? {display:"flex",gap:0,background:SURFACE,padding:3,borderRadius:14,border:`1px solid ${BORDER}`,...glass} : {display:"flex",gap:6}}>
+        <div style={FOG ? {display:"flex",gap:0,background:SURFACE,padding:3,borderRadius:RAD.md,border:`1px solid ${BORDER}`,...glass} : {display:"flex",gap:6}}>
           {[["day","День"],["week",t('st2.week')],["month",t('st2.month')],["year",t('st2.year')],["custom","Період"]].map(([k,l])=>(
             <Chip key={k} label={l} active={period===k} onClick={()=>setPeriod(k)}/>
           ))}
@@ -455,15 +456,15 @@ export default function StatsView() {
         <Card className="fu" style={{padding:"12px",...glass}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:9}}>
             <button onClick={()=>calGoMonth(-1)} style={{
-              width:FOG?36:34,height:FOG?36:34,borderRadius:FOG?99:9,border:FOG?`1px solid ${BORDER}`:"none",cursor:"pointer",fontFamily:"inherit",
+              width:FOG?36:34,height:FOG?36:34,borderRadius:FOG?RAD.full:RAD.sm,border:FOG?`1px solid ${BORDER}`:"none",cursor:"pointer",fontFamily:"inherit",
               background:SURF_HI,color:DIM,fontSize:18,fontWeight:700,lineHeight:1,
             }}>‹</button>
             <button onClick={calPickMonth} title="Обрати весь місяць" style={{
               border:"none",cursor:"pointer",fontFamily:"inherit",background:"transparent",
-              fontSize:13,fontWeight:800,color:TEXT,textTransform:"capitalize",padding:"4px 10px",borderRadius:8,
+              fontSize:13,fontWeight:800,color:TEXT,textTransform:"capitalize",padding:"4px 10px",borderRadius:RAD.sm,
             }}>{calMonthLabel}</button>
             <button onClick={()=>calGoMonth(1)} style={{
-              width:FOG?36:34,height:FOG?36:34,borderRadius:FOG?99:9,border:FOG?`1px solid ${BORDER}`:"none",cursor:"pointer",fontFamily:"inherit",
+              width:FOG?36:34,height:FOG?36:34,borderRadius:FOG?RAD.full:RAD.sm,border:FOG?`1px solid ${BORDER}`:"none",cursor:"pointer",fontFamily:"inherit",
               background:SURF_HI,color:DIM,fontSize:18,fontWeight:700,lineHeight:1,
             }}>›</button>
           </div>
@@ -495,7 +496,7 @@ export default function StatsView() {
               if (inPreview) { bg = `${ACCENT}45`; color = ACCENT; }
               return (
                 <button key={day} data-cal-day={day} style={{
-                  height:FOG?34:26, borderRadius:FOG?11:6, cursor:"pointer", fontFamily:"inherit",
+                  height:FOG?34:26, borderRadius:FOG?RAD.sm:RAD.xs, cursor:"pointer", fontFamily:"inherit",
                   border: isToday ? `1.5px solid ${ACCENT}` : inPreview ? `1px solid ${ACCENT}` : FOG ? `1px solid ${BORDER}` : "none",
                   background: isSel ? (FOG ? `linear-gradient(145deg,${ACC_HI},${ACCENT})` : ACCENT) : bg,
                   color: isSel ? "#04231f" : color,
@@ -513,11 +514,11 @@ export default function StatsView() {
           </div>
           {period === "custom" && selectedStrips.length > 0 && (
             <div style={{marginTop:9,display:"flex",alignItems:"center",gap:6}}>
-              <div style={{flex:1,textAlign:"center",fontSize:FOG?11:10.5,fontWeight:700,color:ACCENT,background:`${ACCENT}1a`,borderRadius:8,padding:"6px 8px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+              <div style={{flex:1,textAlign:"center",fontSize:FOG?11:10.5,fontWeight:700,color:ACCENT,background:`${ACCENT}1a`,borderRadius:RAD.sm,padding:"6px 8px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                 {selectedStrips.map(([s,e])=> s===e ? fmtDM(s) : `${fmtDM(s)}–${fmtDM(e)}`).join(", ")}
               </div>
               <button onClick={calClearSelection} title="Скинути вибір" style={{
-                flexShrink:0, padding:"6px 9px", borderRadius:8, border:"none", cursor:"pointer", fontFamily:"inherit",
+                flexShrink:0, padding:"6px 9px", borderRadius:RAD.sm, border:"none", cursor:"pointer", fontFamily:"inherit",
                 background:SURF_HI, color:FAINT, fontSize:FOG?11:10.5, fontWeight:700,
               }}>✕</button>
             </div>
@@ -544,7 +545,7 @@ export default function StatsView() {
                   {k.extra && <span style={{fontSize:FOG?11:9,color:"rgba(255,255,255,0.55)",fontWeight:700}}>{k.extra}</span>}
                   {k.trend != null && k.trend !== 0 && (
                     <span style={{
-                      fontSize:FOG?11:8, fontWeight:800, padding:FOG?"2px 7px":"1px 5px", borderRadius:FOG?99:5,
+                      fontSize:FOG?11:8, fontWeight:800, padding:FOG?"2px 7px":"1px 5px", borderRadius:FOG?RAD.full:RAD.xs,
                       color:k.trend>=0?GREEN:RED,
                       background:k.trend>=0?`${GREEN}1f`:`${RED}1f`,
                     }}>{k.trend>=0?"+":""}{k.trend}%</span>
@@ -561,7 +562,7 @@ export default function StatsView() {
             <div style={{fontSize:FOG?11:9,color:FAINT,letterSpacing:1,textTransform:"uppercase",fontWeight:700}}>🎯 Ціль місяця</div>
             {!editingGoal && (
               <button onClick={()=>{setGoalInput(String(incomeGoal||""));setEditingGoal(true);}} style={{
-                padding:"3px 8px",borderRadius:6,border:"none",cursor:"pointer",fontSize:FOG?11:10,fontWeight:700,fontFamily:"inherit",
+                padding:"3px 8px",borderRadius:RAD.xs,border:"none",cursor:"pointer",fontSize:FOG?11:10,fontWeight:700,fontFamily:"inherit",
                 background:`${GOLD}22`,color:GOLD,
               }}>{incomeGoal?"✏️":"+ Встановити"}</button>
             )}
@@ -569,18 +570,18 @@ export default function StatsView() {
           {editingGoal ? (
             <div style={{display:"flex",gap:7}}>
               <input autoFocus type="number" value={goalInput} onChange={e=>setGoalInput(e.target.value)} placeholder="напр. 30000"
-                style={{flex:1,background:BG_DEEP,border:`1px solid ${BORDER}`,borderRadius:9,padding:"8px 12px",color:TEXT,fontSize:14,fontFamily:"inherit",outline:"none",colorScheme:"dark"}}/>
+                style={{flex:1,background:BG_DEEP,border:`1px solid ${BORDER}`,borderRadius:RAD.sm,padding:"8px 12px",color:TEXT,fontSize:14,fontFamily:"inherit",outline:"none",colorScheme:"dark"}}/>
               <button onClick={()=>{
                 const val=Math.max(0,parseInt(goalInput,10)||0);
                 setIncomeGoal(val);
                 update(ref(db, "admin_settings"),{incomeGoal:val}).catch(dbFail("stats:575"));
                 setEditingGoal(false);
               }} style={{
-                padding:"8px 14px",borderRadius:9,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:700,
+                padding:"8px 14px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:700,
                 background:`linear-gradient(145deg,${GOLD}44,${GOLD}22)`,color:GOLD,
               }}>OK</button>
               <button onClick={()=>setEditingGoal(false)} style={{
-                padding:"8px 10px",borderRadius:9,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,
+                padding:"8px 10px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,
                 background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:FAINT,
               }}>✕</button>
             </div>
@@ -601,10 +602,10 @@ export default function StatsView() {
                   прогноз із записами наперед: {fmtK(curMonthForecast)}
                 </div>
               )}
-              <div style={{height:8,background:BG_DEEP,borderRadius:5,boxShadow:SI,overflow:"hidden",marginBottom:6,position:"relative"}}>
+              <div style={{height:8,background:BG_DEEP,borderRadius:RAD.xs,boxShadow:SI,overflow:"hidden",marginBottom:6,position:"relative"}}>
                 {curMonthForecast > curMonthCurrent && (
                   <div style={{
-                    position:"absolute", inset:0, borderRadius:5,
+                    position:"absolute", inset:0, borderRadius:RAD.xs,
                     width:`${Math.min(100,Math.round((curMonthForecast/incomeGoal)*100))}%`,
                     background:`${ACCENT}40`,
                   }}/>
@@ -612,7 +613,7 @@ export default function StatsView() {
                 <div style={{
                   position:"relative", height:"100%",
                   width:`${Math.min(100,Math.round((curMonthCurrent/incomeGoal)*100))}%`,
-                  borderRadius:5,
+                  borderRadius:RAD.xs,
                   background:curMonthCurrent>=incomeGoal?`linear-gradient(90deg,${GREEN},#22c55e)`:`linear-gradient(90deg,${GOLD},${GREEN})`,
                   transition:"width .6s ease",
                 }}/>
@@ -722,7 +723,7 @@ export default function StatsView() {
               <div style={{display:"flex",gap:5}}>
                 {[["paid","₴"],["lessons","год"]].map(([k,l])=>(
                   <button key={k} onClick={()=>setTopBy(k)} style={{
-                    padding:"3px 8px", borderRadius:6, border:"none", cursor:"pointer", fontSize:FOG?11:10, fontWeight:700, fontFamily:"inherit",
+                    padding:"3px 8px", borderRadius:RAD.xs, border:"none", cursor:"pointer", fontSize:FOG?11:10, fontWeight:700, fontFamily:"inherit",
                     background:topBy===k?GOLD:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,
                     color:topBy===k?"#1a1a1a":FAINT, boxShadow:SO,
                   }}>{l}</button>
@@ -738,18 +739,18 @@ export default function StatsView() {
                   display:"flex", alignItems:"center", gap:9,
                   padding:"9px 8px",
                   marginBottom: i < topStudents.length-1 ? 4 : 0,
-                  borderRadius:11,
+                  borderRadius:RAD.sm,
                   background: i<3 ? `linear-gradient(155deg,color-mix(in srgb,${medals[i]} 22%,${BG_DEEP}),color-mix(in srgb,${medals[i]} 5%,${BG_DEEP}))` : "transparent",
                   border: i<3 ? `1px solid color-mix(in srgb,${medals[i]} 30%,transparent)` : "none",
                 }}>
                   <div style={{
-                    width:24, height:24, borderRadius:7, flexShrink:0,
+                    width:24, height:24, borderRadius:RAD.xs, flexShrink:0,
                     background: i<3 ? `linear-gradient(145deg,${medals[i]},${medals[i]}88)` : `linear-gradient(145deg,${SURF_HI},${SURFACE})`,
                     display:"flex", alignItems:"center", justifyContent:"center",
                     fontSize:FOG?11:10, fontWeight:900, color:i<3?"#1a1a1a":"#fff", boxShadow:SO,
                   }}>{i+1}</div>
                   <div style={{
-                    width:32, height:32, borderRadius:9, flexShrink:0,
+                    width:32, height:32, borderRadius:RAD.sm, flexShrink:0,
                     background:`linear-gradient(145deg,hsl(${s.hue},60%,44%),hsl(${(s.hue+35)%360},70%,28%))`,
                     display:"flex", alignItems:"center", justifyContent:"center",
                     fontSize:FOG?11:10, fontWeight:800, color:"#fff", boxShadow:`0 2px 8px hsla(${s.hue},50%,30%,.5)`,

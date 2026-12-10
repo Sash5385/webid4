@@ -1,3 +1,4 @@
+import { RAD } from "../radius.js";
 import { useState, useRef, useEffect, useCallback, useContext } from "react";
 import { ref, onValue, push, update, set, increment, remove } from "firebase/database";
 import { db } from "../firebase";
@@ -28,7 +29,7 @@ const Ava = ({ name, hue, size=36, online, isBroadcast }) => {
         display:"flex",alignItems:"center",justifyContent:"center",
         fontSize:size*.3,fontWeight:800,color:"#fff",
         boxShadow:`0 2px 8px hsla(${hue},50%,30%,.5)`}}>{ini}</div>
-      {online && <div style={{position:"absolute",bottom:1,right:1,width:9,height:9,borderRadius:5,background:GREEN,border:`2px solid ${BG}`}}/>}
+      {online && <div style={{position:"absolute",bottom:1,right:1,width:9,height:9,borderRadius:RAD.xs,background:GREEN,border:`2px solid ${BG}`}}/>}
     </div>
   );
 };
@@ -94,7 +95,7 @@ function Conversation({ contact, messages, onSend, onEdit, isBroadcast }) {
                   {m.editedAt ? `ред. ${new Date(m.editedAt).toLocaleTimeString("uk",{hour:"2-digit",minute:"2-digit"})} · ` : ""}{m.time}
                   {isMe && !m.broadcast && !isBroadcast && Date.now()-(m.ts||0) < 86400000 && (
                     <button onClick={()=>{setEditing(m.id);setText(m.text||"");taRef.current?.focus();}} aria-label="Редагувати"
-                      style={{background:"rgba(255,255,255,0.14)",border:"1px solid rgba(255,255,255,0.25)",borderRadius:99,cursor:"pointer",color:"inherit",fontSize:12,padding:"4px 12px",marginLeft:8,minHeight:28}}>Редагувати</button>
+                      style={{background:"rgba(255,255,255,0.14)",border:"1px solid rgba(255,255,255,0.25)",borderRadius:RAD.full,cursor:"pointer",color:"inherit",fontSize:12,padding:"4px 12px",marginLeft:8,minHeight:28}}>Редагувати</button>
                   )}
                 </div>
               </div>
@@ -108,7 +109,7 @@ function Conversation({ contact, messages, onSend, onEdit, isBroadcast }) {
         <div style={{display:"flex",gap:6,padding:"6px 10px",overflowX:"auto",borderTop:`1px solid ${borderCol}`}}>
           {QUICK.map((q,i)=>(
             <button key={i} onClick={()=>{setText(q);setQuick(false);taRef.current?.focus();}} style={{
-              background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,border:"none",borderRadius:8,
+              background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,border:"none",borderRadius:RAD.sm,
               padding:"5px 10px",cursor:"pointer",color:DIM,fontSize:11,fontWeight:600,
               whiteSpace:"nowrap",boxShadow:SO,fontFamily:"inherit",
             }}>{q}</button>
@@ -124,12 +125,12 @@ function Conversation({ contact, messages, onSend, onEdit, isBroadcast }) {
       )}
       <div style={{padding:"8px 10px",borderTop:`1px solid ${borderCol}`,background:SURF_LO,display:"flex",alignItems:"flex-end",gap:7}}>
         <button onClick={()=>setQuick(v=>!v)} style={{background:"none",border:"none",cursor:"pointer",color:quick?GOLD:FAINT,fontSize:16,padding:"4px",flexShrink:0}}>⚡</button>
-        <div style={{flex:1,background:BG_DEEP,borderRadius:11,boxShadow:SI,padding:"8px 12px",display:"flex",alignItems:"flex-end",gap:8}}>
+        <div style={{flex:1,background:BG_DEEP,borderRadius:RAD.sm,boxShadow:SI,padding:"8px 12px",display:"flex",alignItems:"flex-end",gap:8}}>
           <textarea ref={taRef} className="msg-input" value={text} onChange={e=>setText(e.target.value)}
             onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}}}
             placeholder={isBroadcast?"Повідомлення всім учням…":"Повідомлення…"} rows={1}/>
           <button onClick={send} disabled={!text.trim()} style={{
-            width:32,height:32,borderRadius:8,border:"none",flexShrink:0,
+            width:32,height:32,borderRadius:RAD.sm,border:"none",flexShrink:0,
             cursor:text.trim()?"pointer":"default",
             background:text.trim()?sendBg:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,
             display:"flex",alignItems:"center",justifyContent:"center",
@@ -158,26 +159,26 @@ export default function ChatsView() {
   const css = `
 .bubble-out{
   background:linear-gradient(135deg,#2a5298,#1a3a70);
-  border-radius:16px 16px 3px 16px;
+  border-radius:var(--r-md) var(--r-md) 3px var(--r-md);
   box-shadow:0 2px 8px ${shade(0.3)};
 }
 .bubble-in{
   background:linear-gradient(135deg,${SURF_HI},${SURFACE});
-  border-radius:16px 16px 16px 3px;
+  border-radius:var(--r-md) var(--r-md) var(--r-md) 3px;
   box-shadow:0 2px 8px ${shade(0.2)};
 }
 .bubble-sys{
   background:${ink(0.07)};
-  border-radius:10px;
+  border-radius:var(--r-sm);
   border:1px solid ${BORDER};
 }
 .bubble-broadcast{
   background:linear-gradient(135deg,rgba(168,85,247,0.25),rgba(124,58,237,0.15));
-  border-radius:16px 16px 3px 16px;
+  border-radius:var(--r-md) var(--r-md) 3px var(--r-md);
   border:1px solid rgba(168,85,247,0.3);
 }
 ${FOG?`
-.bubble-out,.bubble-in,.bubble-broadcast{border-radius:99px !important;padding:10px 20px !important;text-align:center;max-width:none !important;flex:1;min-width:0}
+.bubble-out,.bubble-in,.bubble-broadcast{border-radius:var(--r-full) !important;padding:10px 20px !important;text-align:center;max-width:none !important;flex:1;min-width:0}
 .bubble-out{background:linear-gradient(135deg,rgba(96,165,250,.28),rgba(129,140,248,.18)) !important;border:1px solid rgba(147,197,253,.4);box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .bubble-out>div:last-child,.bubble-in>div:last-child,.bubble-broadcast>div:last-child{text-align:center !important}
 `:""}
@@ -370,7 +371,7 @@ ${FOG?`
 
         {/* ── SEARCH ── */}
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:9}}>
-          <div style={{flex:1,background:BG_DEEP,borderRadius:11,boxShadow:SI,padding:"4px 11px",display:"flex",alignItems:"center",gap:7}}>
+          <div style={{flex:1,background:BG_DEEP,borderRadius:RAD.sm,boxShadow:SI,padding:"4px 11px",display:"flex",alignItems:"center",gap:7}}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={FAINT} strokeWidth="2.2" strokeLinecap="round">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
@@ -379,7 +380,7 @@ ${FOG?`
             {search && <button onClick={()=>setSearch("")} style={{background:"none",border:"none",cursor:"pointer",color:FAINT,fontSize:16,padding:0,lineHeight:1}}>×</button>}
           </div>
           {totalUnread > 0 && (
-            <div style={{background:ACCENT,color:"#fff",borderRadius:10,padding:"3px 9px",fontSize:11,fontWeight:800,flexShrink:0,boxShadow:`0 0 8px ${ACCENT}66`}}>
+            <div style={{background:ACCENT,color:"#fff",borderRadius:RAD.sm,padding:"3px 9px",fontSize:11,fontWeight:800,flexShrink:0,boxShadow:`0 0 8px ${ACCENT}66`}}>
               {totalUnread}
             </div>
           )}
@@ -389,7 +390,7 @@ ${FOG?`
         {!search && (
           <div style={{
             background:`linear-gradient(155deg,color-mix(in srgb,#a855f7 50%,${BG_DEEP}) 0%,color-mix(in srgb,#a855f7 18%,${BG_DEEP}) 100%)`,
-            borderRadius:14,overflow:"hidden",marginBottom:6,boxShadow:SO,
+            borderRadius:RAD.md,overflow:"hidden",marginBottom:6,boxShadow:SO,
             border:`1px solid color-mix(in srgb,#a855f7 ${broadcastOpen?55:38}%,transparent)`}}>
             <div className={`chat-row${broadcastOpen?" broadcast-open":""}`} onClick={()=>toggle(BROADCAST_ID)}
               style={{display:"flex",alignItems:"center",gap:9,padding:"9px 12px"}}>
@@ -421,11 +422,11 @@ ${FOG?`
         {!search && (
           <div style={{
             background:`linear-gradient(155deg,color-mix(in srgb,#5b9bff 50%,${BG_DEEP}) 0%,color-mix(in srgb,#5b9bff 18%,${BG_DEEP}) 100%)`,
-            borderRadius:14,overflow:"hidden",marginBottom:6,boxShadow:SO,
+            borderRadius:RAD.md,overflow:"hidden",marginBottom:6,boxShadow:SO,
             border:`1px solid color-mix(in srgb,#5b9bff ${generalOpen?55:38}%,transparent)`}}>
             <div className={`chat-row${generalOpen?" open":""}`} onClick={()=>toggle(GENERAL_ID)}
               style={{display:"flex",alignItems:"center",gap:9,padding:"9px 12px"}}>
-              <div style={{width:36,height:36,borderRadius:18,background:"rgba(0,0,0,0.2)",
+              <div style={{width:36,height:36,borderRadius:RAD.full,background:"rgba(0,0,0,0.2)",
                 display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>👥</div>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:2}}>
@@ -472,7 +473,7 @@ ${FOG?`
             return (
               <div key={c.id} style={{
                 background:`linear-gradient(155deg,color-mix(in srgb,${hueColor} 50%,${BG_DEEP}) 0%,color-mix(in srgb,${hueColor} 18%,${BG_DEEP}) 100%)`,
-                borderRadius:14,overflow:"hidden",boxShadow:SO,
+                borderRadius:RAD.md,overflow:"hidden",boxShadow:SO,
                 border:`1px solid ${isDeleting?"rgba(239,68,68,0.5)":isOpen?"rgba(255,255,255,0.35)":`color-mix(in srgb,${hueColor} 38%,transparent)`}`,
                 transition:"border-color .2s",
               }}>
@@ -490,14 +491,14 @@ ${FOG?`
                   <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4,flexShrink:0}}>
                     <span style={{fontSize:10,color:"rgba(255,255,255,0.65)"}}>{c.lastTime}</span>
                     {(unreadMeta[c.id]||0) > 0
-                      ? <span style={{background:ACCENT,color:"#fff",borderRadius:9,padding:"1px 6px",fontSize:10,fontWeight:800}}>{unreadMeta[c.id]}</span>
+                      ? <span style={{background:ACCENT,color:"#fff",borderRadius:RAD.sm,padding:"1px 6px",fontSize:10,fontWeight:800}}>{unreadMeta[c.id]}</span>
                       : <span style={{width:8,height:8,borderRadius:4,background:"rgba(255,255,255,0.25)",display:"inline-block"}}/>
                     }
                   </div>
                   <button onClick={e=>handleDelete(e,c.id)}
                     className={isDeleting?"del-confirm":""}
                     style={{flexShrink:0,background:"none",border:"none",cursor:"pointer",
-                      padding:"4px 6px",borderRadius:8,marginLeft:2,
+                      padding:"4px 6px",borderRadius:RAD.sm,marginLeft:2,
                       color:isDeleting?"#f87171":"rgba(255,255,255,0.65)",fontSize:isDeleting?11:14,fontWeight:isDeleting?700:400,transition:"color .2s"}}>
                     {isDeleting?"Видалити?":(
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

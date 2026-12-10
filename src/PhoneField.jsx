@@ -1,3 +1,4 @@
+import { RAD } from "./radius.js";
 import { COUNTRIES, getCountry, splitPhone, joinPhone } from './phoneCountries'
 import { useState } from 'react'
 
@@ -16,7 +17,7 @@ export default function PhoneField({ value, onChange, style, inputStyle, placeho
         value={country.iso}
         onChange={e => { const c = getCountry(e.target.value); setIso(c.iso); onChange(joinPhone(c, digits.slice(0, c.max))) }}
         aria-label="Країна"
-        style={{ flexShrink: 0, width: 'auto', maxWidth: 110, padding: '0 4px', height: 'auto', alignSelf: 'stretch', border: '1px solid rgba(128,128,128,.35)', borderRadius: 8, background: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', ...(inputStyle && inputStyle.fontSize ? { fontSize: inputStyle.fontSize } : {}) }}
+        style={{ flexShrink: 0, width: 'auto', maxWidth: 110, padding: '0 4px', height: 'auto', alignSelf: 'stretch', border: '1px solid rgba(128,128,128,.35)', borderRadius: RAD.sm, background: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', ...(inputStyle && inputStyle.fontSize ? { fontSize: inputStyle.fontSize } : {}) }}
       >
         {COUNTRIES.map(c => <option key={c.iso} value={c.iso}>{c.flag} {c.code}</option>)}
       </select>

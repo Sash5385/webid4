@@ -1,3 +1,4 @@
+import { RAD } from "../../radius.js";
 // Винесено з id4drive-admin-v5.jsx без змін логіки.
 import { useContext } from "react";
 import { ref, update, get } from "firebase/database";
@@ -83,7 +84,7 @@ body, html, #root { margin:0; padding:0; }
 /* ─── 3D PILLOW SLOTS (from v4, color via CSS var) ─── */
 .slot-base {
   position: relative; overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   transition: box-shadow .2s, transform .15s;
   cursor: grab; user-select: none;
   touch-action: none;
@@ -103,7 +104,7 @@ body, html, #root { margin:0; padding:0; }
   content:''; position:absolute; pointer-events:none;
   bottom: 0; left: 0; right: 0; height: 35%;
   background: linear-gradient(to bottom, transparent, rgba(${SHADE},0.18));
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 var(--r-sm) var(--r-sm);
 }
 .slot-base:active { cursor: grabbing; }
 .slot-colored {
@@ -205,7 +206,7 @@ ${FOG ? `/* «Туман»: скляні кольорові картки зам�
 /* 3D icons (from v4) */
 .icon3d {
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 14px;
+  border-radius: var(--r-md);
   position: relative; overflow: hidden;
   flex-shrink: 0;
   box-shadow:
@@ -223,7 +224,7 @@ ${FOG ? `/* «Туман»: скляні кольорові картки зам�
 
 /* Toggle switch */
 .toggle {
-  width: 46px; height: 26px; border-radius: 13px; cursor: pointer;
+  width: 46px; height: 26px; border-radius: var(--r-full); cursor: pointer;
   position: relative; transition: background .2s;
   background: ${SURFACE_LO};
   box-shadow: inset 2px 2px 5px rgba(${SHADE},0.4);
@@ -234,7 +235,7 @@ ${FOG ? `/* «Туман»: скляні кольорові картки зам�
 }
 .toggle-thumb {
   position: absolute; top: 3px; left: 3px;
-  width: 20px; height: 20px; border-radius: 10px;
+  width: 20px; height: 20px; border-radius: var(--r-full);
   background: linear-gradient(135deg, #fff, #ccc);
   transition: left .2s;
   box-shadow: -1px 2px 4px rgba(${SHADE},0.3), inset 1px 1px 0 rgba(${GLOW},0.6);
@@ -258,7 +259,7 @@ function Icon3D({ children, gradient, size=40, radius }) {
     <div className="icon3d" style={{
       width: size, height: size,
       background: gradient,
-      borderRadius: radius ?? 14,
+      borderRadius: radius ?? RAD.md,
     }}>{children}</div>
   );
 }
@@ -497,7 +498,7 @@ function Card({ children, style={}, inset=false }) {
   const SHADOW_OUT = SO, SHADOW_IN = SI;
   return (
     <div style={{
-      background: SURFACE, borderRadius:20,
+      background: SURFACE, borderRadius:RAD.lg,
       boxShadow: inset ? SHADOW_IN : SHADOW_OUT,
       border:`1px solid ${BORDER}`,
       ...style
@@ -524,7 +525,7 @@ function Toggle({ on, onChange }) {
 function Pill({ label, color, bg }) {
   return <span style={{
     background:bg, color, padding:"3px 10px",
-    borderRadius:8, fontSize:11, fontWeight:700, letterSpacing:0.4
+    borderRadius:RAD.sm, fontSize:11, fontWeight:700, letterSpacing:0.4
   }}>{label}</span>;
 }
 function statusPill(s) {

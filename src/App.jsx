@@ -1,3 +1,4 @@
+import { RAD } from "./radius.js";
 import React, { useState, useEffect, useRef, lazy, Suspense, createContext, useContext } from "react";
 import { ref, onValue, update, remove, get } from "firebase/database";
 import { db, registerAdminFCM, onAdminForegroundMessage } from "./firebase";
@@ -110,7 +111,7 @@ function InstallBanner({ theme }) {
     <div style={{
       position:"fixed", left:12, right:12, bottom:"calc(env(safe-area-inset-bottom,0px) + 76px)", zIndex:55, // над навбаром (50), але ПІД модалками — не перекриває їх кнопки
       background:theme.SHEET || `linear-gradient(145deg,${theme.SURF_HI},${theme.SURFACE})`,
-      border:`1px solid ${theme.BORDER}`, borderRadius:16, padding:"12px 14px",
+      border:`1px solid ${theme.BORDER}`, borderRadius:RAD.md, padding:"12px 14px",
       boxShadow:"0 10px 30px rgba(0,0,0,0.4)",
       display:"flex", alignItems:"center", gap:10,
     }}>
@@ -123,13 +124,13 @@ function InstallBanner({ theme }) {
       </div>
       {deferredPrompt && (
         <button onClick={handleInstall} style={{
-          padding:"8px 14px", borderRadius:10, border:"none", cursor:"pointer",
+          padding:"8px 14px", borderRadius:RAD.sm, border:"none", cursor:"pointer",
           fontSize:12, fontWeight:800, color:"#fff", flexShrink:0,
           background:`linear-gradient(145deg,${theme.ACC_HI},${theme.ACCENT})`,
         }}>Встановити</button>
       )}
       <button onClick={()=>setDismissed(true)} aria-label="Закрити" style={{
-        width:26, height:26, borderRadius:8, border:"none", cursor:"pointer", flexShrink:0,
+        width:26, height:26, borderRadius:RAD.sm, border:"none", cursor:"pointer", flexShrink:0,
         background:"rgba(255,255,255,0.06)", color:theme.DIM, fontSize:14,
       }}>✕</button>
     </div>
@@ -283,7 +284,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
   const Badge = ({ n }) => n > 0 ? (
     <div style={{
       position:"absolute",top:-4,right:-6,
-      background:theme.ACCENT,color:"#fff",borderRadius:10,
+      background:theme.ACCENT,color:"#fff",borderRadius:RAD.sm,
       padding:"1px 5px",fontSize:12,fontWeight:800,
       boxShadow:`0 0 8px ${theme.ACCENT}88`,lineHeight:1.3
     }}>{n > 99 ? "99+" : n}</div>
@@ -297,7 +298,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
     <button key={key} onClick={onClick} aria-label={label} style={{
       flex:"1 1 0",minWidth:0,padding:compact ? "8px 0 7px" : "8px 2px 7px",
       background: isActive ? activeBg : "transparent",
-      border:"none",cursor:"pointer",borderRadius:11,
+      border:"none",cursor:"pointer",borderRadius:RAD.sm,
       display:"flex",flexDirection:"column",alignItems:"center",gap:4,
       position:"relative",fontFamily:"inherit"
     }}>
@@ -330,12 +331,12 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
             // «Туман»: SURFACE напівпрозорий — під панеллю просвічував список; беремо непрозору шторку
             background: isKava ? "#efe3cf" : (theme.FOG ? theme.SHEET : theme.SURFACE),
             backdropFilter: theme.FOG ? "blur(14px)" : undefined, WebkitBackdropFilter: theme.FOG ? "blur(14px)" : undefined,
-            borderRadius:18,border:`1px solid ${theme.BORDER}`,boxShadow:navShadow,
+            borderRadius:RAD.lg,border:`1px solid ${theme.BORDER}`,boxShadow:navShadow,
             padding:"12px 8px 8px",
           }}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 4px 8px 8px"}}>
               <div style={{fontSize:13,fontWeight:800,color:theme.DIM}}>{lang === "en" ? "More" : "Ще розділи"}</div>
-              <button onClick={()=>setMoreOpen(false)} aria-label="Закрити" style={{width:32,height:32,borderRadius:9,border:"none",background:"rgba(239,68,68,0.18)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"#ef4444",fontSize:15,fontWeight:800,flexShrink:0,fontFamily:"inherit",padding:0}}>✕</button>
+              <button onClick={()=>setMoreOpen(false)} aria-label="Закрити" style={{width:32,height:32,borderRadius:RAD.sm,border:"none",background:"rgba(239,68,68,0.18)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"#ef4444",fontSize:15,fontWeight:800,flexShrink:0,fontFamily:"inherit",padding:0}}>✕</button>
             </div>
             {/* Плитки однакового розміру; неповний останній рядок центруємо — симетрія для будь-якої кількості */}
             <div style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:8,padding:"2px 4px 4px"}}>
@@ -345,7 +346,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
                   <button key={t.id} onClick={()=>pick(t.id)} style={{
                     // 4 розділи — в один ряд, інакше по 3
                     width: more.length === 4 ? "calc((100% - 24px) / 4)" : "calc((100% - 16px) / 3)",minWidth:0,boxSizing:"border-box",
-                    padding: more.length === 4 ? "10px 2px 8px" : "12px 4px 10px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",
+                    padding: more.length === 4 ? "10px 2px 8px" : "12px 4px 10px",borderRadius:RAD.md,cursor:"pointer",fontFamily:"inherit",
                     background: isActive ? activeBg : navBg,
                     border:`1px solid ${isActive ? `color-mix(in srgb, ${theme.GREEN} 45%, transparent)` : theme.BORDER}`,
                     display:"flex",flexDirection:"column",alignItems:"center",gap:6,position:"relative",
@@ -361,7 +362,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
       )}
       <div style={{
         background:navBg,
-        borderRadius:16,
+        borderRadius:RAD.md,
         border:`1px solid ${theme.BORDER}`,
         boxShadow:navShadow,
         display:"flex", gap:narrow ? 0 : 2, padding:3,
@@ -375,7 +376,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
             {hint && !moreOpen && (
               <div onClick={dismissHint} role="status" style={{
                 position:"absolute",bottom:"calc(100% + 14px)",left:"50%",transform:"translateX(-50%)",
-                whiteSpace:"nowrap",padding:"7px 12px",borderRadius:10,fontSize:12,fontWeight:700,
+                whiteSpace:"nowrap",padding:"7px 12px",borderRadius:RAD.sm,fontSize:12,fontWeight:700,
                 color:theme.TEXT,background:isKava ? "#efe3cf" : theme.SURFACE,border:`1px solid ${theme.BORDER}`,
                 boxShadow:navShadow,cursor:"pointer",
               }}>
@@ -449,7 +450,7 @@ function QueueStrip({ tab, onChange }) {
       {waiting > 0 && (
         <span style={{
           background:"linear-gradient(145deg,#c084fc,#7c3aed)",
-          color:"#fff",borderRadius:8,padding:"1px 8px",
+          color:"#fff",borderRadius:RAD.sm,padding:"1px 8px",
           fontSize:11,fontWeight:800,
           boxShadow:"0 0 8px rgba(192,132,252,0.5)",
         }}>{waiting} очікує</span>
@@ -488,7 +489,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
   useEffect(() => { setShowInfo(false); }, [tab]);
 
   const btnBase = {
-    flex:"1 1 0",minWidth:0,padding:"4px 2px",borderRadius:9,border:"none",cursor:"pointer",
+    flex:"1 1 0",minWidth:0,padding:"4px 2px",borderRadius:RAD.sm,border:"none",cursor:"pointer",
     transition:"all .15s",overflow:"hidden",
     display:"flex",flexDirection:"column",alignItems:"center",lineHeight:1,gap:1,
   };
@@ -509,7 +510,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
         background:navBg,
         backdropFilter:"blur(20px)",
         borderBottom:`1px solid ${showInfo ? "transparent" : theme.BORDER}`,
-        borderRadius: showInfo ? 0 : "0 0 16px 16px",
+        borderRadius: showInfo ? 0 : "0 0 14px 14px",
         minHeight:42,
       }}>
         {tab==="schedule" && settings && setSettings ? (
@@ -582,7 +583,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
           background:navBg,
           backdropFilter:"blur(20px)",
           borderBottom:`1px solid ${theme.BORDER}`,
-          borderRadius:"0 0 16px 16px",
+          borderRadius:"0 0 14px 14px",
           fontSize:12,color:theme.DIM,lineHeight:1.55,
         }}>
           <span style={{color:theme.GOLD,fontWeight:700,marginRight:6}}>💡</span>{instruction}
@@ -1395,7 +1396,7 @@ const pendingDeletesRef = React.useRef(new Set());
       {dbErrToast && (
         <div role="alert" onClick={()=>setDbErrToast(null)} style={{
           position:"fixed", top:"calc(12px + env(safe-area-inset-top))", left:16, right:16, zIndex:10000,
-          maxWidth:480, margin:"0 auto", padding:"10px 14px", borderRadius:12,
+          maxWidth:480, margin:"0 auto", padding:"10px 14px", borderRadius:RAD.md,
           background:"rgba(185,28,28,0.95)", color:"#fff", fontSize:13, fontWeight:700,
           boxShadow:"0 6px 20px rgba(0,0,0,0.4)", textAlign:"center",
         }}>⚠️ {dbErrToast}</div>
