@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "check:radius": "node scripts/check-radius.cjs",
     "predev": "node scripts/sync-shared.mjs",
     "dev": "vite",
     "prebuild": "node scripts/sync-shared.mjs",
