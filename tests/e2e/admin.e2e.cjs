@@ -149,6 +149,44 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  async 'обід: перенос і зміна тривалості з підтвердженням'(browser) {
+    await L.seed(); const d = L.dayPlus(1); const errs = []
+    // Усі дні робочі з обідом 12–13 (інакше вихідний за шаблоном не має обіду)
+    await L.put('admin_settings/weekSchedule', Array.from({ length: 7 }, () => ({ enabled: true, start: 9, end: 18, lunchEnabled: true, lunchStart: 12, lunchEnd: 13 })))
+    const p = await newPage(browser, errs)
+    await login(p)
+    const block = p.getByTestId('lunch-' + d)
+    await block.waitFor({ timeout: 5000 })
+    // Довгий тап + рух униз на висоту обіду (1 год)
+    const drag = async (loc, dy) => {
+      const bb = await loc.boundingBox(); const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2
+      await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+      for (let i = 1; i <= 10; i++) { await p.mouse.move(x, y + dy * i / 10); await p.waitForTimeout(30) }
+      await p.mouse.up(); await p.waitForTimeout(400)
+    }
+    const hourPx = (await block.boundingBox()).height
+    await drag(block, hourPx)
+    await p.getByTestId('lunch-confirm').waitFor({ timeout: 5000 })
+    check(await p.getByTestId('lunch-confirm').getByText('13:00–14:00').count() === 1, 'підтвердження показує новий час 13:00–14:00')
+    await p.getByTestId('lunch-cancel').click()
+    await p.waitForTimeout(1500)
+    const ov0 = ((await L.read('admin_settings/dateOverrides')) || []).find(o => o && o.date === d)
+    check(!ov0, 'скасування нічого не зберегло')
+    await drag(block, hourPx)
+    await p.getByTestId('lunch-ok').click({ timeout: 5000 })
+    await p.waitForTimeout(1500)
+    let ov = ((await L.read('admin_settings/dateOverrides')) || []).find(o => o && o.date === d)
+    check(ov && ov.lunchEnabled === true && ov.lunchStart === 13 && ov.lunchEnd === 14, 'обід цього дня перенесено на 13–14' + (ov ? ` (є ${ov.lunchStart}–${ov.lunchEnd})` : ''))
+    const ws = await L.read('admin_settings/weekSchedule')
+    check(Array.isArray(ws) && ws.every(w => w.lunchStart === 12 && w.lunchEnd === 13), 'тижневий графік не змінився')
+    await drag(p.getByTestId('lunch-resize-' + d), hourPx)
+    await p.getByTestId('lunch-ok').click({ timeout: 5000 })
+    await p.waitForTimeout(1500)
+    ov = ((await L.read('admin_settings/dateOverrides')) || []).find(o => o && o.date === d)
+    check(ov && ov.lunchStart === 13 && ov.lunchEnd === 15, 'обід розтягнуто до 15:00' + (ov ? ` (є ${ov.lunchStart}–${ov.lunchEnd})` : ''))
+    await noErrors(errs, p); await p.close()
+  },
+
   async 'особиста подія'(browser) {
     await L.seed(); const d = L.dayPlus(2); const errs = []
     const p = await newPage(browser, errs)

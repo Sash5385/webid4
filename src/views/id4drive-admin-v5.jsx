@@ -252,6 +252,12 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   const resizeHoldPosRef = useRef(null); // { startY, lastY } — до озброєння resize довгим тапом
   const freeResizeRef = useRef(null); // { dateStr, time, startClientY, startDur, maxDur, moved, newDur }
   const [freeResizePreview, setFreeResizePreview] = useState(null); // { dateStr, time, newDur }
+  // Обідня перерва: перенос (довгий тап по блоку) і зміна тривалості (ручка знизу) — як у вільного слота,
+  // але зберігається лише після підтвердження і лише для цього дня (dateOverrides).
+  const lunchHoldRef = useRef(null); // { timer, dateStr, mode, start, end, startX, startY, lastX, lastY }
+  const lunchDragRef = useRef(null); // { dateStr, mode:"move"|"resize", startClientY, startClientX, start, end, moved, newStart, newEnd } (хв)
+  const [lunchPreview, setLunchPreview] = useState(null); // { dateStr, start, end } (хв)
+  const [lunchConfirm, setLunchConfirm] = useState(null); // { dateStr, from:{start,end}, to:{start,end}, removeIds:[] }
   const [openSlots, setOpenSlots] = useState({}); // { "2025-06-01": ["07:00","08:00",...] }
   const [viewingSlots, setViewingSlots] = useState({});
   const pendingSlotSnapRef = useRef(null);
@@ -1730,6 +1736,91 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     };
   }, []);
 
+  // Перенос / зміна тривалості обіду. Рух — як у вільного слота (крок snapMin); після відпускання
+  // нічого не пишемо, а показуємо підтвердження. Записи під новим обідом — рух заборонено;
+  // VIP/надбавка/ціна/приватні слоти — теж; звичайні вільні слоти під новим обідом прибираємо.
+  useEffect(() => {
+    const onMove = (e) => {
+      const ld = lunchDragRef.current;
+      if (!ld) return;
+      const dy = e.clientY - ld.startClientY;
+      const dx = e.clientX - ld.startClientX;
+      if (!ld.moved && Math.hypot(dx, dy) > 10) {
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          // радше свайп днів — віддаємо жест ручному скролу
+          lunchDragRef.current = null;
+          setLunchPreview(null);
+          if (swipeRef.current) swipeRef.current.manualScroll = true;
+          return;
+        }
+        ld.moved = true;
+        navigator.vibrate?.(15);
+      }
+      if (!ld.moved) return;
+      const { PX_PER_MIN, snapMin, workStart, workEnd } = calcRef.current;
+      const delta = dy / PX_PER_MIN;
+      if (ld.mode === "move") {
+        const len = ld.end - ld.start;
+        let ns = Math.round((ld.start + delta) / snapMin) * snapMin;
+        ns = Math.max(workStart * 60, Math.min(ns, workEnd * 60 - len));
+        ld.newStart = ns; ld.newEnd = ns + len;
+      } else {
+        let ne = Math.round((ld.end + delta) / snapMin) * snapMin;
+        ne = Math.max(ld.start + snapMin, Math.min(ne, workEnd * 60));
+        ld.newStart = ld.start; ld.newEnd = ne;
+      }
+      setLunchPreview({ dateStr: ld.dateStr, start: ld.newStart, end: ld.newEnd });
+    };
+    const onUp = () => {
+      const ld = lunchDragRef.current;
+      if (!ld) return;
+      lunchDragRef.current = null;
+      const reject = () => { setLunchPreview(null); navigator.vibrate?.([10,10,10]); };
+      if (!ld.moved || (ld.newStart === ld.start && ld.newEnd === ld.end)) { setLunchPreview(null); return; }
+      slotHoldFiredRef.current = true; // не даємо click після жесту щось перемкнути
+      setTimeout(() => { slotHoldFiredRef.current = false; }, 60);
+      const { newStart: ns, newEnd: ne } = ld;
+      const bks = bookingsRef.current || [];
+      if (bks.some(b => b.date === ld.dateStr && b.status !== "cancelled" && b.startMin < ne && b.startMin + b.durMin > ns)) return reject();
+      const daySlots = (openSlotsRef?.current || {})[ld.dateStr] || {};
+      const removeIds = [];
+      let blocked = false;
+      Object.entries(daySlots).forEach(([t, s]) => {
+        if (!s || !s.available) return;
+        const [h2, m2] = t.split(":").map(Number);
+        const tm = h2 * 60 + m2;
+        if (!(tm < ne && tm + (s.durMin || 60) > ns)) return;
+        if (s.vipOnly || s.privateOnly || s.adminBlocked || s.surcharge || s.fixedPrice) blocked = true;
+        else removeIds.push(`slot${t.replace(":", "")}`);
+      });
+      if (blocked) return reject();
+      setLunchConfirm({ dateStr: ld.dateStr, from: { start: ld.start, end: ld.end }, to: { start: ns, end: ne }, removeIds, at: Date.now() });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Підтверджено: обід цього дня — у dateOverrides (інші дні й тижневий шаблон не змінюються).
+  const applyLunchChange = (c) => {
+    setSettings(s => {
+      const ovs = s.dateOverrides || [];
+      const ex = ovs.find(o => o.date === c.dateStr);
+      const next = { ...(ex || { date: c.dateStr, type: "custom" }), lunchEnabled: true, lunchStart: c.to.start / 60, lunchEnd: c.to.end / 60 };
+      return { ...s, dateOverrides: [...ovs.filter(o => o.date !== c.dateStr), next] };
+    });
+    if (c.removeIds.length) {
+      update(ref(db, "/"), Object.fromEntries(c.removeIds.map(id => [`timeslots/${c.dateStr}/${id}`, null]))).catch(dbFail("admin-v5:lunch"));
+    }
+    setLunchConfirm(null);
+    setLunchPreview(null);
+    navigator.vibrate?.(20);
+  };
+  const cancelLunchChange = () => { setLunchConfirm(null); setLunchPreview(null); };
+
   const hours = [];
   for (let h = settings.workStart; h <= settings.workEnd; h++) hours.push(h);
 
@@ -2219,6 +2310,27 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           </>,
           document.body
         )}
+        {/* Підтвердження переносу / зміни тривалості обіду. Скасування — обід повертається на місце. */}
+        {lunchConfirm && createPortal((() => {
+          const hm = (mm) => `${String(Math.floor(mm/60)).padStart(2,"0")}:${String(mm%60).padStart(2,"0")}`;
+          const [, mo, dd] = lunchConfirm.dateStr.split("-");
+          const n = lunchConfirm.removeIds.length;
+          return (
+            <div onClick={()=>{ if (Date.now() - lunchConfirm.at > 400) cancelLunchChange(); }} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+              <div data-testid="lunch-confirm" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:340,borderRadius:RAD.lg,padding:18,background:SHEET || `linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO,color:TEXT}}>
+                <div style={{fontSize:15,fontWeight:800,marginBottom:8}}>🍽 Обід {dd}.{mo}</div>
+                <div style={{fontSize:14,lineHeight:1.45,marginBottom:16}}>
+                  {hm(lunchConfirm.from.start)}–{hm(lunchConfirm.from.end)} → <b>{hm(lunchConfirm.to.start)}–{hm(lunchConfirm.to.end)}</b>
+                  <div style={{fontSize:12,color:DIM,marginTop:6}}>Лише цей день — тижневий графік не зміниться.{n > 0 ? ` Вільних слотів під обідом буде прибрано: ${n}.` : ""}</div>
+                </div>
+                <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
+                  <button data-testid="lunch-cancel" onClick={cancelLunchChange} style={{padding:"9px 16px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO}}>Скасувати</button>
+                  <button data-testid="lunch-ok" onClick={()=>applyLunchChange(lunchConfirm)} style={{padding:"9px 16px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:ACCENT,boxShadow:SO}}>Зберегти</button>
+                </div>
+              </div>
+            </div>
+          );
+        })(), document.body)}
         {/* SCROLLABLE GRID — horizontal + vertical */}
         <div
           ref={gridRef}
@@ -2809,22 +2921,86 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               })}
 
               {/* Lunch block */}
-              {colLunch.enabled && (
-                <div style={{
+              {colLunch.enabled && (() => {
+                const lStart = Math.round(colLunch.start * 60), lEnd = Math.round(colLunch.end * 60);
+                const pv = lunchPreview && lunchPreview.dateStr === dateStrCol ? lunchPreview : null;
+                const dStart = pv ? pv.start : lStart, dEnd = pv ? pv.end : lEnd;
+                // Обід рухається лише на робочих майбутніх/сьогоднішніх днях і при відкритому замочку
+                const lunchEditable = !scheduleLocked && !isPastDay && !isClosedDay;
+                const hhmm = (mm) => `${String(Math.floor(mm/60)).padStart(2,"0")}:${String(mm%60).padStart(2,"0")}`;
+                // Довгий тап (600 мс) озброює перенос/розтягування; рух до того — це скрол
+                const lunchDown = (e, mode) => {
+                  if (!lunchEditable || e.button > 0) return;
+                  if (mode === "resize") e.stopPropagation();
+                  e.preventDefault();
+                  if (mode === "move") slotClaimedRef.current = true; // дотик спливе до фону колонки — хай не відкриває меню «новий слот»
+                  slotMovedRef.current = false;
+                  slotDownRef.current = { x: e.clientX, y: e.clientY, sl: gridRef.current?.scrollLeft || 0, st: gridRef.current?.scrollTop || 0 };
+                  clearTimeout(lunchHoldRef.current?.timer);
+                  const hold = { dateStr: dateStrCol, mode, start: lStart, end: lEnd, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY };
+                  hold.timer = setTimeout(() => {
+                    if (lunchHoldRef.current !== hold) return;
+                    lunchHoldRef.current = null;
+                    navigator.vibrate?.(40);
+                    lunchDragRef.current = { dateStr: hold.dateStr, mode, startClientY: hold.lastY, startClientX: hold.lastX, start: lStart, end: lEnd, moved: false, newStart: lStart, newEnd: lEnd };
+                    setLunchPreview({ dateStr: hold.dateStr, start: lStart, end: lEnd });
+                  }, 600);
+                  lunchHoldRef.current = hold;
+                };
+                const lunchMove = (e) => {
+                  const h = lunchHoldRef.current;
+                  if (!h) return;
+                  h.lastX = e.clientX; h.lastY = e.clientY;
+                  if (Math.hypot(e.clientX - h.startX, e.clientY - h.startY) > 8) {
+                    clearTimeout(h.timer);
+                    lunchHoldRef.current = null;
+                    slotMovedRef.current = true;
+                    if (swipeRef.current) swipeRef.current.manualScroll = true;
+                  }
+                };
+                const lunchUp = () => { const h = lunchHoldRef.current; if (h) { clearTimeout(h.timer); lunchHoldRef.current = null; } };
+                const active = !!pv;
+                return (
+                <div
+                  data-testid={`lunch-${dateStrCol}`}
+                  onPointerDown={e=>lunchDown(e, "move")}
+                  onPointerMove={lunchMove}
+                  onPointerUp={lunchUp}
+                  onPointerCancel={lunchUp}
+                  onClick={e=>{ if (lunchEditable) e.stopPropagation(); }}
+                  style={{
                   position:"absolute",
-                  top:minToPx(colLunch.start*60), left:0, right:0,
-                  height:(colLunch.end - colLunch.start)*60*PX_PER_MIN,
+                  top:minToPx(dStart), left:0, right:0,
+                  height:(dEnd - dStart)*PX_PER_MIN,
                   background: isLight ? `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(0,0,0,0.05) 6px, rgba(0,0,0,0.05) 12px)` : `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(255,255,255,0.04) 6px, rgba(255,255,255,0.04) 12px)`,
                   border:`2px solid #1d4ed8`,
-                  borderRadius:RAD.sm, pointerEvents:"none",
+                  borderRadius:RAD.sm, pointerEvents: lunchEditable ? "auto" : "none",
                   display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,
+                  zIndex: active ? 6 : undefined,
+                  boxShadow: active ? "0 4px 14px rgba(0,0,0,0.35)" : undefined,
+                  cursor: lunchEditable ? "grab" : undefined,
+                  touchAction: lunchEditable ? "none" : undefined,
+                  WebkitTouchCallout:"none", WebkitUserSelect:"none", userSelect:"none",
                 }}>
-                  <svg viewBox="0 0 272.7 238.5" style={{width:Math.min(24,(colLunch.end-colLunch.start)*60*PX_PER_MIN*0.45),opacity:0.9,marginTop:6}} fill="#FFC72C">
+                  <svg viewBox="0 0 272.7 238.5" style={{width:Math.min(24,(dEnd-dStart)*PX_PER_MIN*0.45),opacity:0.9,marginTop:6,pointerEvents:"none"}} fill="#FFC72C">
                     <path d="m195.8 17.933c23.3 0 42.2 98.3 42.2 219.7h34c0-130.7-34.3-236.5-76.3-236.5-24 0-45.2 31.7-59.2 81.5-14-49.8-35.2-81.5-59-81.5-42 0-76.2 105.7-76.2 236.4h34c0-121.4 18.7-219.6 42-219.6s42.2 90.8 42.2 202.8h33.8c0-112 19-202.8 42.3-202.8" stroke="rgba(0,0,0,0.85)" strokeWidth="16" paintOrder="stroke"/>
                   </svg>
-                  <span style={{fontSize:7,fontWeight:700,color:TEXT_FAINT,letterSpacing:0.5,textTransform:"uppercase"}}>обід</span>
+                  <span style={{fontSize:active?9:7,fontWeight:700,color:TEXT_FAINT,letterSpacing:0.5,textTransform:"uppercase",pointerEvents:"none"}}>{active ? `${hhmm(dStart)}–${hhmm(dEnd)}` : "обід"}</span>
+                  {lunchEditable && (
+                    <div
+                      data-testid={`lunch-resize-${dateStrCol}`}
+                      onPointerDown={e=>lunchDown(e, "resize")}
+                      onPointerMove={lunchMove}
+                      onPointerUp={lunchUp}
+                      onPointerCancel={lunchUp}
+                      onClick={e=>e.stopPropagation()}
+                      style={{position:"absolute", bottom:0, left:"50%", transform:"translateX(-50%)", width:44, height:22, display:"flex", alignItems:"flex-end", justifyContent:"center", cursor:"ns-resize", touchAction:"none", zIndex:7}}>
+                      <div style={{width:26, height:8, borderRadius:RAD.xs, background:"#1d4ed8", boxShadow:"0 2px 4px rgba(0,0,0,0.4)", pointerEvents:"none", transform:"translateY(5px)"}}/>
+                    </div>
+                  )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* Viewing indicators — only for TAKEN slots (open slots already show 👁 inside) */}
               {(viewingSlots[dateStrCol] || []).filter(time => {
