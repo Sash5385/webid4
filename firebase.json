@@ -84,6 +84,11 @@
         "region": "europe-west1"
       },
       {
+        "source": "/api/merge-student",
+        "function": "mergeStudent",
+        "region": "europe-west1"
+      },
+      {
         "source": "/api/backup-download",
         "function": "backupDownload",
         "region": "europe-west1"

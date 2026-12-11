@@ -2,7 +2,7 @@ import { RAD } from "../radius.js";
 import { useState, useEffect, useContext, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { ref, onValue, update, push, remove, get } from "firebase/database";
-import { db } from "../firebase";
+import { db, auth } from "../firebase";
 import { dbFail } from "../errorReporter.js";
 
 import { ThemeContext } from "../theme.js";
@@ -338,6 +338,45 @@ function StudentCard({ s, onSelect, settings }) {
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.6)" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:2,flexShrink:0}}>
         <polyline points="9 18 15 12 9 6"/>
       </svg>
+    </div>
+  );
+}
+
+// Новий учень схожий на «заглушку» адміна, але збіг не підтверджено (SMS/Google) — сервер не обʼєднав сам.
+// Адмін перевіряє й обʼєднує (функція mergeStudent) або відхиляє.
+function MergeRow({ uid, cand }) {
+  const { TEXT, FAINT, GOLD, GREEN, RED } = useContext(ThemeContext);
+  const { glow } = useFX();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const by = { phone:"за телефоном", email:"за поштою", name:"за імʼям" }[cand.by] || "";
+  const merge = async () => {
+    if (!window.confirm(`Обʼєднати з карткою «${cand.name}»? Її записи, знижка й нотатки перейдуть цьому учню.`)) return;
+    setBusy(true); setErr("");
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const r = await fetch("/api/merge-student", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${token}` }, body: JSON.stringify({ uid, key: cand.key }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) setErr(j.error || `Помилка ${r.status}`);
+    } catch (e) { setErr(String(e?.message || e)); }
+    setBusy(false);
+  };
+  const dismiss = () => remove(ref(db, `users/${uid}/mergeCandidate`)).catch(dbFail("students:merge-dismiss"));
+  const btn = (c) => ({ fontSize:11, fontWeight:800, padding:"6px 10px", borderRadius:RAD.xs, border:"none", cursor:"pointer", fontFamily:"inherit", color:c, background:`${c}1f` });
+  return (
+    <div data-testid="merge-row" style={{display:"flex",flexDirection:"column",gap:8,borderRadius:RAD.sm,padding:"10px 13px",background:glow(0.04),border:`1px solid ${GOLD}66`}}>
+      <div style={{display:"flex",alignItems:"center",gap:10}}>
+        <span style={{fontSize:16,lineHeight:1}}>🔗</span>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:12,fontWeight:700,color:TEXT}}>Схожий на картку «{cand.name}» {by}</div>
+          <div style={{fontSize:10,color:FAINT,marginTop:2}}>Дані учень вписав сам, не підтверджено — перевірте, що це та сама людина</div>
+        </div>
+      </div>
+      {err && <div style={{fontSize:11,color:RED}}>{err}</div>}
+      <div style={{display:"flex",gap:6,justifyContent:"flex-end"}}>
+        <button data-testid="merge-no" onClick={dismiss} disabled={busy} style={btn(FAINT)}>Ні</button>
+        <button data-testid="merge-yes" onClick={merge} disabled={busy} style={btn(GREEN)}>{busy ? "…" : "Обʼєднати"}</button>
+      </div>
     </div>
   );
 }
@@ -783,6 +822,8 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   }}>{s.filmingConsent===undefined?"Не вказано":(s.filmingConsent?"Так":"Ні")}</span>
                 </div>
 
+                {s.mergeWith && <MergeRow uid={s.id} cand={s.mergeWith}/>}
+
                 {/* Підписка на календар уроків: calFetchedAt пише функція calendarFeed, коли календар телефону забирає уроки */}
                 {(()=>{
                   const m=s.calAgeMin, at=m!=null;
@@ -989,6 +1030,8 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
           noIntervalLimit:u.noIntervalLimit||false,
           filmingConsent:p.filmingConsent,
           // хвилин від останнього оновлення календаря учня (рахуємо тут, а не під час рендеру)
+          // кандидат на обʼєднання з «заглушкою» (пише onNewStudentRegistered) — лише якщо заглушка ще існує
+          mergeWith:(()=>{ const k=u.mergeCandidate?.key, o=k&&data[k]; return o&&!o.profile ? { key:k, by:u.mergeCandidate.by, name:o.name||o.phone||"Учень" } : null; })(),
           calAgeMin:Number(u.calFetchedAt)>0?Math.max(1,Math.round((Date.now()-Number(u.calFetchedAt))/60000)):null,
           experience:p.experience||u.experience||null,
           createdAt:p.createdAt||u.createdAt||null,

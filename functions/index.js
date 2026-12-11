@@ -717,6 +717,17 @@ function normEmail(e) {
 // нотатки/години/VIP/медалі) в щойно зареєстрований акаунт і переносимо
 // bookings/{oldKey}/* -> bookings/{uid}/* — інакше урок, записаний
 // адміном ДО реєстрації учня, лишався б невидимим у кабінеті клієнта.
+// Телефон і пошта, які учень справді підтвердив (вхід через SMS / Google), — з Firebase Auth.
+// Телефон з анкети (profile.phone) учень вписує сам, тож він НЕ доказ, що номер його.
+async function verifiedIdentity(uid) {
+  try {
+    const u = await admin.auth().getUser(uid);
+    return { phone: normPhone(u.phoneNumber), email: u.emailVerified ? normEmail(u.email) : "" };
+  } catch {
+    return { phone: "", email: "" };
+  }
+}
+
 async function mergeInvitedStudentRecord(uid, profile) {
   try {
     let oldKey = null;
@@ -735,49 +746,64 @@ async function mergeInvitedStudentRecord(uid, profile) {
         return matches.length === 1 ? matches[0][0] : null;
       };
 
+      // Кандидат за анкетою (телефон → пошта → ім'я)
+      let cand = null, by = null;
       const phone = normPhone(profile?.phone);
-      if (phone) oldKey = findUniqueMatch((u) => normPhone(u.phone) === phone);
+      if (phone) { cand = findUniqueMatch((u) => normPhone(u.phone) === phone); by = "phone"; }
+      const email = normEmail(profile?.email);
+      if (!cand && email) { cand = findUniqueMatch((u) => normEmail(u.email) === email); by = "email"; }
+      const name = normName(profile?.name);
+      if (!cand && name) { cand = findUniqueMatch((u) => normName(u.name) === name); by = "name"; }
 
-      if (!oldKey) {
-        const email = normEmail(profile?.email);
-        if (email) oldKey = findUniqueMatch((u) => normEmail(u.email) === email);
-      }
-
-      if (!oldKey) {
-        const name = normName(profile?.name);
-        if (name) oldKey = findUniqueMatch((u) => normName(u.name) === name);
+      if (cand) {
+        // Зливаємо автоматично лише за підтвердженим номером/поштою. Інакше хто завгодно, вписавши
+        // чужий телефон чи ім'я, забрав би чужі записи, знижку й нотатки інструктора.
+        const v = await verifiedIdentity(uid);
+        const trusted = (by === "phone" && v.phone === phone) || (by === "email" && v.email === email);
+        if (trusted) oldKey = cand;
+        else {
+          await db.ref(`users/${uid}/mergeCandidate`).set({ key: cand, by, at: Date.now() }).catch(() => {});
+          console.log(`mergeInvitedStudentRecord: ${uid} схожий на ${cand} (${by}, не підтверджено) — чекає на адміна`);
+          return { candidate: cand, by };
+        }
       }
     }
 
     if (token) await db.ref(`invites/${token}`).remove().catch(() => {});
     if (!oldKey || oldKey === uid) return;
-
-    const old = (await db.ref(`users/${oldKey}`).get()).val();
-    // Захист: зливаємо тільки із "заглушки" адміна (без .profile) —
-    // ніколи не чіпаємо чужий реальний зареєстрований акаунт.
-    if (!old || old.profile) return;
-
-    const patch = {};
-    [
-      "discount", "customPrice", "notes", "hours", "hoursOffset",
-      "isVip", "noIntervalLimit", "blocked", "badges",
-      "maneuverCounts", "maneuverSuccessCounts", "createdAt",
-    ].forEach((f) => { if (old[f] !== undefined) patch[`users/${uid}/${f}`] = old[f]; });
-    patch[`users/${oldKey}`] = null;
-    patch[`users/${uid}/profile/inviteToken`] = null;
-
-    // Переносимо (не копіюємо) усі бронювання заглушки на реальний акаунт.
-    const oldBookings = (await db.ref(`bookings/${oldKey}`).get()).val() || {};
-    Object.entries(oldBookings).forEach(([bookingId, booking]) => {
-      patch[`bookings/${uid}/${bookingId}`] = booking;
-      patch[`bookings/${oldKey}/${bookingId}`] = null;
-    });
-
-    await db.ref().update(patch);
-    console.log(`mergeInvitedStudentRecord: merged ${oldKey} -> ${uid}, ${Object.keys(oldBookings).length} booking(s) moved`);
+    await mergeStubInto(uid, oldKey);
   } catch (e) {
     console.error("mergeInvitedStudentRecord failed:", e);
   }
+}
+
+// Переносить «заглушку» адміна (users/{oldKey} без profile) у зареєстрований акаунт uid
+async function mergeStubInto(uid, oldKey) {
+  const old = (await db.ref(`users/${oldKey}`).get()).val();
+  // Захист: зливаємо тільки із "заглушки" адміна (без .profile) —
+  // ніколи не чіпаємо чужий реальний зареєстрований акаунт.
+  if (!old || old.profile) return false;
+
+  const patch = {};
+  [
+    "discount", "customPrice", "notes", "hours", "hoursOffset",
+    "isVip", "noIntervalLimit", "blocked", "badges",
+    "maneuverCounts", "maneuverSuccessCounts", "createdAt",
+  ].forEach((f) => { if (old[f] !== undefined) patch[`users/${uid}/${f}`] = old[f]; });
+  patch[`users/${oldKey}`] = null;
+  patch[`users/${uid}/profile/inviteToken`] = null;
+  patch[`users/${uid}/mergeCandidate`] = null;
+
+  // Переносимо (не копіюємо) усі бронювання заглушки на реальний акаунт.
+  const oldBookings = (await db.ref(`bookings/${oldKey}`).get()).val() || {};
+  Object.entries(oldBookings).forEach(([bookingId, booking]) => {
+    patch[`bookings/${uid}/${bookingId}`] = booking;
+    patch[`bookings/${oldKey}/${bookingId}`] = null;
+  });
+
+  await db.ref().update(patch);
+  console.log(`mergeStubInto: merged ${oldKey} -> ${uid}, ${Object.keys(oldBookings).length} booking(s) moved`);
+  return true;
 }
 
 // Новий учень зареєструвався (заповнив анкету) — сповіщаємо адміна
@@ -786,11 +812,12 @@ exports.onNewStudentRegistered = onValueCreated(
   async (event) => {
     const profile = event.data.val();
     const { uid } = event.params;
-    await mergeInvitedStudentRecord(uid, profile);
+    const m = await mergeInvitedStudentRecord(uid, profile);
     const name  = profile?.name  || "Новий учень";
     const phone = profile?.phone || "";
     console.log(`onNewStudentRegistered: uid=${uid} name="${name}"`);
-    await pushAdmin("🎉 Новий учень", phone ? `${name} · ${phone}` : name, {
+    const hint = m?.candidate ? " · схожий на існуючого учня — перевірте картку" : "";
+    await pushAdmin("🎉 Новий учень", (phone ? `${name} · ${phone}` : name) + hint, {
       url: buildAdminLink("https://admin.id4drive.pro", { uid }),
     });
     await sendActiveTemplates(uid, "auto_welcome", { "ім'я": name }).catch(() => {});
@@ -1203,7 +1230,8 @@ exports.sendLessonReminders = onSchedule(
       const rawPhone = (profilePhoneSnap.val() || "").replace(/\D/g, "");
       if (rawPhone) {
         const phoneBookingsSnap = await db.ref(`bookings_by_phone/${rawPhone}`).get();
-        if (phoneBookingsSnap.exists()) {
+        // Номер з анкети учень вписує сам — чужі записи за номером лише після підтвердження SMS
+        if (phoneBookingsSnap.exists() && (await verifiedIdentity(uid)).phone === normPhone(rawPhone)) {
           Object.entries(phoneBookingsSnap.val()).forEach(([id, b]) => {
             if (!bookingsObj[id]) bookingsObj[id] = b;
           });
@@ -1764,7 +1792,9 @@ exports.calendarFeed = onRequest({ region: "europe-west1" }, async (req, res) =>
     ]);
     // Учня видалено або посилання відкликано — старий токен більше не діє
     if (tokSnap.val() !== token) { res.status(404).send("Not found"); return; }
-    const phone = String(phoneSnap.val() || "").replace(/\D/g, "");
+    const rawPhone = String(phoneSnap.val() || "").replace(/\D/g, "");
+    // Записи за номером — лише якщо номер підтверджено через SMS (номер з анкети учень вписує сам)
+    const phone = rawPhone && (await verifiedIdentity(uid)).phone === normPhone(rawPhone) ? rawPhone : "";
     const [own, byPhone] = await Promise.all([
       db.ref(`bookings/${uid}`).get(),
       phone ? db.ref(`bookings_by_phone/${phone}`).get() : Promise.resolve(null),
@@ -1925,6 +1955,27 @@ exports.backupDownload = onRequest({ region: "europe-west1", cors: true, memory:
   res.set("Content-Type", "application/gzip");
   res.set("Content-Disposition", `attachment; filename="${file.slice(BACKUP_PREFIX.length)}"`);
   f.createReadStream().on("error", () => res.status(500).end()).pipe(res);
+});
+
+// Адмін підтверджує, що новий учень (uid) — це його «заглушка» (key): переносимо записи й поля.
+// Кандидата пише onNewStudentRegistered у users/{uid}/mergeCandidate, коли збіг не підтверджено (SMS/Google).
+exports.mergeStudent = onRequest({ region: "europe-west1", cors: true }, async (req, res) => {
+  if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+  if (!(await isAdminRequest(req))) { res.status(403).json({ ok: false }); return; }
+  try {
+    let b = req.body || {};
+    if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } }
+    const uid = String(b.uid || ""), key = String(b.key || "");
+    if (!uid || !key || uid === key || /[.#$[\]/]/.test(uid + key)) { res.status(400).json({ ok: false, error: "bad args" }); return; }
+    const user = (await db.ref(`users/${uid}/profile`).get()).val();
+    if (!user) { res.status(400).json({ ok: false, error: "учень не зареєстрований" }); return; }
+    const ok = await mergeStubInto(uid, key);
+    if (!ok) { res.status(409).json({ ok: false, error: "картку вже обʼєднано або це не заглушка" }); return; }
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("mergeStudent error:", e);
+    res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
+  }
 });
 
 exports.backupDatabase = onSchedule(
