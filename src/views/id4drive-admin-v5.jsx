@@ -15,6 +15,11 @@ import { computeDayUpdatesFor } from "./schedule/autoSlots.jsx";
 
 import { VirtualCols, ActionFan, LessonRatePanel, phoneDigits, ICON_VIBER, ICON_TG } from "./schedule/widgets.jsx";
 
+// Плавний скрол: обрізання сітки під заголовками днів робить браузер на компоновщику
+// (scroll-driven animation на .hdr-clip/.hdr-clip-in, CSS у schedule/common.jsx), без JS
+// на кожен кадр. Де не підтримується — стара маска через --hdr-cut.
+const SCROLL_CLIP = typeof CSS !== "undefined" && !!CSS.supports && CSS.supports("animation-timeline", "scroll()");
+
 function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bookings, setBookings, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, newBookingReq, onNewBookingHandled }) {
   const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, BLUE, GREEN, RED, SO, SI, STRIPE_A, STRIPE_B, GLOW, SHADE, INK, FOG, SHEET } = useContext(ThemeContext);
   const isLight = !FOG && BG !== "#1c1d21";
@@ -2231,7 +2236,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             computeVRange();
             const el = e.currentTarget;
             // Скільки сітки зараз під заголовками днів — стільки зверху й не малюємо (маска колонок)
-            el.style.setProperty("--hdr-cut", `${el.scrollTop}px`);
+            // (лише без SCROLL_CLIP: змінна успадковується всією сіткою — перерахунок стилів на кожен кадр)
+            if (!SCROLL_CLIP) el.style.setProperty("--hdr-cut", `${el.scrollTop}px`);
             if (edgeFadeRef.current) edgeFadeRef.current.style.opacity = el.scrollLeft + el.clientWidth < el.scrollWidth - 2 ? "1" : "0";
             const cw = calcRef.current.COL_W;
             if (cw) {
@@ -2331,7 +2337,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   // Заблокований день — та сама діагональна штриховка, що й у заблокованих
                   // слотах сітки (STRIPE_A/STRIPE_B) — узгоджена мова "заблоковано" в межах UI.
                   background: isClosedDay ? `repeating-linear-gradient(45deg,${STRIPE_A},${STRIPE_A} 5px,${STRIPE_B} 5px,${STRIPE_B} 10px)` : `linear-gradient(155deg, color-mix(in srgb, color-mix(in srgb, ${isWorkDay ? GREEN : RED} 22%, ${BG_DEEP}) 78%, ${BG}) 0%, color-mix(in srgb, ${BG_DEEP} 78%, ${BG}) 100%)`,
-                  backdropFilter:"blur(10px)", WebkitBackdropFilter:"blur(10px)",
+                  // Без backdrop-filter: заголовок непрозорий, а розмиття під липкою плашкою
+                  // браузер перераховував на кожен кадр скролу (×кожна видима колонка).
                   boxShadow: `3px 3px 7px rgba(${SHADE},0.4), -2px -2px 6px rgba(${GLOW},0.06)${isToday ? `, inset 0 0 0 1.5px ${GOLD}99` : isClosedDay ? `, inset 0 0 0 1.5px rgba(220,60,60,0.8)` : ""}`,
                 }}>
                 <div style={{fontSize:10, fontWeight:700, lineHeight:1.2,
@@ -2377,6 +2384,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               </div>
 
               {/* SLOT CONTENT */}
+              {/* Обгортки для SCROLL_CLIP: .hdr-clip-box — межі колонки (як у маски), .hdr-clip їде вниз
+                  разом зі скролом і обрізає верх, .hdr-clip-in повертає вміст на місце (сума зсувів = 0) */}
+              <div className={SCROLL_CLIP ? "hdr-clip-box" : undefined} style={{width:COL_W, height:gridHeight, flexShrink:0}}><div className={SCROLL_CLIP ? "hdr-clip" : undefined}><div className={SCROLL_CLIP ? "hdr-clip-in" : undefined}>
               <div
                 onClick={e=>{
                   // Фолбек для touch: якщо pointerdown/up не дійшли (жест браузера), вставляємо копію по click
@@ -2456,8 +2466,11 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   width:COL_W, height:gridHeight,
                   position:"relative", padding:"0 4px",
                   // Частина колонки, що прокрутилась під заголовки днів, не малюється — у проміжках видно панель, а не сітку
-                  maskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
-                  WebkitMaskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
+                  // (лише там, де браузер не вміє SCROLL_CLIP — інакше обрізає обгортка .hdr-clip)
+                  ...(SCROLL_CLIP ? {} : {
+                    maskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
+                    WebkitMaskImage:"linear-gradient(to bottom, transparent var(--hdr-cut, 0px), #000 var(--hdr-cut, 0px))",
+                  }),
                   background: isLight ? `linear-gradient(135deg,${SURF_LO},${BG_DEEP})` : `linear-gradient(135deg,color-mix(in srgb,${BG_DEEP} 50%,transparent),rgba(0,0,0,0.275))`,
                   borderRadius:RAD.md, boxShadow:SHADOW_IN, cursor: isPastDay ? "default" : "cell",
                   userSelect:"none", WebkitUserSelect:"none", WebkitTouchCallout:"none",
@@ -3292,7 +3305,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   </div>
                 );
               })}
-              </div>
+              </div></div></div></div>
 
               {/* Daily income sum — sticky bottom, moves with column natively (no scroll lag) */}
               {(() => {

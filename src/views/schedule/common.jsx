@@ -246,6 +246,22 @@ ${FOG ? `/* «Туман»: скляні кольорові картки зам�
 ::-webkit-scrollbar-thumb { background: rgba(${INK},0.1); border-radius: 3px; }
 ::-webkit-scrollbar-track { background: transparent; }
 .schedule-scroll::-webkit-scrollbar { display: none; }
+/* Плавний скрол розкладу: сітку під заголовками днів обрізає сам браузер (анімація від скролу
+   на компоновщику) замість маски, яку JS перемальовував на кожен кадр. Див. SCROLL_CLIP. */
+@supports (animation-timeline: scroll()) {
+  .schedule-scroll { scroll-timeline: --sched-y block; }
+  .hdr-clip, .hdr-clip-in {
+    animation: hdr-clip-down linear both;
+    animation-duration: 1ms; animation-duration: auto;
+    animation-timeline: --sched-y;
+    animation-range: 0px 50000px;
+  }
+  /* .hdr-clip-box не дає зсунутій обгортці збільшувати висоту прокрутки */
+  .hdr-clip-box, .hdr-clip { overflow: clip; }
+  .hdr-clip-in { animation-name: hdr-clip-up; }
+}
+@keyframes hdr-clip-down { from { transform: translateY(0); } to { transform: translateY(50000px); } }
+@keyframes hdr-clip-up { from { transform: translateY(0); } to { transform: translateY(-50000px); } }
 input[type="range"] { accent-color: ${ACCENT}; }
 .tabular { font-variant-numeric: tabular-nums; }
 .drum-scroll::-webkit-scrollbar { display: none; }
