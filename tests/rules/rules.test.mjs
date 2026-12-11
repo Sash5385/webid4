@@ -186,8 +186,12 @@ await t("student reads chatMeta/general", X, () => get(R(S1, "chatMeta/general")
 await t("student reads dayNotes", X, () => get(R(S1, "dayNotes")));
 await t("admin reads dayNotes", A, () => get(R(ADM, "dayNotes")));
 await t("student writes recentStudents", X, () => set(R(S1, "recentStudents/stu1"), NOW));
-await t("student reads bookings_by_phone of OWN profile phone", A, () => get(R(S1, "bookings_by_phone/380501234567")));
-await t("student reads bookings_by_phone of ANOTHER phone", X, () => get(R(S2, "bookings_by_phone/380501234567")));
+// читати можна лише за номером, підтвердженим SMS (phone_number у токені), а не за номером із профілю
+const S1sms = env.authenticatedContext("stu1", { phone_number: "+380501234567" }).database();
+const S2sms = env.authenticatedContext("stu2", { phone_number: "+380679999999" }).database();
+await t("student reads bookings_by_phone of OWN SMS-verified phone", A, () => get(R(S1sms, "bookings_by_phone/380501234567")));
+await t("student reads bookings_by_phone of OWN profile phone without SMS", X, () => get(R(S1, "bookings_by_phone/380501234567")));
+await t("student reads bookings_by_phone of ANOTHER phone", X, () => get(R(S2sms, "bookings_by_phone/380501234567")));
 await t("student reads bookings_by_phone of unknown phone", X, () => get(R(S1, "bookings_by_phone/380000000000")));
 await t("student without profile phone reads bookings_by_phone", X, () => get(R(as("stuNew"), "bookings_by_phone/380501234567")));
 await t("student reads whole bookings_by_phone", X, () => get(R(S1, "bookings_by_phone")));
