@@ -47,6 +47,17 @@ export const LIGHT = {
 export const ThemeContext = createContext(DARK);
 export const getTheme = (mode) => mode === "light" ? LIGHT : DARK;
 
+// Неоморфізм: кнопка «піднята» — світлий відблиск зверху-зліва + тінь знизу-справа.
+// glow — власна кольорова тінь активної кнопки (лишається першою). Натискання — клас .neu у index.css.
+export const neu = (t, glow) => {
+  const light = t.SHADE !== "0,0,0";
+  const hi = `rgba(${t.GLOW},${light ? 0.5 : 0.08})`, lo = `rgba(${t.SHADE},${light ? 0.3 : 0.6})`;
+  return {
+    boxShadow: `${glow ? glow + ", " : ""}-2px -2px 4px ${hi}, 3px 4px 9px ${lo}, inset 0 1px 0 rgba(${t.GLOW},${light ? 0.55 : 0.12})`,
+    "--neu-in": `inset 2px 2px 5px ${lo}, inset -1px -1px 3px ${hi}`,
+  };
+};
+
 // backward-compat static exports (dark theme)
 export const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT,
   ACCENT, ACC_HI, GREEN, BLUE, PURPLE, GOLD, RED, TEAL, SO, SI,

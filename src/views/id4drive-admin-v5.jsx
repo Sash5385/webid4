@@ -5,7 +5,7 @@ import { ref, update, get, onValue, off, remove } from "firebase/database";
 import { db } from "../firebase";
 import { dbFail } from "../errorReporter.js";
 import { guardAction } from "../actionGuard.js";
-import { ThemeContext, PURPLE, GOLD } from "../theme.js";
+import { ThemeContext, PURPLE, GOLD, neu } from "../theme.js";
 import { useFX } from "../ui";
 import { MANUAL_DEFAULT_COLOR } from "../studentColors";
 import { restoreSlotRange, blockSlotRange, resyncDurSlots, STUDENT_PALETTE, TAG_PRESETS, AUTO_TAG_BY_ORDER, makeGlobalCSS, EMPTY_LIST, getDayInfo, Card, fmtTime, fmtDur } from "./schedule/common.jsx";
@@ -2206,8 +2206,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     width:48, height:32, borderRadius:RAD.sm, display:"flex", alignItems:"center", justifyContent:"center",
                     background:`linear-gradient(135deg,color-mix(in srgb,${c} 42%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
                     border:`1px solid color-mix(in srgb,${c} 35%,transparent)`,
-                    transition:"background .15s",
-                  }}>
+                    transition:"background .15s", ...neu({GLOW,SHADE}),
+                  }} className="neu">
                     {isGeneratingAll
                       ? <div style={{width:14,height:14,borderRadius:"50%",border:`2px solid color-mix(in srgb,${c} 30%,transparent)`,borderTopColor:c,animation:"spin .7s linear infinite"}}/>
                       : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -2277,8 +2277,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               border: scheduleLocked
                 ? `1px solid color-mix(in srgb,${RED} 40%,transparent)`
                 : `1px solid color-mix(in srgb,${GREEN} 35%,transparent)`,
-              transition:"background .15s",
-            }}>
+              transition:"background .15s", ...neu({GLOW,SHADE}),
+            }} className="neu">
               {scheduleLocked ? (
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                   style={{filter:"drop-shadow(0 0 4px rgba(239,68,68,0.6))"}}>
@@ -3545,9 +3545,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             display:"flex",
             alignItems:"center",
             justifyContent:"center",
-            boxShadow:"0 2px 10px rgba(0,0,0,0.3)",
+            ...neu({GLOW,SHADE}, "0 2px 10px rgba(0,0,0,0.3)"),
             touchAction:"none",
           }}
+          className="neu"
         >
           {todayDir==="left" && <svg width="14" height="14" viewBox="0 0 10 10"><path d="M7 1L3 5l4 4" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none"/></svg>}
           {todayDir==="right" && <svg width="14" height="14" viewBox="0 0 10 10"><path d="M3 1l4 4-4 4" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none"/></svg>}
@@ -3569,8 +3570,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           background:`linear-gradient(135deg,color-mix(in srgb,${GREEN} 45%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
           border:`1px solid color-mix(in srgb,${GREEN} 35%,transparent)`,
           display:"flex", alignItems:"center", justifyContent:"center",
-          transition:"background .15s", flexShrink:0,
-        }}>
+          transition:"background .15s", flexShrink:0, ...neu({GLOW,SHADE}),
+        }} className="neu">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>
       </button>
       <button
@@ -3581,8 +3582,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           background:`linear-gradient(135deg,color-mix(in srgb,${BLUE} 45%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
           border:`1px solid color-mix(in srgb,${BLUE} 35%,transparent)`,
           display:"flex", alignItems:"center", justifyContent:"center",
-          transition:"background .15s", flexShrink:0,
-        }}>
+          transition:"background .15s", flexShrink:0, ...neu({GLOW,SHADE}),
+        }} className="neu">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/></svg>
       </button>
       </div>

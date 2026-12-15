@@ -148,3 +148,6 @@ code {
   flex-shrink: 0;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* Неоморфні кнопки (neu() у theme.js): при натисканні «втискаються» */
+.neu { transition: transform .12s, box-shadow .12s, background .15s; }
+.neu:active, :active > .neu { transform: translateY(1px) scale(.97); box-shadow: var(--neu-in) !important; }
