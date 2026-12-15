@@ -2193,6 +2193,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               const c = slotsOn ? RED : GREEN;
               return (
                 <button
+                  className="neu-host"
                   onClick={isGeneratingAll ? undefined : (slotsOn ? clearAllSlots : generateAllSlots)}
                   title={slotsOn
                     ? `Зняти всі слоти (${settings.slotGenDays||30} днів)`
@@ -2258,7 +2259,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             </div>
           </div>
           {/* Замок — в нижній частині стовпця часу, вирівняний із сум-рядком */}
-          <div
+          <div className="neu-host"
             onPointerDown={handleLockDown}
             onPointerUp={handleLockUp}
             onPointerCancel={handleLockUp}
