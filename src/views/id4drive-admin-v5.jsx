@@ -2467,7 +2467,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 </div>
                 {!isPastDay && !isClosedDay && !isLoadingCol && (
                   <div style={{
-                    position:"absolute", top:2, right:2, width:14, height:14, borderRadius:"50%",
+                    position:"absolute", top:4, right:4, width:14, height:14, borderRadius:"50%",
                     background: isOpenCol ? `linear-gradient(155deg,#a6e888,${GREEN})` : `linear-gradient(145deg,${SURF_HI},${SURFACE})`,
                     boxShadow:"0 1px 3px rgba(0,0,0,0.5)",
                     display:"flex", alignItems:"center", justifyContent:"center",
@@ -2484,7 +2484,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 )}
                 {dayNotes[dateStrCol] && (
                   <div className="note-icon-glow" style={{
-                    position:"absolute", top:2, left:2, width:14, height:14, borderRadius:"50%",
+                    position:"absolute", top:4, left:4, width:14, height:14, borderRadius:"50%",
                     background:`linear-gradient(155deg,#ffe28a,${GOLD})`,
                     boxShadow:"0 1px 3px rgba(0,0,0,0.5)",
                     display:"flex", alignItems:"center", justifyContent:"center",
@@ -3562,19 +3562,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     {/* Кнопка «📅 Місячний календар» — портується в шапку (по центру, замість лого; ключик — тепер у стовпці часу) */}
     {keyPortalEl && createPortal(
       <div style={{display:"flex",gap:6,alignItems:"center"}}>
-      {/* «+ Запис» без слота — повний майстер: учень → дата → час → послуга → деталі */}
-      <button
-        onClick={()=>setFormData({ day: 0, startMin: null, full: true })}
-        title="Новий запис" aria-label="Новий запис"
-        style={{
-          width:32, height:32, borderRadius:RAD.sm, cursor:"pointer",
-          background:`linear-gradient(135deg,color-mix(in srgb,${GREEN} 45%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`,
-          border:`1px solid color-mix(in srgb,${GREEN} 35%,transparent)`,
-          display:"flex", alignItems:"center", justifyContent:"center",
-          transition:"background .15s", flexShrink:0, ...neu({GLOW,SHADE}),
-        }} className="neu">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      </button>
+      {/* «+ Запис» прибрано з шапки — є «+» у нижній панелі */}
       <button
         onClick={openMonthCal}
         title="Місячний календар"
