@@ -75,6 +75,28 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  async 'автоскрол вбік при перетягуванні запису'(browser) {
+    await L.seed(); const d = L.dayPlus(1); await L.seedBooking(d, '10:00'); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    // Горизонтальний скрол-контейнер сітки
+    const sl = () => p.evaluate(() => { const g = [...document.querySelectorAll('div')].find(e => e.scrollWidth > e.clientWidth + 20 && getComputedStyle(e).overflowX !== 'hidden' && getComputedStyle(e).overflowX !== 'visible'); return g ? Math.round(g.scrollLeft) : -1 })
+    const card = p.getByText('Петро').first(); const bb = await card.boundingBox()
+    const vw = p.viewportSize().width
+    const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2
+    const before = await sl()
+    await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+    // спершу вниз (старт перетягування; рішучий горизонтальний рух одразу після утримання — це швидка дія), потім до правого краю
+    for (let i = 1; i <= 5; i++) { await p.mouse.move(x, y + 8 * i); await p.waitForTimeout(30) }
+    for (let i = 1; i <= 15; i++) { await p.mouse.move(x + (vw - 15 - x) * i / 15, y + 40); await p.waitForTimeout(30) }
+    await p.waitForTimeout(1200)
+    const after = await sl()
+    console.log(`    scrollLeft ${before} → ${after}`)
+    check(after > before + 30, 'біля правого краю сітка прокручується вправо')
+    await p.mouse.up(); await p.waitForTimeout(800)
+    await noErrors(errs, p); await p.close()
+  },
+
   async 'підтвердження присутності: ✅ у розкладі і «Нагадати»'(browser) {
     await L.seed(); const d = L.dayPlus(1); const errs = []
     await L.seedBooking(d, '10:00', 'bk-ok'); await L.put(`bookings/${L.STUDENT}/bk-ok/studentConfirmed`, true)

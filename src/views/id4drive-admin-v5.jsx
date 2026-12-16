@@ -1095,10 +1095,12 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         let dx = 0, dy = 0;
         if (autoPt.y < topEdge + Z) dy = -sp(autoPt.y - topEdge);
         else if (autoPt.y > r.bottom - Z) dy = sp(r.bottom - autoPt.y);
-        // Горизонталь: 1 день за секунду (за часом, не за кадрами)
-        const dayPx = (calcRef.current.COL_W + 4) * 1 * dt / 1000;
-        if (autoPt.x < leftEdge + Z) dx = -dayPx;
-        else if (autoPt.x > r.right - Z) dx = dayPx;
+        // Горизонталь: від 1 дня/с на межі зони до 4 днів/с біля самого краю (за часом, не за кадрами)
+        const right = Math.min(r.right, window.innerWidth);
+        const daysPerSec = (d) => 1 + 3 * Math.min(1, Math.max(0, (Z - d) / Z));
+        const dayPx = (calcRef.current.COL_W + 4) * dt / 1000;
+        if (autoPt.x < leftEdge + Z) dx = -dayPx * daysPerSec(autoPt.x - leftEdge);
+        else if (autoPt.x > right - Z) dx = dayPx * daysPerSec(right - autoPt.x);
         if (dx) { autoRemX += dx; dx = Math.trunc(autoRemX); autoRemX -= dx; } else autoRemX = 0;
         if (dx || dy) {
           const bt = g.scrollTop, bl = g.scrollLeft;
