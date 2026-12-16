@@ -1099,8 +1099,11 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         const right = Math.min(r.right, window.innerWidth);
         const daysPerSec = (d) => 1 + 3 * Math.min(1, Math.max(0, (Z - d) / Z));
         const dayPx = (calcRef.current.COL_W + 4) * dt / 1000;
-        if (autoPt.x < leftEdge + Z) dx = -dayPx * daysPerSec(autoPt.x - leftEdge);
-        else if (autoPt.x > right - Z) dx = dayPx * daysPerSec(right - autoPt.x);
+        // Вбік — лише якщо палець справді рушив до цього краю (>20px від старту): інакше урок
+        // у першій/останній колонці (зона ширша за пів колонки) одразу «з'їжджав» на сусідній день
+        const movedX = autoPt.x - (dragRef.current.startClientX ?? autoPt.x);
+        if (autoPt.x < leftEdge + Z && movedX < -20) dx = -dayPx * daysPerSec(autoPt.x - leftEdge);
+        else if (autoPt.x > right - Z && movedX > 20) dx = dayPx * daysPerSec(right - autoPt.x);
         if (dx) { autoRemX += dx; dx = Math.trunc(autoRemX); autoRemX -= dx; } else autoRemX = 0;
         if (dx || dy) {
           const bt = g.scrollTop, bl = g.scrollLeft;
