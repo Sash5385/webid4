@@ -3413,8 +3413,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                       </div>
                     )}
 
-                    {/* ── Нижні кружки-віяла: праве 💬 (зв'язок), ліве ⭐ (урок) ── */}
-                    {quickCancelId===b.id && !isBlock && !isVipSlot && !isPersonal && b.userId && !b._mergedIds && [
+                    {/* ── Нижні кружки-віяла: праве 💬 (зв'язок), ліве ⭐ (урок) ──
+                        Також для об'єднаних карток (кілька уроків підряд) і учнів без акаунта, якщо є телефон;
+                        дії стосуються першого уроку картки. Копіювання (📋) — як і раніше, лише для одиночного уроку. */}
+                    {quickCancelId===b.id && !isBlock && !isVipSlot && !isPersonal && (b.userId || phoneDigits(b.phone)) && [
                       { side:"r", pos:{ bottom:-11, right:-11 }, bg:"linear-gradient(145deg,#4ade80,#15803d)", sh:"#15803d99", icon:"💬" },
                       { side:"l", pos:{ bottom:-11, left:-11 },  bg:"linear-gradient(145deg,#fbbf24,#b45309)", sh:"#b4530999", icon:"⭐" },
                     ].map(c => (
