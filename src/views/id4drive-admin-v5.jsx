@@ -3440,7 +3440,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
 
                     {/* ── Значок скасування (довге натискання) — поза slot-base щоб не обрізатись ── */}
                     {quickCancelId===b.id && (
-                      <div className="hit44"
+                      <div data-qc="1" className="hit44"
                         onPointerDown={e=>e.stopPropagation()}
                         onClick={e=>{
                           e.stopPropagation();

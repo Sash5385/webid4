@@ -258,6 +258,10 @@ ${FOG ? `/* «Туман»: скляні кольорові картки зам�
   }
   /* .hdr-clip-box не дає зсунутій обгортці збільшувати висоту прокрутки */
   .hdr-clip-box, .hdr-clip { overflow: clip; }
+  /* Колонка з відкритими кнопками дій запису (✕/📋/⭐/💬 виступають за картку): збоку не обрізаємо
+     (зверху/знизу — як і раніше) і піднімаємо над сусідніми колонками */
+  .hdr-clip-box:has([data-qc]), .hdr-clip-box:has([data-qc]) .hdr-clip { overflow-x: visible; overflow-y: clip; }
+  .hdr-clip-box:has([data-qc]) { position: relative; z-index: 25; }
   .hdr-clip-in { animation-name: hdr-clip-up; }
 }
 @keyframes hdr-clip-down { from { transform: translateY(0); } to { transform: translateY(50000px); } }
