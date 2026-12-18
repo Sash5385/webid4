@@ -9,7 +9,6 @@ import { UI_SCALES, readUiScale, setUiScale } from "../uiScale.js";
 import { ThemeContext, plaqueInk } from "../theme.js";
 import { UICss, useFX } from "../ui";
 import { createT } from "../lang";
-import { useLicense } from "../hooks/useLicense";
 import { useMosaicSwitch, MosaicOverlay } from "../mosaic";
 import { dbFail } from "../errorReporter.js";
 import { SecIcon, SETTINGS_GROUPS, useSettingsGroup } from "../settingsBar.jsx";
@@ -458,7 +457,6 @@ select{color-scheme:${isKava?"light":"dark"}}
   // Розгорнуті розділи всередині групи (за замовчуванням — перший розділ групи)
   const [openSecs, setOpenSecs] = useState({});
   const [showHint, setShowHint] = useState(false);
-  const license = useLicense();
 
   // ── відгуки учнів ────────────────────────────────────────────
   const [reviews, setReviews] = useState([]);
@@ -725,6 +723,9 @@ select{color-scheme:${isKava?"light":"dark"}}
           {!!settings.autoSlots && <AutoSlotsRunButton/>}
           <Row compact color={svColor(settings.lockPastBookings)} label="Блокувати минулі записи" hint="Заборонити редагувати, переносити й скасовувати записи, що вже минули — вони підсвічуються тьмяніше">
             <Toggle color={svColor(settings.lockPastBookings)} on={!!settings.lockPastBookings} onChange={v=>upd("lockPastBookings",v)}/>
+          </Row>
+          <Row compact color={svColor(settings.gcalSync !== false)} label="Синхронізація з Google Calendar" hint="Записи з'являються в Google Календарі, а скасування з календаря — тут. Вимкнено — записи не надсилаються й не підтягуються">
+            <Toggle color={svColor(settings.gcalSync !== false)} on={settings.gcalSync !== false} onChange={v=>upd("gcalSync",v)}/>
           </Row>
           <Row compact last color={svColor(settings.uiFog !== false)} label="Стиль «Туман»" hint="Скляний фон і картки в усьому застосунку (лише темна тема). Вимкніть, щоб повернути попередній вигляд">
             <Toggle color={svColor(settings.uiFog !== false)} on={settings.uiFog !== false} onChange={v=>upd("uiFog",v)}/>
@@ -1214,30 +1215,6 @@ select{color-scheme:${isKava?"light":"dark"}}
           padding:"10px 24px", borderRadius:RAD.md, fontSize:13, fontWeight:700,
         }}>📲 Встановити додаток</button>
       )}
-      {license && (() => {
-        // eslint-disable-next-line react-hooks/purity -- лише для відображення "днів залишилось", не впливає на логіку
-        const now = Date.now();
-        const untilTs = license.status === "trial" ? license.trialEndsAt : license.expiresAt;
-        const daysLeft = untilTs ? Math.ceil((untilTs - now) / 86400000) : null;
-        const blocked = license.status === "suspended" || (daysLeft != null && daysLeft < 0);
-        const statusColor = blocked ? RED : (daysLeft != null && daysLeft <= 3 ? GOLD : GREEN);
-        const statusLabel = blocked ? "Призупинено" : license.status === "trial" ? "Пробний період" : "Активна";
-        return (
-          <div style={{
-            margin:"12px 14px 0", padding:"12px 14px", borderRadius:RAD.md,
-            background:SURF_HI, border:`1px solid ${BORDER}`, boxShadow:SI,
-          }}>
-            <div style={{fontSize:11, fontWeight:800, color:DIM, textTransform:"uppercase", letterSpacing:0.5, marginBottom:4}}>Підписка</div>
-            <div style={{fontSize:14, fontWeight:700, color:statusColor}}>{statusLabel}</div>
-            {daysLeft != null && !blocked && (
-              <div style={{fontSize:12, color:DIM, marginTop:2}}>Залишилось днів: {daysLeft}</div>
-            )}
-            {blocked && (
-              <div style={{fontSize:12, color:DIM, marginTop:2}}>Зверніться до ID4Drive для продовження доступу.</div>
-            )}
-          </div>
-        );
-      })()}
       <div onClick={forceUpdate} style={{textAlign:"center",padding:"8px 0 2px",color:FAINT,fontSize:13,fontWeight:600,letterSpacing:0.5,cursor:"pointer"}}>
         {APP_VERSION}
       </div>

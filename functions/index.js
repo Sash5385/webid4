@@ -1460,10 +1460,17 @@ async function isRangeFreeForBooking(date, startMin, durMin, excludeUid, exclude
   return true;
 }
 
+// Синхронізацію з Google Calendar адмін може вимкнути (admin_settings/gcalSync === false)
+async function gcalSyncOff() {
+  try { return (await db.ref("admin_settings/gcalSync").get()).val() === false; } catch { return false; }
+}
+
 // Брoнь створена/перенесена/скасована/видалена → відображаємо в Google Calendar
 exports.onBookingSyncToCalendar = onValueWritten(
   { ref: "bookings/{uid}/{bookingId}", region: "europe-west1", secrets: CALENDAR_SECRETS },
   async (event) => {
+    // Вимкнено в Налаштування → Графік («Синхронізація з Google Calendar»)
+    if (await gcalSyncOff()) return;
     const before = event.data.before.val();
     const after = event.data.after.val();
     const { uid, bookingId } = event.params;
@@ -1556,6 +1563,8 @@ exports.onBookingSyncToCalendar = onValueWritten(
 exports.syncCalendarToApp = onSchedule(
   { schedule: "every 10 minutes", region: "europe-west1", secrets: CALENDAR_SECRETS },
   async () => {
+    // Вимкнено в Налаштування → Графік («Синхронізація з Google Calendar»)
+    if (await gcalSyncOff()) return;
     let calendar;
     try {
       calendar = getCalendarClient();
@@ -1686,29 +1695,6 @@ exports.flushDayNoteReminders = onSchedule(
       await pushAdmin(title, body, { url: `https://admin.id4drive.pro/?date=${dateStr}`, alarm: "1" });
       await db.ref(`dayNotes/${dateStr}/notes/${key}/notified`).set(true).catch(() => {});
     }
-  }
-);
-
-// Раз на добу: якщо триває пробний період/підписка і термін вийшов —
-// призупиняємо доступ (license/status → suspended) і сповіщаємо вендора.
-// Якщо вузла license нема — нічого не робимо (фіча вимкнена для цього інстансу).
-exports.checkLicenseExpiry = onSchedule(
-  { schedule: "every 24 hours", region: "europe-west1" },
-  async () => {
-    const snap = await db.ref("license").get();
-    const license = snap.val();
-    if (!license || license.status === "suspended") return;
-
-    const now = Date.now();
-    const untilTs = license.status === "trial" ? license.trialEndsAt : license.expiresAt;
-    if (!untilTs || now <= untilTs) return;
-
-    await db.ref("license/status").set("suspended");
-    await pushAdmin(
-      "⛔ Підписку призупинено",
-      "Термін дії ліцензії вийшов — доступ для інструктора заблоковано.",
-      { url: "https://admin.id4drive.pro" }
-    ).catch(() => {});
   }
 );
 
