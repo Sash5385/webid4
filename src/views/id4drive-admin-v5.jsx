@@ -13,6 +13,7 @@ import { BroadcastModal, DayNotesModal, CreateSlotSheet, computeBookingPrice, Bo
 import { MonthCalendarSheet } from "./schedule/monthCalendar.jsx";
 import { computeDayUpdatesFor } from "./schedule/autoSlots.jsx";
 import { useWeekWeather } from "../weather.js";
+import { WeatherIcon } from "../weatherIcon.jsx";
 
 import { VirtualCols, ActionFan, LessonRatePanel, phoneDigits, ICON_VIBER, ICON_TG } from "./schedule/widgets.jsx";
 
@@ -2535,7 +2536,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   <div data-testid={`weather-${dateStrCol}`} title={`${weekWeather[dateStrCol].label} ${weekWeather[dateStrCol].rangeText}${weekWeather[dateStrCol].precip != null ? `, опади ${weekWeather[dateStrCol].precip}%` : ""}`}
                     style={{fontSize:9, fontWeight:700, lineHeight:1.15, color:TEXT, opacity:0.85,
                       overflow:"hidden", whiteSpace:"nowrap", maxWidth:"100%", textOverflow:"ellipsis"}}>
-                    {weekWeather[dateStrCol].icon} {COL_W < 74 ? weekWeather[dateStrCol].maxText : weekWeather[dateStrCol].rangeText}
+                    <WeatherIcon kind={weekWeather[dateStrCol].kind} size={11}/> {COL_W < 74 ? weekWeather[dateStrCol].maxText : weekWeather[dateStrCol].rangeText}
                   </div>
                 )}
                 {!isPastDay && !isClosedDay && !isLoadingCol && (
