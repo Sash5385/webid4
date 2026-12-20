@@ -13,9 +13,6 @@ import { useMosaicSwitch, MosaicOverlay } from "./mosaic";
 import { APP_VERSION } from "./version.js";
 import { readUiScale, uiScaleZoom, UI_SCALE_EVENT } from "./uiScale.js";
 import { dbFail } from "./errorReporter.js";
-import { useWeekWeather } from "./weather.js";
-import { WeatherIcon } from "./weatherIcon.jsx";
-import { useVoiceCommand } from "./shared/useVoiceCommand.js";
 
 export const LangContext = createContext('uk');
 
@@ -480,65 +477,7 @@ const INSTRUCTIONS = {
 
 // ─── TOP BAR ─────────────────────────────────────────────────────
 // export — також для тестової сторінки dev.html
-// ─── Швидка панель розкладу (під верхньою панеллю): голосовий запис, погода, уроки сьогодні, нові події ───
-function ScheduleQuickBar({ bookings, journalUnread, onVoiceText, onOpenJournal }) {
-  const theme = useContext(ThemeContext);
-  const weather = useWeekWeather();
-  const voice = useVoiceCommand(text => onVoiceText?.(text));
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 60000); return () => clearInterval(t); }, []);
-  const d = new Date(nowMs);
-  const pad = n => String(n).padStart(2, "0");
-  const todayStr = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-  const nowMin = d.getHours() * 60 + d.getMinutes();
-  // Уроки сьогодні: без скасованих, особистих подій і VIP-вікон
-  const todays = (bookings || []).filter(b => b && b.date === todayStr && b.status !== "cancelled"
-    && b.status !== "personal" && b.type !== "personal" && b.type !== "vip-slot" && b.startMin != null);
-  const done = todays.filter(b => b.startMin + (b.durMin || 60) <= nowMin).length;
-  const w = weather[todayStr];
-  const chip = {
-    display:"flex",alignItems:"center",justifyContent:"center",gap:5,height:40,padding:"0 10px",borderRadius:RAD.md,
-    background:"rgba(255,255,255,0.06)",border:`1px solid ${theme.BORDER}`,color:theme.TEXT,
-    fontSize:13,fontWeight:800,fontFamily:"inherit",whiteSpace:"nowrap",flexShrink:0,
-  };
-  return (
-    <div data-testid="quick-bar" style={{display:"flex",alignItems:"center",gap:6,padding:"6px 8px 0"}}>
-      {/* Кнопка завжди видна; якщо браузер не вміє розпізнавати мову — пояснюємо при натисканні */}
-      {(
-        <button data-testid="quick-voice" onClick={() => voice.supported ? voice.toggle() : voice.setError("Цей браузер не розпізнає голос — відкрийте в Chrome")} aria-label={voice.listening ? "Зупинити" : "Записати голосом"} style={{
-          ...chip, flex:"1 1 auto", minWidth:0, cursor:"pointer",
-          background: voice.listening ? "linear-gradient(145deg,#f87171,#dc2626)" : `linear-gradient(165deg,${theme.GOLD},#e6a800)`,
-          color: voice.listening ? "#fff" : "#1a1200", border:"none",
-          boxShadow: voice.listening ? "0 0 0 4px rgba(239,68,68,0.25)" : `0 3px 8px ${theme.GOLD}55`,
-        }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/>
-          </svg>
-          <span style={{overflow:"hidden",textOverflow:"ellipsis"}}>{voice.listening ? "Слухаю…" : voice.error || "Записати голосом"}</span>
-        </button>
-      )}
-      {w && (
-        <div data-testid="quick-weather" title={`Сьогодні: ${w.label} ${w.rangeText}`} style={chip}>
-          <WeatherIcon kind={w.kind} size={18}/>{w.maxText}
-        </div>
-      )}
-      <div data-testid="quick-lessons" title="Проведено уроків сьогодні з запланованих" style={chip}>
-        <span style={{fontSize:11,fontWeight:700,color:theme.DIM}}>Уроки</span>{done} з {todays.length}
-      </div>
-      <button data-testid="quick-bell" onClick={onOpenJournal} aria-label="Нові записи й скасування" style={{...chip, cursor:"pointer", position:"relative", width:44, padding:0}}>
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
-        </svg>
-        {journalUnread > 0 && (
-          <span style={{position:"absolute",top:-4,right:-4,minWidth:18,height:18,padding:"0 4px",borderRadius:9,background:"#ef4444",color:"#fff",
-            fontSize:10,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",boxSizing:"border-box"}}>{journalUnread > 99 ? "99+" : journalUnread}</span>
-        )}
-      </button>
-    </div>
-  );
-}
-
-export function TopBar({ tab, onChange, settings, setSettings, bookings, journalUnread, onVoiceText }) {
+export function TopBar({ tab, onChange, settings, setSettings }) {
   const lang = useContext(LangContext);
   const tl = createT(lang);
   const tabLabel = tl(TAB_IDS.find(x=>x.id===tab)?.lk || tab);
@@ -637,9 +576,6 @@ export function TopBar({ tab, onChange, settings, setSettings, bookings, journal
           </div>
         )}
       </div>
-      {tab==="schedule" && settings && setSettings && (
-        <ScheduleQuickBar bookings={bookings} journalUnread={journalUnread} onVoiceText={onVoiceText} onOpenJournal={()=>onChange?.("journal")}/>
-      )}
       {showInfo && instruction && (
         <div style={{
           padding:"8px 14px 10px",
@@ -687,8 +623,8 @@ const DEFAULT_SETTINGS = {
 };
 
 // ─── VIEW RENDERER ───────────────────────────────────────────────
-function ViewRenderer({ tab, settings, setSettings, bookings, setBookings, onSlotClick, onEmptySlotClick, openInfos, toggleInfo, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, studentJump, onStudentJumpHandled, newBookingReq, onNewBookingHandled, newStudentReq, onNewStudentHandled, voiceReq, onVoiceHandled }) {
-  if (tab === "schedule")  return <ScheduleView settings={settings} setSettings={setSettings} bookings={bookings} setBookings={setBookings} onSlotClick={onSlotClick} onEmptySlotClick={onEmptySlotClick} activeDragIds={activeDragIds} navTo={navTo} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} newBookingReq={newBookingReq} onNewBookingHandled={onNewBookingHandled} voiceReq={voiceReq} onVoiceHandled={onVoiceHandled}/>;
+function ViewRenderer({ tab, settings, setSettings, bookings, setBookings, onSlotClick, onEmptySlotClick, openInfos, toggleInfo, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, studentJump, onStudentJumpHandled, newBookingReq, onNewBookingHandled, newStudentReq, onNewStudentHandled }) {
+  if (tab === "schedule")  return <ScheduleView settings={settings} setSettings={setSettings} bookings={bookings} setBookings={setBookings} onSlotClick={onSlotClick} onEmptySlotClick={onEmptySlotClick} activeDragIds={activeDragIds} navTo={navTo} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} newBookingReq={newBookingReq} onNewBookingHandled={onNewBookingHandled}/>;
   if (tab === "settings")  return <SettingsView settings={settings} setSettings={setSettings}/>;
   if (tab === "bookings")  return <BookingsView settings={settings} bookings={bookings}/>;
   if (tab === "queue")     return <QueueView settings={settings}/>;
@@ -779,7 +715,6 @@ export default function App() {
   const [selectedBooking,  setSelectedBooking]  = useState(null);
   const [newBookingData,   setNewBookingData]    = useState(null);
   const [newBookingReq, setNewBookingReq] = useState(0); // запит з «+» у нижній панелі
-  const [voiceReq, setVoiceReq] = useState(null); // команда з мікрофона верхньої панелі: { text, at }
   const [newStudentReq, setNewStudentReq] = useState(0); // довге натискання «+» — новий учень
   const [chatUnread,    setChatUnread]    = useState(0);
   // Розділено на дві частини — записи-події (bookings) і нові реєстрації
@@ -1475,8 +1410,7 @@ const pendingDeletesRef = React.useRef(new Set());
         display:"flex",flexDirection:"column",
         position:"relative", zIndex:1,
       }}>
-        <TopBar tab={tab} onChange={switchTab} settings={settings} setSettings={setSettings}
-          bookings={bookings} journalUnread={journalUnread} onVoiceText={text => setVoiceReq({ text, at: Date.now() })}/>
+        <TopBar tab={tab} onChange={switchTab} settings={settings} setSettings={setSettings}/>
         <div className="tab-anim" key={`${displayedTab}-${tabVisits[displayedTab]||0}`} style={{
           position:"relative",
           flex:1, minHeight:0,
@@ -1488,7 +1422,7 @@ const pendingDeletesRef = React.useRef(new Set());
         }}>
           <div style={displayedTab==="schedule" ? {display:"contents"} : {zoom: uiScaleZoom(uiScale)}}>
           <Suspense fallback={<Loader/>}>
-            <ViewRenderer tab={displayedTab} settings={settings} setSettings={setSettings} bookings={bookings} setBookings={handleSetBookings} onSlotClick={setSelectedBooking} onEmptySlotClick={setNewBookingData} openInfos={openInfos} toggleInfo={toggleInfo} activeDragIds={activeDragIds} navTo={switchTab} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} studentJump={studentJump} onStudentJumpHandled={()=>setStudentJump(null)} newBookingReq={newBookingReq} onNewBookingHandled={()=>setNewBookingReq(0)} newStudentReq={newStudentReq} onNewStudentHandled={()=>setNewStudentReq(0)} voiceReq={voiceReq} onVoiceHandled={()=>setVoiceReq(null)}/>
+            <ViewRenderer tab={displayedTab} settings={settings} setSettings={setSettings} bookings={bookings} setBookings={handleSetBookings} onSlotClick={setSelectedBooking} onEmptySlotClick={setNewBookingData} openInfos={openInfos} toggleInfo={toggleInfo} activeDragIds={activeDragIds} navTo={switchTab} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} studentJump={studentJump} onStudentJumpHandled={()=>setStudentJump(null)} newBookingReq={newBookingReq} onNewBookingHandled={()=>setNewBookingReq(0)} newStudentReq={newStudentReq} onNewStudentHandled={()=>setNewStudentReq(0)}/>
           </Suspense>
           </div>
           <MosaicOverlay phase={mosaicPhase} tileColor={theme.BG_IMAGE ? "#d4ba96" : theme.BG} speed={0.5}/>

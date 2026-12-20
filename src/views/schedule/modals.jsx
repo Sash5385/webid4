@@ -1667,15 +1667,6 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[!!data]);
-  // Команда, сказана в мікрофон верхньої панелі: застосовуємо, щойно завантажились учні.
-  // Стоїть ПІСЛЯ ефекту ініціалізації — інакше той скинув би щойно обраного учня
-  const voiceTextDoneRef = useRef(null);
-  useEffect(() => {
-    const vt = data?.voiceText;
-    if (!vt || voiceTextDoneRef.current === data || !students.length) return;
-    voiceTextDoneRef.current = data;
-    onVoiceTextRef.current?.(vt);
-  });
 
   const sortedStudents = useMemo(() => {
     const lastBooked = {};
