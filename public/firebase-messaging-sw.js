@@ -21,6 +21,9 @@ messaging.onBackgroundMessage((payload) => {
   // додатково показав би те саме сповіщення сам, і виходив дубль.
   const title = payload.data?.title || 'ID4Drive'
   const isAlarm = payload.data?.alarm === '1'
+  // Новий запис (у т.ч. автозапис з черги / FindDrive) — окрема вібрація: три короткі.
+  // Працює, якщо в телефоні увімкнена вібрація; деякі браузери Android ігнорують власний шаблон.
+  const isNewBooking = !isAlarm && /^📋/.test(title)
   const options = {
     body: payload.data?.body || '',
     icon: '/icon-192.png',
@@ -28,7 +31,9 @@ messaging.onBackgroundMessage((payload) => {
     tag: payload.data?.tag || 'admin',
     data: payload.data || {},
     requireInteraction: isAlarm,
-    vibrate: isAlarm ? [400, 200, 400, 200, 400, 200, 400] : undefined,
+    vibrate: isAlarm ? [400, 200, 400, 200, 400, 200, 400] : isNewBooking ? [120, 90, 120, 90, 120] : undefined,
+    // Інший tag, щоб новий запис не замінював попереднє сповіщення і вібрував щоразу
+    ...(isNewBooking && { tag: 'new-booking-' + Date.now(), renotify: true }),
   }
   self.registration.showNotification(title, options)
 })

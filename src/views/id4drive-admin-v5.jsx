@@ -22,7 +22,7 @@ import { VirtualCols, ActionFan, LessonRatePanel, phoneDigits, ICON_VIBER, ICON_
 // на кожен кадр. Де не підтримується — стара маска через --hdr-cut.
 const SCROLL_CLIP = typeof CSS !== "undefined" && !!CSS.supports && CSS.supports("animation-timeline", "scroll()");
 
-function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bookings, setBookings, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, newBookingReq, onNewBookingHandled }) {
+function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bookings, setBookings, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, newBookingReq, onNewBookingHandled, voiceReq, onVoiceHandled }) {
   const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, BLUE, GREEN, RED, SO, SI, STRIPE_A, STRIPE_B, GLOW, SHADE, INK, FOG, SHEET } = useContext(ThemeContext);
   const isLight = !FOG && BG !== "#1c1d21";
   const { glow, shade, ink } = useFX();
@@ -668,6 +668,14 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     onNewBookingHandled?.();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newBookingReq]);
+  // Мікрофон у верхній панелі: сказана команда відкриває майстер запису з уже розібраними даними
+  useEffect(() => {
+    if (!voiceReq?.text) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFormData({ day: 0, startMin: null, full: true, voiceText: voiceReq.text });
+    onVoiceHandled?.();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceReq]);
   const [createSlotData, setCreateSlotData] = useState(null); // {day, startMin}
   const [localSelectedBooking, setLocalSelectedBooking] = useState(null);
   const [todayDir, setTodayDir] = useState(null);

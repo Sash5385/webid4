@@ -11,6 +11,7 @@ import { useWizardKit, WizardHeader } from "../../wizardKit.jsx";
 import { TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
 import { effectivePrice, computeBookingPrice } from "./bookingPrice.js";
 import { parseVoiceBooking, matchStudents } from "../../shared/voiceBooking.js";
+import { useVoiceCommand } from "../../shared/useVoiceCommand.js";
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -1577,32 +1578,6 @@ function PersonalEventModal({ data, onClose, onConfirm }) {
 // ═══════════════════════════════════════════════════════════════
 // NEW BOOKING MODAL — compact bottom sheet
 // ═══════════════════════════════════════════════════════════════
-// ─── Голосовий запис уроку: «запиши Іру на завтра о десятій» ───
-// Одна фраза (не безперервне диктування), мова — українська.
-const VoiceRec = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
-function useVoiceCommand(onText) {
-  const recRef = useRef(null);
-  const cbRef = useRef(onText);
-  useEffect(() => { cbRef.current = onText; });
-  const [listening, setListening] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => () => { try { recRef.current?.abort(); } catch { /* вже зупинено */ } }, []);
-  const toggle = () => {
-    if (!VoiceRec) return;
-    if (listening) { try { recRef.current?.stop(); } catch { /* вже зупинено */ } return; }
-    setError("");
-    const rec = new VoiceRec();
-    rec.lang = "uk-UA"; rec.continuous = false; rec.interimResults = false; rec.maxAlternatives = 1;
-    rec.onresult = (e) => { const t = e.results?.[0]?.[0]?.transcript?.trim(); if (t) cbRef.current(t); };
-    rec.onerror = (e) => setError(e?.error === "not-allowed" || e?.error === "service-not-allowed"
-      ? "Немає доступу до мікрофона" : e?.error === "no-speech" ? "Не почув, спробуйте ще" : "Не вдалося розпізнати");
-    rec.onend = () => setListening(false);
-    recRef.current = rec;
-    try { rec.start(); setListening(true); } catch { setListening(false); }
-  };
-  return { supported: !!VoiceRec, listening, error, toggle };
-}
-
 function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) {
   const { SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI } = useContext(ThemeContext);
   // Кольори/кнопки/шапка — спільні з майстром нового учня (wizardKit.jsx)
@@ -1692,6 +1667,15 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[!!data]);
+  // Команда, сказана в мікрофон верхньої панелі: застосовуємо, щойно завантажились учні.
+  // Стоїть ПІСЛЯ ефекту ініціалізації — інакше той скинув би щойно обраного учня
+  const voiceTextDoneRef = useRef(null);
+  useEffect(() => {
+    const vt = data?.voiceText;
+    if (!vt || voiceTextDoneRef.current === data || !students.length) return;
+    voiceTextDoneRef.current = data;
+    onVoiceTextRef.current?.(vt);
+  });
 
   const sortedStudents = useMemo(() => {
     const lastBooked = {};
