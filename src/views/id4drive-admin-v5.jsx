@@ -2530,11 +2530,12 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   {/* Вузькі колонки (6–7 днів на телефоні): «Пн / 7 гру» замість обрізаного «Пон… / 7 гр…» */}
                   {COL_W < 74 ? (COL_W < 50 ? day.num : `${day.num} ${day.month}`) : `${day.num} ${day.monthFull}`}{day.year !== currentYear ? ` ${day.year}` : ""}
                 </div>
-                {weekWeather[dateStrCol] && (
+                {/* Погода: на телефоні лише при 3–5 днях (на 6–7 не влазить у заголовок); широкі колонки — завжди */}
+                {weekWeather[dateStrCol] && ((settings.daysShown ?? 6) <= 5 || COL_W >= 90) && (
                   <div data-testid={`weather-${dateStrCol}`} title={`${weekWeather[dateStrCol].label} ${weekWeather[dateStrCol].rangeText}${weekWeather[dateStrCol].precip != null ? `, опади ${weekWeather[dateStrCol].precip}%` : ""}`}
                     style={{fontSize:9, fontWeight:700, lineHeight:1.15, color:TEXT, opacity:0.85,
                       overflow:"hidden", whiteSpace:"nowrap", maxWidth:"100%", textOverflow:"ellipsis"}}>
-                    {weekWeather[dateStrCol].icon} {COL_W < 50 ? weekWeather[dateStrCol].maxText : weekWeather[dateStrCol].rangeText}
+                    {weekWeather[dateStrCol].icon} {COL_W < 74 ? weekWeather[dateStrCol].maxText : weekWeather[dateStrCol].rangeText}
                   </div>
                 )}
                 {!isPastDay && !isClosedDay && !isLoadingCol && (
