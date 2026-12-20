@@ -119,10 +119,52 @@ const scenarios = {
     const after = await sl()
     console.log(`    scrollLeft ${before} → ${after}`)
     check(after > before + 30, 'з копією біля правого краю сітка прокручується вправо')
+    // Назад до лівого краю: сітка повертається, але не далі за сьогодні (раніше відлітала в минуле)
+    for (let i = 1; i <= 15; i++) { await p.mouse.move(vw - 15 - (vw - 15 - 70) * i / 15, y + 40); await p.waitForTimeout(30) }
+    await p.waitForTimeout(3000)
+    const back = await sl()
+    console.log(`    назад: scrollLeft → ${back}`)
+    check(back < after && back >= before - 2, 'назад автоскрол зупиняється на сьогодні, а не летить у минуле')
+    // і знову вперед, щоб покласти копію на дальший день
+    for (let i = 1; i <= 15; i++) { await p.mouse.move(70 + (vw - 15 - 70) * i / 15, y + 40); await p.waitForTimeout(30) }
+    await p.waitForTimeout(1500)
     await p.mouse.up(); await p.waitForTimeout(1500)
     const list = Object.values((await L.read(`bookings/${L.STUDENT}`)) || {}).filter(b => b.status !== 'cancelled')
     const far = list.filter(b => b.date > d)
     check(list.length === 2 && far.length === 1, `копію вставлено на дальший день (${far.map(b => b.date + ' ' + b.time).join(', ') || 'немає'})`)
+    await noErrors(errs, p); await p.close()
+  },
+
+  async 'кнопка «Сьогодні» повертає з першого натискання'(browser) {
+    await L.seed(); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    const g = 'const g = [...document.querySelectorAll("div")].find(e => e.scrollWidth > e.clientWidth + 20 && getComputedStyle(e).overflowX !== "hidden" && getComputedStyle(e).overflowX !== "visible");'
+    const sl = () => p.evaluate(`(() => { ${g} return g ? Math.round(g.scrollLeft) : -1 })()`)
+    const today = await sl()
+    await p.evaluate(`(() => { ${g} g.scrollLeft += 4000 })()`)
+    await p.waitForTimeout(500)
+    await p.locator('button[title="Сьогодні"]').click()
+    await p.waitForTimeout(900)
+    const now = await sl()
+    console.log(`    ${today} → +4000 → ${now}`)
+    check(Math.abs(now - today) <= 2, 'одне натискання «Сьогодні» повертає на сьогодні')
+    await noErrors(errs, p); await p.close()
+  },
+
+  async 'час на картці змінюється одразу при перетягуванні'(browser) {
+    await L.seed(); const d = L.dayPlus(1); await L.seedBooking(d, '10:00'); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    const card = p.locator('.slot-base', { hasText: 'Петро' }).first(); const bb = await card.boundingBox()
+    const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2
+    await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+    for (let i = 1; i <= 10; i++) { await p.mouse.move(x, y + 15 * i); await p.waitForTimeout(40) }
+    await p.waitForTimeout(300)
+    const txt = await card.innerText()
+    console.log(`    під час перетягування: ${txt.replace(/\s+/g, ' ')}`)
+    check(!/10:00/.test(txt) && /\d\d:\d\d/.test(txt), 'під пальцем на картці вже новий час')
+    await p.mouse.up(); await p.waitForTimeout(1200)
     await noErrors(errs, p); await p.close()
   },
 
