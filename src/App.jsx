@@ -503,8 +503,9 @@ function ScheduleQuickBar({ bookings, journalUnread, onVoiceText, onOpenJournal 
   };
   return (
     <div data-testid="quick-bar" style={{display:"flex",alignItems:"center",gap:6,padding:"6px 8px 0"}}>
-      {voice.supported && (
-        <button data-testid="quick-voice" onClick={voice.toggle} aria-label={voice.listening ? "Зупинити" : "Записати голосом"} style={{
+      {/* Кнопка завжди видна; якщо браузер не вміє розпізнавати мову — пояснюємо при натисканні */}
+      {(
+        <button data-testid="quick-voice" onClick={() => voice.supported ? voice.toggle() : voice.setError("Цей браузер не розпізнає голос — відкрийте в Chrome")} aria-label={voice.listening ? "Зупинити" : "Записати голосом"} style={{
           ...chip, flex:"1 1 auto", minWidth:0, cursor:"pointer",
           background: voice.listening ? "linear-gradient(145deg,#f87171,#dc2626)" : `linear-gradient(165deg,${theme.GOLD},#e6a800)`,
           color: voice.listening ? "#fff" : "#1a1200", border:"none",
