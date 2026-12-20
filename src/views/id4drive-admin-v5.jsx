@@ -1025,13 +1025,16 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     const xInContent = clientX - rect.left + gridEl.scrollLeft - wrapTx;
     let newDay = dayOffset + Math.floor(xInContent / (COL_W + 4));
     newDay = Math.max(0, Math.min(dayOffset + N_DAYS - 1, newDay));
-    let s0 = Math.round((src.startMin + (clientY - press.y) / PX_PER_MIN) / snapMin) * snapMin;
+    const dyScroll = (gridEl.scrollTop ?? 0) - (press.st ?? gridEl.scrollTop ?? 0);
+    let s0 = Math.round((src.startMin + (clientY - press.y + dyScroll) / PX_PER_MIN) / snapMin) * snapMin;
     if (s0 < workStart * 60) s0 = workStart * 60;
     if (s0 + src.durMin > workEnd * 60) s0 = workEnd * 60 - src.durMin;
     const dateStr = absDayToDateStr(newDay);
     return { day: newDay, dateStr, startMin: s0, busy: copyIsBusy(dateStr, s0, src.durMin) };
   };
   const copyFnsRef = useRef({});
+  const copyMoveRef = useRef(null);
+  const autoKickRef = useRef(null);
   copyFnsRef.current = { pasteCopy, computeCopyTarget };
   useEffect(() => {
     const hideIcon = () => setTimeout(() => {
@@ -1046,7 +1049,14 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         p.dragging = true;
         navigator.vibrate?.(18);
       }
-      const g = copyFnsRef.current.computeCopyTarget(e.clientX, e.clientY, p);
+      copyMoveRef.current(e.clientX, e.clientY);
+      autoKickRef.current?.(e.clientX, e.clientY);
+    };
+    // Перерахунок «привида» — і від руху пальця, і після кроку автоскролу сітки
+    copyMoveRef.current = (x, y) => {
+      const p = copyPressRef.current;
+      if (!p || !p.dragging) return;
+      const g = copyFnsRef.current.computeCopyTarget(x, y, p);
       p.target = g;
       setCopyGhost(g ? { ...g, durMin: p.src.durMin } : null);
     };
@@ -1083,7 +1093,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     const autoPt = { x: 0, y: 0 };
     const autoTick = (now) => {
       autoRaf = 0;
-      if (!dragRef.current) { autoLastT = 0; autoRemX = 0; return; }
+      // Автоскрол діє і для перетягування запису, і для «привида» копії (значок 📋)
+      const copyP = copyPressRef.current && copyPressRef.current.dragging ? copyPressRef.current : null;
+      if (!dragRef.current && !copyP) { autoLastT = 0; autoRemX = 0; return; }
+      const startX = dragRef.current ? dragRef.current.startClientX : copyP.x;
       const dt = autoLastT ? Math.min(50, now - autoLastT) : 16;
       autoLastT = now;
       const g = gridRef.current;
@@ -1101,18 +1114,23 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         const dayPx = (calcRef.current.COL_W + 4) * dt / 1000;
         // Вбік — лише якщо палець справді рушив до цього краю (>20px від старту): інакше урок
         // у першій/останній колонці (зона ширша за пів колонки) одразу «з'їжджав» на сусідній день
-        const movedX = autoPt.x - (dragRef.current.startClientX ?? autoPt.x);
+        const movedX = autoPt.x - (startX ?? autoPt.x);
         if (autoPt.x < leftEdge + Z && movedX < -20) dx = -dayPx * daysPerSec(autoPt.x - leftEdge);
         else if (autoPt.x > right - Z && movedX > 20) dx = dayPx * daysPerSec(right - autoPt.x);
         if (dx) { autoRemX += dx; dx = Math.trunc(autoRemX); autoRemX -= dx; } else autoRemX = 0;
         if (dx || dy) {
           const bt = g.scrollTop, bl = g.scrollLeft;
           g.scrollTop = bt + dy; g.scrollLeft = bl + dx;
-          if (g.scrollTop !== bt || g.scrollLeft !== bl) onMove({ clientX: autoPt.x, clientY: autoPt.y });
+          if (g.scrollTop !== bt || g.scrollLeft !== bl) {
+            if (dragRef.current) onMove({ clientX: autoPt.x, clientY: autoPt.y });
+            else copyMoveRef.current?.(autoPt.x, autoPt.y);
+          }
         }
       }
       autoRaf = requestAnimationFrame(autoTick);
     };
+    // Перетягування копії (окремий ефект) запускає той самий автоскрол
+    autoKickRef.current = (x, y) => { autoPt.x = x; autoPt.y = y; if (!autoRaf) autoRaf = requestAnimationFrame(autoTick); };
     const onMove = (e) => {
       if (swipeRef.current) {
         // Швидкість пальця (px/ms, згладжена) — щоб на pointerup "докрутити" сітку
@@ -3391,10 +3409,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
 
                     {/* ── Значок копіювання: тап = режим вставки, затиснути й тягнути = «привид» копії ── */}
                     {quickCancelId===b.id && !isBlock && !isVipSlot && !isPersonal && b.userId && !b._mergedIds && (
-                      <div
+                      <div data-testid="copy-btn"
                         onPointerDown={e=>{
                           e.stopPropagation();
-                          copyPressRef.current = { src: b, x: e.clientX, y: e.clientY, dragging: false, target: null };
+                          copyPressRef.current = { src: b, x: e.clientX, y: e.clientY, st: gridRef.current?.scrollTop ?? 0, dragging: false, target: null };
                         }}
                         onClick={e=>e.stopPropagation()}
                         style={{

@@ -97,6 +97,35 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  // Регрес: «привид» копії (значок 📋) біля краю не прокручував сітку — копію не можна було перенести на дальні дні
+  async 'автоскрол вбік при перетягуванні копії'(browser) {
+    await L.seed(); const d = L.dayPlus(1); await L.seedBooking(d, '10:00'); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    const sl = () => p.evaluate(() => { const g = [...document.querySelectorAll('div')].find(e => e.scrollWidth > e.clientWidth + 20 && getComputedStyle(e).overflowX !== 'hidden' && getComputedStyle(e).overflowX !== 'visible'); return g ? Math.round(g.scrollLeft) : -1 })
+    const card = p.getByText('Петро').first(); const bb = await card.boundingBox()
+    // утримання → з'являються кружки дій, серед них 📋
+    await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down(); await p.waitForTimeout(900); await p.mouse.up()
+    await p.waitForTimeout(500)
+    const btn = p.getByTestId('copy-btn').first()
+    check(await btn.count() === 1, 'значок копіювання з\'явився')
+    const cb = await btn.boundingBox()
+    const vw = p.viewportSize().width
+    const x = cb.x + cb.width / 2, y = cb.y + cb.height / 2
+    const before = await sl()
+    await p.mouse.move(x, y); await p.mouse.down()
+    for (let i = 1; i <= 15; i++) { await p.mouse.move(x + (vw - 15 - x) * i / 15, y + 40); await p.waitForTimeout(30) }
+    await p.waitForTimeout(1500)
+    const after = await sl()
+    console.log(`    scrollLeft ${before} → ${after}`)
+    check(after > before + 30, 'з копією біля правого краю сітка прокручується вправо')
+    await p.mouse.up(); await p.waitForTimeout(1500)
+    const list = Object.values((await L.read(`bookings/${L.STUDENT}`)) || {}).filter(b => b.status !== 'cancelled')
+    const far = list.filter(b => b.date > d)
+    check(list.length === 2 && far.length === 1, `копію вставлено на дальший день (${far.map(b => b.date + ' ' + b.time).join(', ') || 'немає'})`)
+    await noErrors(errs, p); await p.close()
+  },
+
   async 'підтвердження присутності: ✅ у розкладі і «Нагадати»'(browser) {
     await L.seed(); const d = L.dayPlus(1); const errs = []
     await L.seedBooking(d, '10:00', 'bk-ok'); await L.put(`bookings/${L.STUDENT}/bk-ok/studentConfirmed`, true)
