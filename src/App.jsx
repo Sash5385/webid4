@@ -998,6 +998,9 @@ export default function App() {
         lockPastBookings: settings.lockPastBookings ?? false,
         autoSlots:       settings.autoSlots       ?? false,
         uiFog:           settings.uiFog           ?? true,
+        // Відгук у Google: посилання інструктора і після скількох проведених уроків показувати учню
+        googleReviewUrl:   settings.googleReviewUrl   ?? "",
+        googleReviewAfter: settings.googleReviewAfter ?? 5,
       }).catch(dbFail("App:settingsSync"));
       update(ref(db, 'admin_data'), { paymentCard: settings.paymentCard ?? "" }).catch(dbFail("App:paymentCard"));
     }, 800);

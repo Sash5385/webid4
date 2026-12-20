@@ -8,7 +8,12 @@ on:
   push:
     branches:
       - preview
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Канал превʼю (окремий, щоб не перетерти чуже превʼю). Порожньо — preview"
+        required: false
+        default: "preview"
 
 jobs:
   tests:
@@ -40,8 +45,11 @@ jobs:
       - run: npm run build
 
       - name: Deploy preview channel
+        env:
+          CHANNEL: ${{ inputs.channel || 'preview' }}
         run: |
-          npx firebase-tools hosting:channel:deploy preview --only admin --expires 7d --json --token "${{ secrets.FIREBASE_TOKEN }}" > out.json
+          [[ "$CHANNEL" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "Некоректна назва каналу"; exit 1; }
+          npx firebase-tools hosting:channel:deploy "$CHANNEL" --only admin --expires 7d --json --token "${{ secrets.FIREBASE_TOKEN }}" > out.json
           URL=$(node -e "const r=require('./out.json').result;console.log(Object.values(r)[0].url)")
           echo "PREVIEW_URL=$URL"
           echo "### Превʼю: $URL" >> "$GITHUB_STEP_SUMMARY"

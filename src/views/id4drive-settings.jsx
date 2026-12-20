@@ -1078,6 +1078,29 @@ select{color-scheme:${isKava?"light":"dark"}}
 
       case "reviews": return (
         <div>
+          {/* Відгук у Google: після N проведених уроків учень бачить у «Моїх записах» картку з посиланням.
+              Порожнє посилання — картка не показується. */}
+          <Row label="Посилання на відгук у Google" hint="Вставте своє посилання з Google Карт («Попросити відгуки»). Порожнє — запит не показується">
+            <input
+              data-testid="google-review-url"
+              value={settings.googleReviewUrl || ""}
+              onChange={e=>upd("googleReviewUrl", e.target.value.trim())}
+              placeholder="https://g.page/r/..."
+              inputMode="url"
+              style={{
+                background:`linear-gradient(145deg,${BG_DEEP},${SURF_LO})`,
+                border:"none",outline:"none",color:TEXT,fontSize:13,fontWeight:700,
+                padding:"8px 12px",borderRadius:RAD.sm,boxShadow:SI,width:192,maxWidth:"100%",boxSizing:"border-box",textAlign:"right",
+                fontFamily:"inherit",
+              }}/>
+          </Row>
+          {settings.googleReviewUrl && !/^https:\/\//i.test(settings.googleReviewUrl) && (
+            <div style={{fontSize:11,color:RED,margin:"-2px 0 8px",textAlign:"right"}}>Посилання має починатися з https://</div>
+          )}
+          <Row label="Після скількох уроків просити" hint="Рахуються проведені уроки учня">
+            <NumInput compact value={settings.googleReviewAfter ?? 5} onChange={v=>upd("googleReviewAfter",v)} min={1} max={40} suffix=" ур."/>
+          </Row>
+          <div style={{height:10}}/>
           {showHint && <Info color={GOLD} title="Відгуки учнів" text="Учні лишають відгук автоматично після завершеного уроку. Відгук одразу зʼявляється на сайті — сховати можна кнопкою нижче, видалити не можна."/>}
           {reviews.length === 0 ? (
             <div style={{textAlign:"center",padding:"24px 12px",color:DIM,fontSize:12}}>Поки що немає відгуків</div>
