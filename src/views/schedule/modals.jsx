@@ -1648,6 +1648,11 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   const [voiceMatches, setVoiceMatches] = useState(null);
   const [voiceMsg, setVoiceMsg] = useState("");
   const voiceAutoRef = useRef(false);
+  // Хуки голосу — до раннього return; самі обробники призначаються нижче, коли відомі всі значення
+  const onVoiceTextRef = useRef(null);
+  const voiceTickRef = useRef(null);
+  const voice = useVoiceCommand(text => onVoiceTextRef.current?.(text));
+  useEffect(() => { voiceTickRef.current?.(); });
 
   useEffect(()=>{
     const r = ref(db, "users");
@@ -1785,8 +1790,8 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   // Застосувати розібрану команду до обраного учня: дата, час, послуга з останнього уроку
   const applyVoice = (st, intent, auto) => {
     setSelStudent(st); setPhone(st.phone || ""); setSearch(""); setVoiceMatches(null);
-    let dOff = dateOffset, tVal = timeVal;
-    if (intent.dayOffset != null) { dOff = Math.max(0, intent.dayOffset); setDateOffset(dOff);
+    let tVal = timeVal;
+    if (intent.dayOffset != null) { const dOff = Math.max(0, intent.dayOffset); setDateOffset(dOff);
       const d = new Date(today0); d.setDate(d.getDate() + dOff); setCalMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }
     if (intent.startMin != null) {
       const exact = timeItems.find(t => t.value === intent.startMin);
@@ -1804,7 +1809,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     go(target);
     if (target !== 4) setVoiceMsg(target === 1 ? "Не почув дату — оберіть її" : target === 2 ? "Не почув час — оберіть його" : "Оберіть послугу");
   };
-  const onVoiceText = (text) => {
+  onVoiceTextRef.current = (text) => {
     const intent = parseVoiceBooking(text, new Date());
     const matches = matchStudents(intent.nameTokens, students);
     setVoiceIntent({ ...intent, heard: text });
@@ -1814,15 +1819,14 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     setSearch(intent.nameTokens.join(" "));
     setVoiceMsg(`Не знайшов учня за командою «${text}»`);
   };
-  const voice = useVoiceCommand(onVoiceText);
   // Автоматичний запис: щойно майстер дійшов до останнього кроку і все сходиться — створюємо урок.
-  // Час зайнятий / поза робочими годинами — лишаємо картку й пояснюємо.
-  useEffect(() => {
+  // Час зайнятий / поза робочими годинами — лишаємо картку й пояснюємо. Викликається з useEffect вище.
+  voiceTickRef.current = () => {
     if (!voiceAutoRef.current || step !== 4 || leaving) return;
     voiceAutoRef.current = false;
     if (canConfirm) handleConfirm();
     else setVoiceMsg(durBusy ? "Цей час зайнятий — оберіть інший" : durOutside ? "Урок виходить за робочі години" : !finalPhone ? "У учня немає телефону — перевірте дані" : "Перевірте дані й натисніть «Створити»");
-  });
+  };
 
   // ── Майстер у 5 кроків: окремі вікна з пружинною анімацією ──
   const STEPS = [
