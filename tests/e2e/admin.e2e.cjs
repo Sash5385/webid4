@@ -161,6 +161,45 @@ const scenarios = {
     }
   },
 
+  // Урок з минулого дня: перенести й скопіювати на майбутній день (блокування минулих вимкнено)
+  async 'урок з минулого дня — перенос і копія на майбутнє'(browser) {
+    for (const mode of ['move', 'copy']) {
+      await L.seed(); const past = L.dayPlus(-1), fut = L.dayPlus(1); const errs = []
+      const id = await L.seedBooking(past, '10:00')
+      const p = await newPage(browser, errs)
+      await login(p)
+      const g = 'const g = [...document.querySelectorAll("div")].find(e => e.scrollWidth > e.clientWidth + 20 && getComputedStyle(e).overflowX !== "hidden" && getComputedStyle(e).overflowX !== "visible");'
+      const w = (await p.getByTestId(`col-${L.dayPlus(0)}`).first().boundingBox()).width + 4
+      await p.evaluate(`(() => { ${g} g.scrollLeft -= ${Math.round(w * 2)} })()`)
+      await p.waitForTimeout(800)
+      const card = p.locator('.slot-base', { hasText: 'Петро' }).first()
+      check(await card.count() === 1, `${mode}: минулий урок видно`)
+      const bb = await card.boundingBox()
+      const tcol = await p.getByTestId(`col-${fut}`).first().boundingBox()
+      const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2
+      await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+      let sx = x, sy = y
+      if (mode === 'copy') {
+        await p.mouse.up(); await p.waitForTimeout(500)
+        const btn = p.getByTestId('copy-btn').first()
+        check(await btn.count() === 1, 'copy: значок копіювання є')
+        const cb = await btn.boundingBox(); sx = cb.x + cb.width / 2; sy = cb.y + cb.height / 2
+        await p.mouse.move(sx, sy); await p.mouse.down()
+      } else {
+        for (let i = 1; i <= 5; i++) { await p.mouse.move(x, y + 8 * i); await p.waitForTimeout(30) }
+      }
+      const tx = tcol.x + tcol.width / 2
+      for (let i = 1; i <= 12; i++) { await p.mouse.move(sx + (tx - sx) * i / 12, sy + 40); await p.waitForTimeout(30) }
+      await p.waitForTimeout(400)
+      await p.mouse.up(); await p.waitForTimeout(1800)
+      const all = Object.values((await L.read(`bookings/${L.STUDENT}`)) || {}).filter(b => b.status !== 'cancelled')
+      console.log(`    ${mode}: ` + all.map(b => b.date + ' ' + b.time).join(', '))
+      if (mode === 'move') check(all.length === 1 && all[0].date === fut, 'move: минулий урок перенесено на завтра')
+      else check(all.length === 2 && all.some(b => b.date === fut) && all.some(b => b.date === past), 'copy: копію минулого уроку поставлено на завтра')
+      await noErrors(errs, p); await p.close()
+    }
+  },
+
   async 'кнопка «Сьогодні» повертає з першого натискання'(browser) {
     await L.seed(); const errs = []
     const p = await newPage(browser, errs)
