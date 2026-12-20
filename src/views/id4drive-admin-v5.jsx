@@ -792,7 +792,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   const gridHeight = totalMin * PX_PER_MIN;
 
   // Keep calc values fresh for always-on window listeners (avoids stale closure)
-  calcRef.current = { PX_PER_MIN, snapMin: settings.snapMin, workStart: effectiveWorkStart, workEnd: effectiveWorkEnd, COL_W, dayOffset, daysShown: settings.daysShown, N_DAYS, autoHourHeight: !!settings.autoHourHeight };
+  calcRef.current = { PX_PER_MIN, snapMin: settings.snapMin, workStart: effectiveWorkStart, workEnd: effectiveWorkEnd, COL_W, dayOffset, daysShown: settings.daysShown, N_DAYS, autoHourHeight: !!settings.autoHourHeight, allowPastMove: !settings.lockPastBookings };
 
   // Часовий діапазон записів/слотів у ВИДИМИХ днях — основа авто-висоти годин.
   // Рахуємо по індексу bookingsByDay (лише видимі дні), а не проходом по всіх записах.
@@ -1120,13 +1120,13 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     // Автоскрол сітки, коли урок перетягують до краю (вгору/вниз/вліво/вправо).
     // Після кроку скролу повторно викликаємо onMove з останньою позицією пальця,
     // щоб урок "доїхав" за сіткою навіть без руху пальця.
-    let autoRaf = 0, autoLastT = 0, autoRemX = 0;
+    let autoRaf = 0, autoLastT = 0, autoRemX = 0, autoEdgeSince = 0;
     const autoPt = { x: 0, y: 0 };
     const autoTick = (now) => {
       autoRaf = 0;
       // Автоскрол діє і для перетягування запису, і для «привида» копії (значок 📋)
       const copyP = copyPressRef.current && copyPressRef.current.dragging ? copyPressRef.current : null;
-      if (!dragRef.current && !copyP) { autoLastT = 0; autoRemX = 0; return; }
+      if (!dragRef.current && !copyP) { autoLastT = 0; autoRemX = 0; autoEdgeSince = 0; return; }
       const startX = dragRef.current ? dragRef.current.startClientX : copyP.x;
       const dt = autoLastT ? Math.min(50, now - autoLastT) : 16;
       autoLastT = now;
@@ -1146,12 +1146,20 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         // Вбік — лише якщо палець справді рушив до цього краю (>20px від старту): інакше урок
         // у першій/останній колонці (зона ширша за пів колонки) одразу «з'їжджав» на сусідній день
         const movedX = autoPt.x - (startX ?? autoPt.x);
-        if (autoPt.x < leftEdge + Z && movedX < -20) dx = -dayPx * daysPerSec(autoPt.x - leftEdge);
-        else if (autoPt.x > right - Z && movedX > 20) dx = dayPx * daysPerSec(right - autoPt.x);
+        // Вбік — вузька смуга біля краю (ZX) і лише після утримання пальця там ~0.45 с:
+        // широка зона (60 px) на телефоні займала майже весь перший видимий день — урок
+        // у крайню колонку не покласти, календар одразу гортав і урок «їхав» разом із ним
+        const ZX = 28, DWELL = 450;
+        const inL = autoPt.x < leftEdge + ZX && movedX < -20, inR = autoPt.x > right - ZX && movedX > 20;
+        if (inL || inR) { if (!autoEdgeSince) autoEdgeSince = now; } else autoEdgeSince = 0;
+        const dwellOk = autoEdgeSince && now - autoEdgeSince >= DWELL;
+        if (dwellOk && inL) dx = -dayPx * daysPerSec((autoPt.x - leftEdge) * Z / ZX);
+        else if (dwellOk && inR) dx = dayPx * daysPerSec((right - autoPt.x) * Z / ZX);
         if (dx) { autoRemX += dx; dx = Math.trunc(autoRemX); autoRemX -= dx; } else autoRemX = 0;
         // Назад — не далі за сьогодні: у минулі дні запис/копію не покласти, а сітка
         // відлітала на дні й місяці назад, і «привид» зникав з екрана
-        if (dx < 0) {
+        // (коли «Блокувати минулі записи» вимкнено — для перенесення запису не обмежуємо)
+        if (dx < 0 && !(dragRef.current && calcRef.current.allowPastMove)) {
           const minLeft = -calcRef.current.dayOffset * (calcRef.current.COL_W + 4);
           dx = Math.min(0, Math.max(dx, minLeft - g.scrollLeft));
           if (!dx) autoRemX = 0;
@@ -1339,8 +1347,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           } else {
             newDay = drag.startDay + Math.round(dxRaw / (COL_W + 4));
           }
-          // Clamp to today..future — dragging to past days not allowed
-          newDay = Math.max(0, Math.min(dayOffset + N_DAYS - 1, newDay));
+          // Лише сьогодні й далі; коли «Блокувати минулі записи» вимкнено — і минулі дні
+          newDay = Math.max(calcRef.current.allowPastMove ? dayOffset : 0, Math.min(dayOffset + N_DAYS - 1, newDay));
 
           // Уся об'єднана картка рухається як єдина жорстка група (зберігаючи зсуви сегментів)
           const segIds = drag.mergedIds && drag.mergedIds.length ? [drag.id, ...drag.mergedIds] : [drag.id];

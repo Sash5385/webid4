@@ -135,6 +135,32 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  // «Блокувати минулі записи» вимкнено (за замовчуванням) — запис можна перетягнути на минулий день;
+  // увімкнено — назад не далі за сьогодні. Регрес: урок з минулого дня «прилипав» до сьогодні
+  async 'перенесення на минулий день залежить від «Блокувати минулі записи»'(browser) {
+    for (const locked of [false, true]) {
+      await L.seed(); const d = L.dayPlus(1); const errs = []
+      if (locked) await L.put('admin_settings/lockPastBookings', true)
+      const id = await L.seedBooking(d, '10:00')
+      const p = await newPage(browser, errs)
+      await login(p)
+      const bb = await p.locator('.slot-base', { hasText: 'Петро' }).first().boundingBox()
+      const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2
+      const head = await p.getByTestId(`col-${L.dayPlus(0)}`).first().boundingBox()
+      await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+      for (let i = 1; i <= 5; i++) { await p.mouse.move(x, y + 8 * i); await p.waitForTimeout(30) }
+      const tx = head.x + 8
+      for (let i = 1; i <= 12; i++) { await p.mouse.move(x + (tx - x) * i / 12, y + 40); await p.waitForTimeout(30) }
+      await p.waitForTimeout(2500)
+      await p.mouse.up(); await p.waitForTimeout(1500)
+      const b = await L.read(`bookings/${L.STUDENT}/${id}`)
+      console.log(`    locked=${locked}: ${d} → ${b && b.date}`)
+      if (locked) check(b && b.date >= L.dayPlus(0), 'з блокуванням — не раніше сьогодні')
+      else check(b && b.date < L.dayPlus(0), 'без блокування — перенесено на минулий день')
+      await noErrors(errs, p); await p.close()
+    }
+  },
+
   async 'кнопка «Сьогодні» повертає з першого натискання'(browser) {
     await L.seed(); const errs = []
     const p = await newPage(browser, errs)
