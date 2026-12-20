@@ -2,7 +2,7 @@ import { RAD } from "../radius.js";
 // Онлайн-оплата уроків (Monobank): стан оплати в картці запису й список скасованих оплачених уроків.
 // Стан пише лише сервер (functions: createLessonInvoice, monobankLessonCallback, processLessonPayments).
 import { useState, useEffect, useContext } from "react";
-import { ref, onValue, off, update } from "firebase/database";
+import { ref, onValue, off, update, runTransaction } from "firebase/database";
 import { db, auth } from "../firebase";
 import { dbFail } from "../errorReporter.js";
 import { ThemeContext } from "../theme.js";
@@ -48,6 +48,33 @@ function RefundButton({ uid, bookingId, amount }) {
         fontFamily: "inherit", color: RED, background: `${RED}1f`,
       }}>{stage === 1 ? `Так, повернути ${amount || ""} ₴` : stage === 2 ? "Надсилаю…" : "Повернути кошти"}</button>
       {stage === 1 && <button onClick={() => setStage(0)} style={{ fontSize: 11, padding: "6px 8px", border: "none", background: "none", color: DIM, cursor: "pointer", fontFamily: "inherit" }}>Ні</button>}
+      {err && <span style={{ fontSize: 11, color: RED }}>{err}</span>}
+    </div>
+  );
+}
+
+// Повернути години в пакет за скасований урок (пізнє скасування учнем — на розсуд інструктора)
+function ReturnHoursButton({ uid, bookingId, b }) {
+  const { GREEN, RED } = useContext(ThemeContext);
+  const [err, setErr] = useState("");
+  const pkgId = b?.payment?.packageId;
+  const go = async () => {
+    setErr("");
+    try {
+      if (pkgId) await runTransaction(ref(db, `lessonPackages/${uid}/${pkgId}`), (pkg) => {
+        if (!pkg || !pkg.uses || pkg.uses[bookingId] == null) return pkg;
+        const back = Number(pkg.uses[bookingId]) || 0;
+        const uses = { ...pkg.uses }; delete uses[bookingId];
+        return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses };
+      });
+      await update(ref(db, `bookings/${uid}/${bookingId}/payment`), { status: "returned_to_package", returnedAt: Date.now() });
+    } catch (e) { setErr(String(e?.message || e)); }
+  };
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+      <button onClick={go} style={{ fontSize: 11, fontWeight: 800, padding: "6px 10px", borderRadius: RAD.xs, border: "none", cursor: "pointer", fontFamily: "inherit", color: GREEN, background: `${GREEN}1f` }}>
+        Повернути {b?.payment?.packageHours || ""} год у пакет
+      </button>
       {err && <span style={{ fontSize: 11, color: RED }}>{err}</span>}
     </div>
   );
@@ -102,7 +129,7 @@ export function PaidCancelledList() {
         if (!list || typeof list !== "object") return;
         Object.entries(list).forEach(([id, b]) => {
           const p = b?.payment;
-          if (b?.status === "cancelled" && p && p.method !== "package" && (p.status === "paid" || p.status === "refund_requested")) out.push({ uid, id, b });
+          if (b?.status === "cancelled" && p && (p.status === "paid" || p.status === "refund_requested")) out.push({ uid, id, b });
         });
       });
       out.sort((x, y) => String(y.b.date).localeCompare(String(x.b.date)));
@@ -116,10 +143,13 @@ export function PaidCancelledList() {
       <div style={{ fontSize: 12, fontWeight: 800, color: GOLD, marginBottom: 6 }}>Скасовані, але оплачені</div>
       {rows.map(({ uid, id, b }) => (
         <div key={uid + id} style={{ padding: "8px 0", borderTop: "1px solid rgba(127,127,127,0.18)", fontSize: 12, color: TEXT }}>
-          <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.studentName || "Учень"} · {b.date} {b.time} · {b.payment.paidAmount || ""} ₴</div>
+          <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.studentName || "Учень"} · {b.date} {b.time} · {b.payment.method === "package" ? `${b.payment.packageHours || ""} год з пакета` : `${b.payment.paidAmount || ""} ₴`}</div>
+          {b.cancelledBy === "student" && b.payment.status === "paid" && <div style={{ color: DIM }}>Учень скасував пізно — повернення лише після твого підтвердження</div>}
           {b.payment.status === "refund_requested"
             ? <div style={{ color: DIM }}>Повернення в обробці</div>
-            : <RefundButton uid={uid} bookingId={id} amount={b.payment.paidAmount}/>}
+            : b.payment.method === "package"
+              ? <ReturnHoursButton uid={uid} bookingId={id} b={b}/>
+              : <RefundButton uid={uid} bookingId={id} amount={b.payment.paidAmount}/>}
         </div>
       ))}
     </div>

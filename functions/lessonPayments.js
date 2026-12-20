@@ -8,8 +8,10 @@
 //    слот звільняється (onBookingChanged) і йде в чергу очікування;
 //  - запис, зроблений пізніше ніж за notifyHours: push одразу, на оплату lateBookingPayMinutes (60),
 //    але не пізніше початку уроку;
-//  - повернення — кнопкою в адмінці (Monobank invoice/cancel); autoRefundStudentCancel —
-//    автоматичне повернення, якщо учень скасував не пізніше ніж за refundCutoffHours.
+//  - учень скасував не пізніше ніж за refundCutoffHours (24) — гроші повертаються автоматично
+//    (autoRefundStudentCancel, за замовчуванням увімкнено); пізніше — лише після підтвердження
+//    інструктором кнопкою в адмінці;
+//    скасування адміном — повернення кнопкою в адмінці (Monobank invoice/cancel).
 //
 // Файл чисто функціональний (без firebase) — його тестує lessonPayments.test.js.
 // Стан оплати лежить у bookings/{uid}/{id}/payment і пишеться ЛИШЕ сервером
@@ -25,7 +27,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   deadlineHours: 20,
   lateBookingPayMinutes: 60,
   refundCutoffHours: 24,
-  autoRefundStudentCancel: false,
+  autoRefundStudentCancel: true, // учень скасував не пізніше ніж за refundCutoffHours — гроші назад автоматично
   requireForAdminBookings: false,
   testAmount: false, // true — рахунок на 1 ₴ замість ціни (перевірка зв'язки з банком)
   enabledAt: 0,      // мс — записи, створені ДО увімкнення, оплати не вимагають
@@ -42,7 +44,7 @@ function normalizeSettings(raw) {
     deadlineHours: numOr(s.deadlineHours, DEFAULT_SETTINGS.deadlineHours),
     lateBookingPayMinutes: numOr(s.lateBookingPayMinutes, DEFAULT_SETTINGS.lateBookingPayMinutes),
     refundCutoffHours: numOr(s.refundCutoffHours, DEFAULT_SETTINGS.refundCutoffHours),
-    autoRefundStudentCancel: s.autoRefundStudentCancel === true,
+    autoRefundStudentCancel: s.autoRefundStudentCancel !== false,
     requireForAdminBookings: s.requireForAdminBookings === true,
     testAmount: s.testAmount === true,
     enabledAt: numOr(s.enabledAt, 0),

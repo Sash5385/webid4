@@ -142,3 +142,11 @@ test("пакети: повернення пропорційно залишку",
   assert.deepStrictEqual(P.parsePackageRef(P.buildPackageRef("u1", "h10")), { uid: "u1", packageId: "h10" });
   assert.strictEqual(P.parsePackageRef("id4|u1|x"), null);
 });
+
+test("автоповернення при скасуванні учнем увімкнене за замовчуванням, межа 24 год", () => {
+  assert.strictEqual(P.normalizeSettings({}).autoRefundStudentCancel, true);
+  assert.strictEqual(P.normalizeSettings({ autoRefundStudentCancel: false }).autoRefundStudentCancel, false);
+  assert.strictEqual(P.normalizeSettings({}).refundCutoffHours, 24);
+  assert.strictEqual(P.refundDueOnStudentCancel(LESSON, LESSON - 24 * H, {}), true);
+  assert.strictEqual(P.refundDueOnStudentCancel(LESSON, LESSON - 23.9 * H, {}), false);
+});

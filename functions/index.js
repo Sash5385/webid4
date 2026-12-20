@@ -482,7 +482,18 @@ exports.onBookingChanged = onValueWritten(
       console.log(`onBookingChanged: student cancel uid=${uid}`);
       const slotUpd = await buildSlotUpdates(before, true);
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
-      const paidNote = before.payment?.status === "paid" ? `\n💳 Було оплачено ${before.payment.paidAmount || ""} ₴ — повернення в картці запису` : "";
+      // Оплачений урок: завчасно (≥ refundCutoffHours) — гроші/години назад автоматично (processLessonPayments);
+      // пізніше — інструктор сам підтверджує повернення кнопкою (Налаштування → Оплата → «Скасовані, але оплачені»)
+      let paidNote = "";
+      if (before.payment?.status === "paid") {
+        const ps = await readPaymentSettings();
+        const early = date !== "—" && time !== "—" && LP.refundDueOnStudentCancel(kyivLocalToMs(date, time), Number(after.cancelledAt) || Date.now(), ps);
+        const isPkg = before.payment.method === "package";
+        const what = isPkg ? `${before.payment.packageHours || ""} год з пакета` : `${before.payment.paidAmount || ""} ₴`;
+        paidNote = early && (isPkg || ps.autoRefundStudentCancel)
+          ? `\n💳 Оплачено ${what} — повернеться автоматично`
+          : `\n💳 Оплачено ${what}, скасовано пізно — підтверди повернення в Налаштування → Оплата`;
+      }
       await pushAdmin("❌ Урок скасовано", `${name} · ${date} о ${time}${paidNote}`, { url: adminLink() });
       if (date !== "—" && time !== "—") {
         const freedDurationHours = before.durationHours || (before.durMin ? before.durMin / 60 : 1);
