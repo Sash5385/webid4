@@ -746,6 +746,10 @@ select{color-scheme:${isKava?"light":"dark"}}
           <Row compact last color={svColor(settings.uiFog !== false)} label="Стиль «Туман»" hint="Скляний фон і картки в усьому застосунку (лише темна тема). Вимкніть, щоб повернути попередній вигляд">
             <Toggle color={svColor(settings.uiFog !== false)} on={settings.uiFog !== false} onChange={v=>upd("uiFog",v)}/>
           </Row>
+          <Row compact color={svColor(!!settings.voiceAutoBook)} label="Автоматичний голосовий запис"
+            hint="Увімкнено — урок за голосовою командою створюється одразу. Вимкнено — спершу картка з учнем, датою й часом, і ви тиснете «Створити». Якщо учнів з таким ім'ям кілька або час зайнятий — завжди питаємо">
+            <Toggle color={svColor(!!settings.voiceAutoBook)} on={!!settings.voiceAutoBook} onChange={v=>upd("voiceAutoBook",v)}/>
+          </Row>
           <div style={{marginTop:4}}>
             <RowBlock color={BLUE} label="Розмір інтерфейсу" hint="Усі розділи, крім розкладу">
               <div style={{display:"flex",gap:6}}>

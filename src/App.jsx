@@ -1001,6 +1001,8 @@ export default function App() {
         // Відгук у Google: посилання інструктора і після скількох проведених уроків показувати учню
         googleReviewUrl:   settings.googleReviewUrl   ?? "",
         googleReviewAfter: settings.googleReviewAfter ?? 5,
+        // Голосовий запис уроку: true — одразу, false — спершу картка підтвердження
+        voiceAutoBook:     settings.voiceAutoBook     ?? false,
       }).catch(dbFail("App:settingsSync"));
       update(ref(db, 'admin_data'), { paymentCard: settings.paymentCard ?? "" }).catch(dbFail("App:paymentCard"));
     }, 800);

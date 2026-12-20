@@ -10,6 +10,7 @@ import { useFX } from "../../ui";
 import { useWizardKit, WizardHeader } from "../../wizardKit.jsx";
 import { TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
 import { effectivePrice, computeBookingPrice } from "./bookingPrice.js";
+import { parseVoiceBooking, matchStudents } from "../../shared/voiceBooking.js";
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -1576,6 +1577,32 @@ function PersonalEventModal({ data, onClose, onConfirm }) {
 // ═══════════════════════════════════════════════════════════════
 // NEW BOOKING MODAL — compact bottom sheet
 // ═══════════════════════════════════════════════════════════════
+// ─── Голосовий запис уроку: «запиши Іру на завтра о десятій» ───
+// Одна фраза (не безперервне диктування), мова — українська.
+const VoiceRec = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+function useVoiceCommand(onText) {
+  const recRef = useRef(null);
+  const cbRef = useRef(onText);
+  useEffect(() => { cbRef.current = onText; });
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => () => { try { recRef.current?.abort(); } catch { /* вже зупинено */ } }, []);
+  const toggle = () => {
+    if (!VoiceRec) return;
+    if (listening) { try { recRef.current?.stop(); } catch { /* вже зупинено */ } return; }
+    setError("");
+    const rec = new VoiceRec();
+    rec.lang = "uk-UA"; rec.continuous = false; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = (e) => { const t = e.results?.[0]?.[0]?.transcript?.trim(); if (t) cbRef.current(t); };
+    rec.onerror = (e) => setError(e?.error === "not-allowed" || e?.error === "service-not-allowed"
+      ? "Немає доступу до мікрофона" : e?.error === "no-speech" ? "Не почув, спробуйте ще" : "Не вдалося розпізнати");
+    rec.onend = () => setListening(false);
+    recRef.current = rec;
+    try { rec.start(); setListening(true); } catch { setListening(false); }
+  };
+  return { supported: !!VoiceRec, listening, error, toggle };
+}
+
 function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) {
   const { SURFACE, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, SO, SI } = useContext(ThemeContext);
   // Кольори/кнопки/шапка — спільні з майстром нового учня (wizardKit.jsx)
@@ -1616,6 +1643,11 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   const dragRef = useRef(null);
   const [numPad,     setNumPad]     = useState(false); // пошук цифровою клавіатурою (останні цифри телефону)
   const searchRef = useRef(null);
+  // Голосова команда: { dayOffset, startMin, heard } — що вже розібрали; voiceMatches — кілька учнів з таким ім'ям
+  const [voiceIntent, setVoiceIntent] = useState(null);
+  const [voiceMatches, setVoiceMatches] = useState(null);
+  const [voiceMsg, setVoiceMsg] = useState("");
+  const voiceAutoRef = useRef(false);
 
   useEffect(()=>{
     const r = ref(db, "users");
@@ -1635,6 +1667,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
       setTimeVal(data.full ? null : (snapped?.value ?? timeItems[0]?.value ?? null));
       setDateOffset(Math.max(0, data.day??0));
       setSearch(""); setSelStudent(null); setPhone("");
+      setVoiceIntent(null); setVoiceMatches(null); setVoiceMsg(""); voiceAutoRef.current = false;
       setNewName(""); setNewPhone(""); setNote("");
       setDebtAmount(""); setNewTag(null); setDebtOn(false);
       setSvcId(null); setDurSel(null);
@@ -1748,6 +1781,49 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     _close();
   };
 
+  // ── Голосовий запис ──
+  // Застосувати розібрану команду до обраного учня: дата, час, послуга з останнього уроку
+  const applyVoice = (st, intent, auto) => {
+    setSelStudent(st); setPhone(st.phone || ""); setSearch(""); setVoiceMatches(null);
+    let dOff = dateOffset, tVal = timeVal;
+    if (intent.dayOffset != null) { dOff = Math.max(0, intent.dayOffset); setDateOffset(dOff);
+      const d = new Date(today0); d.setDate(d.getDate() + dOff); setCalMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }
+    if (intent.startMin != null) {
+      const exact = timeItems.find(t => t.value === intent.startMin);
+      tVal = exact ? exact.value : (timeItems.find(t => t.value >= intent.startMin)?.value ?? null);
+      setTimeVal(tVal);
+    }
+    const last = bookings
+      .filter(x => x.userId === st.id && x.status !== "cancelled" && x.type !== "vip-slot" && x.startMin != null && activeServices.some(sv => sv.id === x.serviceId))
+      .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0))[0];
+    const lsv = last ? activeServices.find(x => x.id === last.serviceId) : null;
+    if (lsv) { setSvcId(lsv.id); setDurSel(last.durMin && last.durMin !== lsv.duration ? last.durMin : null); }
+    const target = intent.dayOffset == null ? 1 : tVal == null ? 2 : !lsv ? 3 : 4;
+    voiceAutoRef.current = !!auto && target === 4;
+    setSkipDT(false);
+    go(target);
+    if (target !== 4) setVoiceMsg(target === 1 ? "Не почув дату — оберіть її" : target === 2 ? "Не почув час — оберіть його" : "Оберіть послугу");
+  };
+  const onVoiceText = (text) => {
+    const intent = parseVoiceBooking(text, new Date());
+    const matches = matchStudents(intent.nameTokens, students);
+    setVoiceIntent({ ...intent, heard: text });
+    if (matches.length === 1) { setVoiceMsg(""); applyVoice(matches[0], intent, !!settings.voiceAutoBook); return; }
+    if (matches.length > 1) { setVoiceMatches(matches); setVoiceMsg(`Знайшов кількох: оберіть, кого записати («${text}»)`); return; }
+    setVoiceMatches(null);
+    setSearch(intent.nameTokens.join(" "));
+    setVoiceMsg(`Не знайшов учня за командою «${text}»`);
+  };
+  const voice = useVoiceCommand(onVoiceText);
+  // Автоматичний запис: щойно майстер дійшов до останнього кроку і все сходиться — створюємо урок.
+  // Час зайнятий / поза робочими годинами — лишаємо картку й пояснюємо.
+  useEffect(() => {
+    if (!voiceAutoRef.current || step !== 4 || leaving) return;
+    voiceAutoRef.current = false;
+    if (canConfirm) handleConfirm();
+    else setVoiceMsg(durBusy ? "Цей час зайнятий — оберіть інший" : durOutside ? "Урок виходить за робочі години" : !finalPhone ? "У учня немає телефону — перевірте дані" : "Перевірте дані й натисніть «Створити»");
+  });
+
   // ── Майстер у 5 кроків: окремі вікна з пружинною анімацією ──
   const STEPS = [
     { k:"cl",  t:"Учень",           ic:"👤" },
@@ -1827,6 +1903,15 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
               style={{flex:1,minWidth:0,background:"none",border:"none",outline:"none",color:TEXT,fontSize:14,fontWeight:600,fontFamily:"inherit"}}/>
             {search && <button aria-label="Очистити пошук" onClick={()=>setSearch("")}
               style={{background:"none",border:"none",cursor:"pointer",color:TEXT_FAINT,fontSize:18,padding:0,lineHeight:1}}>×</button>}
+            {voice.supported && (
+              <button data-testid="nb-voice" aria-label={voice.listening ? "Зупинити" : "Записати голосом"} onClick={voice.toggle}
+                style={{flexShrink:0,width:32,height:28,borderRadius:RAD.sm,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",
+                  border:`1px solid ${voice.listening ? "#ef4444" : BORDER}`,background:voice.listening ? "rgba(239,68,68,0.18)" : "transparent",color:voice.listening ? "#ef4444" : TEXT_DIM}}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/>
+                </svg>
+              </button>
+            )}
             {/* Перемикач клавіатури: цифри ↔ літери */}
             <button aria-label={numPad ? "Літерна клавіатура" : "Цифрова клавіатура"} onClick={()=>{
               setNumPad(v=>!v); setSearch("");
@@ -1835,15 +1920,23 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
               border:`1px solid ${numPad ? OKC : BORDER}`,background:numPad ? `${OKC}22` : "transparent",
               color:numPad ? OKC : TEXT_DIM,fontSize:12,fontWeight:800}}>{numPad ? "АБВ" : "123"}</button>
           </div>
+          {(voice.listening || voiceMsg || voice.error) && (
+            <div data-testid="nb-voice-msg" style={{fontSize:12,marginTop:8,color:voice.listening ? TEXT : (voice.error ? "#f87171" : TEXT_DIM),lineHeight:1.4}}>
+              {voice.listening ? "Слухаю… Скажіть, наприклад: «Іра, завтра о десятій»" : (voice.error || voiceMsg)}
+            </div>
+          )}
           <div style={{...GRID(1,6),marginTop:10}}>
             <button onClick={()=>{setSelStudent({id:"new",name:"",phone:""});setNewName(q.length>1&&!qDigits?search.trim():"");setNewPhone(qDigits.length>=9?search.trim():"");setSearch("");}}
               style={BTN({color:OKC,border:`1.5px solid ${OKC}55`,background:`${OKC}14`})}>
               <span style={{fontSize:18,lineHeight:1}}>+</span><span>{q.length>1 && !qDigits ? `Додати «${search.trim()}»` : "Новий учень"}</span>
             </button>
-            {filtered.map(s => {
+            {(voiceMatches || filtered).map(s => {
               const on = selStudent?.id === s.id;
               return (
-                <button key={s.id} data-testid={`nb-student-${s.id}`} onClick={()=>{setSelStudent(s);setPhone(s.phone);setSearch("");next();}}
+                <button key={s.id} data-testid={`nb-student-${s.id}`} onClick={()=>{
+                  // Вибір з кількох за голосовою командою — дату й час беремо з команди, але без автозапису
+                  if (voiceMatches && voiceIntent) { applyVoice(s, voiceIntent, false); return; }
+                  setSelStudent(s);setPhone(s.phone);setSearch("");next();}}
                   style={BTN({justifyContent:"space-between",textAlign:"left",...(on && {border:`1.5px solid ${SELC}`,background:`${SELC}1f`})})}>
                   <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{s.name}</span>
                   <span style={{fontSize:12,color:TEXT_FAINT,fontWeight:600,whiteSpace:"nowrap"}}>{s.phone}</span>
@@ -2082,6 +2175,10 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
 
           <div style={{flex:1,minHeight:0,overflowY:"auto",WebkitOverflowScrolling:"touch",scrollbarWidth:"none",padding:"14px 14px 4px"}}>
             {repeatCard}
+            {/* Підказка голосового запису на наступних кроках (на кроці «Учень» — під пошуком) */}
+            {curStep.k !== "cl" && voiceMsg && (
+              <div data-testid="nb-voice-note" style={{fontSize:12,color:TEXT_DIM,marginBottom:10,lineHeight:1.4}}>🎙 {voiceMsg}</div>
+            )}
             {body()}
           </div>
 
