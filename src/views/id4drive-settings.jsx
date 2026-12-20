@@ -458,6 +458,22 @@ select{color-scheme:${isKava?"light":"dark"}}
   const [openSecs, setOpenSecs] = useState({});
   const [showHint, setShowHint] = useState(false);
 
+  // ── оцінки уроків від учнів (приватні: bookings/{uid}/{id}/rating + ratingComment) ──
+  const [lessonRatings, setLessonRatings] = useState([]);
+  const [showAllRatings, setShowAllRatings] = useState(false);
+  useEffect(() => {
+    get(ref(db, "bookings")).then(snap => {
+      const list = [];
+      Object.entries(snap.val() || {}).forEach(([uid, userBks]) => {
+        Object.entries(userBks || {}).forEach(([id, b]) => {
+          if (b && (Number(b.rating) >= 1 || b.ratingComment)) list.push({ id, uid, ...b });
+        });
+      });
+      list.sort((a, b) => `${b.date || ""} ${b.time || ""}`.localeCompare(`${a.date || ""} ${a.time || ""}`));
+      setLessonRatings(list);
+    }).catch(dbFail("settings:lessonRatings"));
+  }, []);
+
   // ── відгуки учнів ────────────────────────────────────────────
   const [reviews, setReviews] = useState([]);
   useEffect(() => {
@@ -1101,6 +1117,37 @@ select{color-scheme:${isKava?"light":"dark"}}
             <NumInput compact value={settings.googleReviewAfter ?? 5} onChange={v=>upd("googleReviewAfter",v)} min={1} max={40} suffix=" ур."/>
           </Row>
           <div style={{height:10}}/>
+          {/* Оцінки уроків — бачить лише інструктор, на сайт не потрапляють */}
+          <div style={{fontSize:9,color:"#fff",letterSpacing:1,textTransform:"uppercase",marginBottom:8,textAlign:"center"}}>Оцінки уроків (бачите лише ви)</div>
+          {lessonRatings.length === 0 ? (
+            <div data-testid="lesson-ratings-empty" style={{textAlign:"center",padding:"12px",color:DIM,fontSize:12}}>Поки що учні не оцінювали уроки</div>
+          ) : (
+            <>
+              {lessonRatings.length > 0 && (() => {
+                const rated = lessonRatings.filter(x => Number(x.rating) >= 1);
+                const avg = rated.length ? (rated.reduce((s, x) => s + Number(x.rating), 0) / rated.length) : 0;
+                return rated.length > 0 && (
+                  <div style={{textAlign:"center",fontSize:12,color:DIM,marginBottom:8}}>Середня оцінка <b style={{color:GOLD}}>{avg.toFixed(1)}</b> з 5 · {rated.length} {rated.length === 1 ? "урок" : "уроків"}</div>
+                );
+              })()}
+              {(showAllRatings ? lessonRatings : lessonRatings.slice(0, 10)).map(x => (
+                <div key={`${x.uid}_${x.id}`} data-testid="lesson-rating" style={{padding:"9px 12px",borderRadius:RAD.sm,marginBottom:6,background:SURF_LO,boxShadow:SI}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+                    <div style={{fontSize:12,fontWeight:800,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.studentName || x.name || "Учень"}</div>
+                    <div style={{color:GOLD,fontSize:12,letterSpacing:1,flexShrink:0}}>{Number(x.rating) >= 1 ? "★".repeat(Math.min(5, Number(x.rating))) + "☆".repeat(5 - Math.min(5, Number(x.rating))) : ""}</div>
+                  </div>
+                  {x.ratingComment && <div style={{fontSize:12,color:DIM,lineHeight:1.5,marginTop:4,wordBreak:"break-word"}}>{x.ratingComment}</div>}
+                  <div style={{fontSize:10,color:FAINT,marginTop:4}}>Урок {x.date ? new Date(`${x.date}T00:00:00`).toLocaleDateString("uk-UA") : ""}{x.time ? ` о ${x.time}` : ""}</div>
+                </div>
+              ))}
+              {lessonRatings.length > 10 && (
+                <button onClick={() => setShowAllRatings(v => !v)} style={{width:"100%",padding:"8px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:700,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,boxShadow:SO,marginBottom:10}}>
+                  {showAllRatings ? "Сховати" : `Показати всі (${lessonRatings.length})`}
+                </button>
+              )}
+            </>
+          )}
+          <div style={{fontSize:9,color:"#fff",letterSpacing:1,textTransform:"uppercase",margin:"12px 0 8px",textAlign:"center"}}>Відгуки на сайті</div>
           {showHint && <Info color={GOLD} title="Відгуки учнів" text="Учні лишають відгук автоматично після завершеного уроку. Відгук одразу зʼявляється на сайті — сховати можна кнопкою нижче, видалити не можна."/>}
           {reviews.length === 0 ? (
             <div style={{textAlign:"center",padding:"24px 12px",color:DIM,fontSize:12}}>Поки що немає відгуків</div>

@@ -894,6 +894,18 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
           <AttendanceRow booking={booking} bookings={bookings}/>
 
           {/* Ціна/час — синя колірна картка (редагувати + дата/час/ціна разом) */}
+          {(Number(booking.rating) >= 1 || booking.ratingComment) && (
+            <div data-testid="student-rating" style={{
+              margin:"12px 14px 0",padding:"10px 14px",borderRadius:RAD.md,
+              background:`${GOLD}14`,border:`1px solid ${GOLD}4d`,
+            }}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom: booking.ratingComment ? 3 : 0}}>
+                <div style={{fontSize:10,fontWeight:700,letterSpacing:.5,color:GOLD}}>⭐ Оцінка уроку від учня (бачите лише ви)</div>
+                {Number(booking.rating) >= 1 && <div style={{color:GOLD,fontSize:13,letterSpacing:1}}>{"★".repeat(Math.min(5, Number(booking.rating)))}{"☆".repeat(5 - Math.min(5, Number(booking.rating)))}</div>}
+              </div>
+              {booking.ratingComment && <div style={{fontSize:13,color:TEXT,lineHeight:1.4,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{booking.ratingComment}</div>}
+            </div>
+          )}
           {booking.studentNote && (
             <div style={{
               margin:"12px 14px 0",padding:"10px 14px",borderRadius:RAD.md,
