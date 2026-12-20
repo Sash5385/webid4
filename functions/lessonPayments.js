@@ -139,7 +139,68 @@ function parseLessonRef(ref) {
   return m ? { uid: m[1], bookingId: m[2] } : null;
 }
 
+// ─── Пакети уроків ───────────────────────────────────────────────
+// Розміри — кратні 5 год (5, 10, 15, … без верхньої межі), ціну кожного пакета інструктор вписує сам:
+// admin_settings/payments/packages = { h5: { price }, h10: { price }, h40: { price }, ... }.
+// Ціна 0 / порожньо — не продається.
+// Куплений пакет: lessonPackages/{uid}/{invoiceId} = { hours, hoursLeft, amount, paidAt, status, uses:{bookingId:hours} }.
+// Пакет іде на будь-який урок; списується, коли настає час оплати (за notifyHours до уроку).
+const PACKAGE_STEP = 5;
+
+function packageOffers(rawPackages) {
+  const p = rawPackages && typeof rawPackages === "object" ? rawPackages : {};
+  return Object.keys(p)
+    .map((id) => {
+      const m = /^h(\d+)$/.exec(id);
+      const hours = m ? Number(m[1]) : 0;
+      return { id, hours, price: Math.round(Number(p[id]?.price) || 0) };
+    })
+    .filter((o) => o.hours > 0 && o.hours % PACKAGE_STEP === 0 && o.hours <= 10000 && o.price > 0)
+    .sort((a, b) => a.hours - b.hours);
+}
+
+// Пакет, з якого списати урок: найстаріший активний, де вистачає годин.
+function pickPackage(balances, hoursNeeded) {
+  const need = Number(hoursNeeded) || 1;
+  return Object.entries(balances || {})
+    .map(([id, b]) => ({ id, ...(b || {}) }))
+    .filter((b) => b.status === "active" && (Number(b.hoursLeft) || 0) + 1e-9 >= need)
+    .sort((a, b) => (a.paidAt || 0) - (b.paidAt || 0))[0] || null;
+}
+
+const bookingHours = (b) => Number(b?.durationHours) || (b?.durMin ? b.durMin / 60 : 1);
+
+// Чи повертати години в пакет, коли урок, оплачений пакетом, скасовано.
+function packageHoursBack(b, lessonMs, rawSettings) {
+  if (!b || b.payment?.method !== "package" || b.payment?.status !== "paid") return false;
+  if (b.cancelledBy === "admin") return true;
+  if (b.cancelledBy === "student") return refundDueOnStudentCancel(lessonMs, Number(b.cancelledAt) || Date.now(), rawSettings);
+  return false;
+}
+
+// Частка до повернення за пакет (пропорційно невикористаним годинам), ₴.
+function packageRefundAmount(pkg) {
+  const hours = Number(pkg?.hours) || 0, left = Number(pkg?.hoursLeft) || 0, amount = Number(pkg?.amount) || 0;
+  if (!hours || left <= 0 || amount <= 0) return 0;
+  return Math.floor((amount * Math.min(left, hours)) / hours);
+}
+
+// reference рахунку на пакет: "id4pkg|<uid>|<h10>"
+function buildPackageRef(uid, packageId) { return `id4pkg|${uid}|${packageId}`; }
+function parsePackageRef(ref) {
+  const m = /^id4pkg\|([^|]+)\|(h\d+)$/.exec(String(ref || ""));
+  return m ? { uid: m[1], packageId: m[2] } : null;
+}
+
 module.exports = {
+  PACKAGE_STEP,
+  packageOffers,
+  pickPackage,
+  bookingHours,
+  packageHoursBack,
+  packageRefundAmount,
+  buildPackageRef,
+  parsePackageRef,
   DEFAULT_SETTINGS,
   normalizeSettings,
   bookingTotal,

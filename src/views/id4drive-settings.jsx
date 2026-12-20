@@ -12,7 +12,7 @@ import { createT } from "../lang";
 import { useMosaicSwitch, MosaicOverlay } from "../mosaic";
 import { dbFail } from "../errorReporter.js";
 import { SecIcon, SETTINGS_GROUPS, useSettingsGroup } from "../settingsBar.jsx";
-import { PaidCancelledList } from "./lessonPayment.jsx";
+import { PaidCancelledList, PackagesEditor, StudentPackagesList } from "./lessonPayment.jsx";
 
 const DAY_NAMES = ["Пн","Вт","Ср","Чт","Пт","Сб","Нд"];
 
@@ -977,6 +977,8 @@ select{color-scheme:${isKava?"light":"dark"}}
             <Row compact color={svColor(pay.testAmount === true)} label="Тестовий режим: рахунок на 1 ₴" hint="Перевірити зв'язку з банком на своїй картці" last>
               <Toggle color={svColor(pay.testAmount === true)} on={pay.testAmount === true} onChange={v=>updPay("testAmount", v)}/>
             </Row>
+            <PackagesEditor pay={pay} updPay={updPay}/>
+            <StudentPackagesList/>
             <PaidCancelledList/>
           </div>
         );

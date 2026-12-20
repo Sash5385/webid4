@@ -14,6 +14,7 @@ const STATUS = {
   refund_requested: { label: "Повернення в обробці", tone: "BLUE"  },
   refunded:         { label: "Кошти повернено",     tone: "BLUE"  },
   transferred:      { label: "Оплату перенесено",   tone: "BLUE"  },
+  returned_to_package: { label: "Години повернено в пакет", tone: "BLUE" },
 };
 
 const fmtDT = (ms) => ms ? new Date(ms).toLocaleString("uk", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
@@ -72,12 +73,13 @@ export function BookingPaymentBox({ booking, settings }) {
       background: `color-mix(in srgb, ${color} 14%, ${BG_DEEP})`, border: `1px solid color-mix(in srgb, ${color} 40%, transparent)`,
     }}>
       <div style={{ fontWeight: 800, color }}>💳 {st ? st.label : (booking.noPayment ? "Без онлайн-оплати" : "Онлайн-оплата")}
-        {pay?.status === "paid" && pay.paidAmount ? ` · ${pay.paidAmount} ₴` : ""}
+        {pay?.status === "paid" && pay.method === "package" ? ` · з пакета ${pay.packageHours || ""} год` : pay?.status === "paid" && pay.paidAmount ? ` · ${pay.paidAmount} ₴` : ""}
       </div>
       {pay?.status === "awaiting" && pay.deadlineAt && <div style={{ color: DIM }}>Оплатити до {fmtDT(pay.deadlineAt)}</div>}
       {pay?.status === "paid" && pay.paidAt && <div style={{ color: DIM }}>{fmtDT(pay.paidAt)}</div>}
       {pay?.refundError && <div style={{ color: theme.RED }}>Банк: {pay.refundError}</div>}
-      {pay?.status === "paid" && pay.invoiceId && <RefundButton uid={uid} bookingId={bookingId} amount={pay.paidAmount}/>}
+      {pay?.extraPaidInvoiceId && <div style={{ color: theme.RED }}>Подвійна оплата {pay.extraPaidAmount || ""} ₴ — поверніть у кабінеті monobank</div>}
+      {pay?.status === "paid" && pay.invoiceId && pay.method !== "package" && <RefundButton uid={uid} bookingId={bookingId} amount={pay.paidAmount}/>}
       {pay?.status !== "paid" && enabled && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, color: DIM, cursor: "pointer" }}>
           <input type="checkbox" data-testid="lp-exempt" checked={booking.noPayment === true} onChange={toggleExempt}/>
@@ -100,7 +102,7 @@ export function PaidCancelledList() {
         if (!list || typeof list !== "object") return;
         Object.entries(list).forEach(([id, b]) => {
           const p = b?.payment;
-          if (b?.status === "cancelled" && p && (p.status === "paid" || p.status === "refund_requested")) out.push({ uid, id, b });
+          if (b?.status === "cancelled" && p && p.method !== "package" && (p.status === "paid" || p.status === "refund_requested")) out.push({ uid, id, b });
         });
       });
       out.sort((x, y) => String(y.b.date).localeCompare(String(x.b.date)));
@@ -118,6 +120,108 @@ export function PaidCancelledList() {
           {b.payment.status === "refund_requested"
             ? <div style={{ color: DIM }}>Повернення в обробці</div>
             : <RefundButton uid={uid} bookingId={id} amount={b.payment.paidAmount}/>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── Пакети уроків ───────────────────────────────────────────────
+// Розміри кратні 5 год без верхньої межі; ціну кожного інструктор вписує сам (0 — не продається).
+// Зберігається в admin_settings/payments/packages = { h5:{price}, h10:{price}, ... }.
+export function PackagesEditor({ pay, updPay }) {
+  const { DIM, TEXT, GOLD, GREEN, RED, BG_DEEP, SURF_LO, SI } = useContext(ThemeContext);
+  // Поки нічого не налаштовано — показуємо 5–30 год без ціни (не продаються, доки не впишеш ціну)
+  const pk = pay?.packages && typeof pay.packages === "object" ? pay.packages
+    : Object.fromEntries([5, 10, 15, 20, 25, 30].map(h => [`h${h}`, { price: 0 }]));
+  const sizes = Object.keys(pk).map(k => Number((/^h(\d+)$/.exec(k) || [])[1])).filter(h => h > 0 && h % 5 === 0).sort((a, b) => a - b);
+  const setPrice = (h, price) => updPay("packages", { ...pk, [`h${h}`]: { price: Math.max(0, Math.round(Number(price) || 0)) } });
+  const removeSize = (h) => { const n = { ...pk }; delete n[`h${h}`]; updPay("packages", n); };
+  const addSize = () => { const h = (sizes[sizes.length - 1] || 0) + 5; updPay("packages", { ...pk, [`h${h}`]: { price: 0 } }); };
+  return (
+    <div style={{ marginTop: 12 }} data-testid="lp-packages">
+      <div style={{ fontSize: 12, fontWeight: 800, color: GOLD }}>Пакети уроків</div>
+      <div style={{ fontSize: 11, color: DIM, margin: "2px 0 8px" }}>Учень купує години наперед, уроки списуються з пакета замість оплати кожного. Ціна 0 — пакет не продається.</div>
+      {sizes.map(h => (
+        <div key={h} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 5 }}>
+          <span style={{ fontSize: 13, fontWeight: 800, color: TEXT, minWidth: 54 }}>{h} год</span>
+          <input type="number" inputMode="numeric" min="0" step="50" value={pk[`h${h}`]?.price || ""} placeholder="Ціна, ₴"
+            data-testid={`lp-pkg-price-${h}`} onChange={e => setPrice(h, e.target.value)}
+            style={{ flex: 1, minWidth: 0, padding: "7px 10px", borderRadius: RAD.sm, border: "none", outline: "none", boxShadow: SI,
+              background: `linear-gradient(145deg,${BG_DEEP},${SURF_LO})`, color: TEXT, fontSize: 13, fontWeight: 700, fontFamily: "inherit", boxSizing: "border-box" }}/>
+          <span style={{ fontSize: 12, color: DIM }}>₴</span>
+          <button onClick={() => removeSize(h)} aria-label={`Прибрати пакет ${h} год`} style={{ background: "none", border: "none", cursor: "pointer", color: RED, fontSize: 18, lineHeight: 1, padding: "0 4px" }}>×</button>
+        </div>
+      ))}
+      <button data-testid="lp-pkg-add" onClick={addSize} style={{ width: "100%", padding: "9px", borderRadius: RAD.md, border: `1px dashed ${GREEN}88`, cursor: "pointer",
+        background: "transparent", color: GREEN, fontSize: 12, fontWeight: 700, fontFamily: "inherit", marginTop: 2 }}>+ Пакет на {(sizes[sizes.length - 1] || 0) + 5} год</button>
+    </div>
+  );
+}
+
+// Залишки куплених пакетів по учнях (lessonPackages/{uid}/{id}): корекція ±1 год і повернення за невикористані години.
+export function StudentPackagesList() {
+  const { DIM, TEXT, GOLD, RED } = useContext(ThemeContext);
+  const [rows, setRows] = useState([]);
+  const [names, setNames] = useState({});
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    const r = ref(db, "lessonPackages");
+    const h = onValue(r, (snap) => {
+      const out = [];
+      Object.entries(snap.val() || {}).forEach(([uid, list]) => Object.entries(list || {}).forEach(([id, p]) => {
+        if (p && typeof p === "object") out.push({ uid, id, p });
+      }));
+      out.sort((a, b) => (b.p.paidAt || 0) - (a.p.paidAt || 0));
+      setRows(out);
+    }, dbFail("lessonPayment:packages"));
+    return () => off(r, "value", h);
+  }, []);
+  useEffect(() => {
+    const uids = [...new Set(rows.map(r => r.uid))].filter(u => !(u in names));
+    if (!uids.length) return;
+    Promise.all(uids.map(u => new Promise(res => onValue(ref(db, `users/${u}/profile/name`), s => res([u, s.val()]), () => res([u, null]), { onlyOnce: true }))))
+      .then(list => setNames(n => ({ ...n, ...Object.fromEntries(list) })));
+  }, [rows, names]);
+  const adjust = (uid, id, p, d) => update(ref(db, `lessonPackages/${uid}/${id}`), { hoursLeft: Math.max(0, (Number(p.hoursLeft) || 0) + d) })
+    .catch(dbFail("lessonPayment:adjust"));
+  const refund = async (uid, id) => {
+    if (busy !== `ask-${id}`) { setBusy(`ask-${id}`); return; }
+    setBusy(id); setErr("");
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const r = await fetch("/api/lesson-refund", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ uid, packageId: id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) setErr(j.error || `Помилка ${r.status}`);
+    } catch (e) { setErr(String(e?.message || e)); }
+    setBusy("");
+  };
+  if (!rows.length) return null;
+  const small = (c) => ({ fontSize: 11, fontWeight: 800, padding: "4px 8px", borderRadius: RAD.xs, border: "none", cursor: "pointer", fontFamily: "inherit", color: c, background: `${c}1f` });
+  const stLabel = { active: "", refund_requested: " · повернення в обробці", refunded: " · повернено" };
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ fontSize: 12, fontWeight: 800, color: GOLD, marginBottom: 6 }}>Куплені пакети</div>
+      {err && <div style={{ fontSize: 11, color: RED, marginBottom: 6 }}>{err}</div>}
+      {rows.map(({ uid, id, p }) => (
+        <div key={uid + id} style={{ padding: "8px 0", borderTop: "1px solid rgba(127,127,127,0.18)", fontSize: 12, color: TEXT }}>
+          <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {names[uid] || "Учень"} · {p.hoursLeft ?? 0} з {p.hours} год · {p.amount || 0} ₴{stLabel[p.status] || ""}
+          </div>
+          {p.status === "active" && (
+            <div style={{ display: "flex", gap: 6, marginTop: 5, flexWrap: "wrap", alignItems: "center" }}>
+              <button style={small(DIM)} onClick={() => adjust(uid, id, p, -1)}>−1 год</button>
+              <button style={small(DIM)} onClick={() => adjust(uid, id, p, 1)}>+1 год</button>
+              {p.invoiceId && (Number(p.hoursLeft) || 0) > 0 && (
+                <button style={small(RED)} disabled={busy === id} onClick={() => refund(uid, id)}>
+                  {busy === `ask-${id}` ? `Так, повернути ${Math.floor((p.amount || 0) * Math.min(p.hoursLeft, p.hours) / (p.hours || 1))} ₴` : busy === id ? "Надсилаю…" : "Повернути за залишок"}
+                </button>
+              )}
+              {busy === `ask-${id}` && <button style={small(DIM)} onClick={() => setBusy("")}>Ні</button>}
+            </div>
+          )}
+          {p.refundError && <div style={{ color: RED }}>Банк: {p.refundError}</div>}
         </div>
       ))}
     </div>

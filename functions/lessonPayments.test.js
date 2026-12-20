@@ -105,3 +105,40 @@ test("reference рахунку", () => {
   assert.deepStrictEqual(P.parseLessonRef(P.buildLessonRef("abc", "-Nx1")), { uid: "abc", bookingId: "-Nx1" });
   assert.strictEqual(P.parseLessonRef("drivepad|x|month"), null);
 });
+
+test("пакети: продаються лише з ціною, крок 5 год, без верхньої межі", () => {
+  const offers = P.packageOffers({ h45: { price: 20000 }, h5: { price: 3000 }, h10: { price: 0 }, h30: { price: 15000 }, h7: { price: 1 }, x: { price: 5 } });
+  assert.deepStrictEqual(offers.map((o) => o.hours), [5, 30, 45]);
+  assert.strictEqual(offers[0].id, "h5");
+  assert.deepStrictEqual(P.packageOffers(null), []);
+});
+
+test("пакети: списуємо з найстарішого, де вистачає годин", () => {
+  const bal = {
+    a: { status: "active", hoursLeft: 1, paidAt: 1 },
+    b: { status: "active", hoursLeft: 5, paidAt: 2 },
+    c: { status: "active", hoursLeft: 5, paidAt: 3 },
+    d: { status: "refunded", hoursLeft: 10, paidAt: 0 },
+  };
+  assert.strictEqual(P.pickPackage(bal, 1).id, "a");
+  assert.strictEqual(P.pickPackage(bal, 2).id, "b");
+  assert.strictEqual(P.pickPackage(bal, 6), null);
+  assert.strictEqual(P.pickPackage({}, 1), null);
+});
+
+test("пакети: години назад при скасуванні", () => {
+  const paid = { method: "package", status: "paid" };
+  assert.strictEqual(P.packageHoursBack({ cancelledBy: "admin", payment: paid }, LESSON, {}), true);
+  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledAt: LESSON - 30 * H, payment: paid }, LESSON, {}), true);
+  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledAt: LESSON - 10 * H, payment: paid }, LESSON, {}), false);
+  assert.strictEqual(P.packageHoursBack({ cancelledBy: "reschedule", payment: paid }, LESSON, {}), false);
+  assert.strictEqual(P.packageHoursBack({ cancelledBy: "admin", payment: { method: "monobank", status: "paid" } }, LESSON, {}), false);
+});
+
+test("пакети: повернення пропорційно залишку", () => {
+  assert.strictEqual(P.packageRefundAmount({ hours: 10, hoursLeft: 10, amount: 5000 }), 5000);
+  assert.strictEqual(P.packageRefundAmount({ hours: 10, hoursLeft: 3, amount: 5000 }), 1500);
+  assert.strictEqual(P.packageRefundAmount({ hours: 10, hoursLeft: 0, amount: 5000 }), 0);
+  assert.deepStrictEqual(P.parsePackageRef(P.buildPackageRef("u1", "h10")), { uid: "u1", packageId: "h10" });
+  assert.strictEqual(P.parsePackageRef("id4|u1|x"), null);
+});
