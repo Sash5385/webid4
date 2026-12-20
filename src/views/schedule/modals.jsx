@@ -10,6 +10,7 @@ import { useFX } from "../../ui";
 import { useWizardKit, WizardHeader } from "../../wizardKit.jsx";
 import { TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
 import { effectivePrice, computeBookingPrice } from "./bookingPrice.js";
+import { BookingPaymentBox } from "../lessonPayment.jsx";
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -922,6 +923,9 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
                 : `⚠️ Ціну не вдалося перевірити автоматично (${booking.priceCheckReason || "?"}) — перевірте вручну.`}
             </div>
           )}
+
+          {/* Онлайн-оплата уроку (Monobank): стан, повернення, звільнення від оплати */}
+          <BookingPaymentBox booking={booking} settings={settings}/>
 
           {/* Мітка — booking.tag/tagManual, якщо ручна; інакше показуємо автотег
               (за порядком уроку/сумою боргу), рахований у батьківському компоненті. */}
