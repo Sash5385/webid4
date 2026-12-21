@@ -944,15 +944,31 @@ select{color-scheme:${isKava?"light":"dark"}}
       case "onlinepay": {
         // Онлайн-оплата уроків (Monobank). Зберігається в admin_settings/payments, логіка — functions/lessonPayments.js
         const pay = settings.payments || {};
-        const updPay = (k, v) => upd("payments", { ...pay, [k]: v, ...(k === "enabled" && v && !pay.enabled ? { enabledAt: Date.now() } : {}) });
+        const updPay = (k, v) => upd("payments", { ...pay, [k]: v });
+        // Режим оплати; enabled лишаємо для сумісності (true — режим не «вимкнено»)
+        const payMode = ["off","optional","required"].includes(pay.mode) ? pay.mode : (pay.enabled === true ? "required" : "off");
+        const setPayMode = (m) => upd("payments", { ...pay, mode: m, enabled: m !== "off",
+          ...(m !== "off" && payMode === "off" ? { enabledAt: Date.now() } : {}),
+          ...(m === "required" && payMode !== "required" ? { enabledAt: Date.now() } : {}) });
         const n = (v, d) => (typeof v === "number" ? v : d);
         return (
           <div>
             {showHint && <Info color={GOLD} title="Онлайн-оплата уроків"
               text="Учень платить повну ціну кожного уроку окремо через Monobank. За вказаний час до уроку йому приходить сповіщення з кнопкою «Оплатити», потім нагадування. Якщо не оплатив до межі — урок скасовується, слот знову вільний і йде черзі. Записи, зроблені до увімкнення, і твої ручні записи оплати не вимагають. Учень скасував за 24 год і раніше — гроші повертаються автоматично. Пізніше — повертаєш лише після свого підтвердження кнопкою в списку «Скасовані, але оплачені». Якщо скасовуєш ти — так само кнопкою."/>}
-            <Row compact color={svColor(pay.enabled === true)} label="Вимагати онлайн-оплату" hint={pay.enabled && pay.enabledAt ? `Для записів з ${new Date(pay.enabledAt).toLocaleString("uk",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}` : "Потрібен токен Monobank у секретах Firebase (MONOBANK_TOKEN)"}>
-              <Toggle color={svColor(pay.enabled === true)} on={pay.enabled === true} onChange={v=>updPay("enabled", v)}/>
-            </Row>
+            {/* Режим: вимкнено / за бажанням / обов'язково для всіх (старі налаштування: enabled=true — обов'язково) */}
+            <div style={{borderRadius:RAD.sm,padding:"10px",marginBottom:5,background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,boxShadow:SO}}>
+              <div style={{fontSize:12,color:DIM,marginBottom:8}}>Онлайн-оплата</div>
+              <div style={{display:"flex",gap:6,flexWrap:"wrap"}} data-testid="lp-mode">
+                {[["off","Вимкнено"],["optional","За бажанням"],["required","Обов'язково для всіх"]].map(([k,l])=>(
+                  <Chip key={k} label={l} active={payMode===k} onClick={()=>setPayMode(k)}/>
+                ))}
+              </div>
+              <div style={{fontSize:10,color:DIM,opacity:0.8,marginTop:6}}>
+                {payMode==="optional" ? "Учень бачить кнопку «Оплатити» за добу до уроку, без нагадувань і автоскасування."
+                  : payMode==="required" ? `Неоплачений урок скасовується автоматично.${pay.enabledAt ? ` Для записів з ${new Date(pay.enabledAt).toLocaleString("uk",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}.` : ""}`
+                  : "Окремим учням можна зробити оплату обов'язковою в їхній картці (Учні)."}
+              </div>
+            </div>
             <Row compact label="Сповіщення з оплатою" hint="За скільки годин до уроку">
               <NumInput compact value={n(pay.notifyHours, 24)} onChange={v=>updPay("notifyHours", v)} min={2} max={72} suffix={` ${t('hr')}`}/>
             </Row>

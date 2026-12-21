@@ -808,6 +808,22 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   </div>
                 </div>
 
+                {/* Онлайн-оплата обов'язкова саме для цього учня (незалежно від загального режиму в Налаштуваннях) */}
+                <div data-testid="student-pay-required" onClick={()=>onUpdate(s.id,{payRequired:!s.payRequired||null,payRequiredAt:!s.payRequired?Date.now():null})} style={{
+                  display:"flex",alignItems:"center",gap:10,cursor:"pointer",borderRadius:RAD.sm,padding:"10px 13px",
+                  background:s.payRequired?"rgba(251,191,36,0.12)":glow(0.04),
+                  border:s.payRequired?"1px solid rgba(251,191,36,0.4)":`1px solid ${BORDER}`,
+                }}>
+                  <span style={{fontSize:16,lineHeight:1}}>💳</span>
+                  <div style={{flex:1}}>
+                    <div style={{fontSize:12,fontWeight:700,color:s.payRequired?"#fbbf24":TEXT}}>Онлайн-оплата обов'язкова</div>
+                    <div style={{fontSize:10,color:FAINT,marginTop:2}}>{s.payRequired?"Неоплачений урок скасовується (нові записи)":"Як у загальному режимі в Налаштуваннях"}</div>
+                  </div>
+                  <div style={{width:36,height:20,borderRadius:RAD.full,position:"relative",background:s.payRequired?"linear-gradient(145deg,#fbbf24,#d97706)":ink(0.08),transition:"background .2s",flexShrink:0}}>
+                    <div style={{position:"absolute",top:2,left:s.payRequired?18:2,width:16,height:16,borderRadius:RAD.full,background:"#fff",transition:"left .2s"}}/>
+                  </div>
+                </div>
+
                 {/* Filming/video consent */}
                 <div style={{display:"flex",alignItems:"center",gap:10,borderRadius:RAD.sm,padding:"10px 13px",background:glow(0.04),border:`1px solid ${BORDER}`}}>
                   <span style={{fontSize:16,lineHeight:1}}>🎬</span>
@@ -1026,7 +1042,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
           id:uid, name:p.name||u.name||"Учень", phone:p.phone||u.phone||"", email:p.email||u.email||"",
           type:p.type||u.type||"private",
           hours:u.hours||0, hoursOffset:u.hoursOffset||0,
-          discount:u.discount||0, customPrice:u.customPrice??null, notes:u.notes||"", blocked:u.blocked||false, isVip:u.isVip||false,
+          discount:u.discount||0, customPrice:u.customPrice??null, notes:u.notes||"", blocked:u.blocked||false, isVip:u.isVip||false, payRequired:u.payRequired===true,
           noIntervalLimit:u.noIntervalLimit||false,
           filmingConsent:p.filmingConsent,
           // хвилин від останнього оновлення календаря учня (рахуємо тут, а не під час рендеру)
