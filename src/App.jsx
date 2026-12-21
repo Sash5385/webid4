@@ -2,6 +2,7 @@ import { RAD } from "./radius.js";
 import React, { useState, useEffect, useRef, lazy, Suspense, createContext, useContext } from "react";
 import { ref, onValue, update, remove, get } from "firebase/database";
 import { db, registerAdminFCM, onAdminForegroundMessage } from "./firebase";
+import { cacheGet, cacheSet, isDbConnected, wasDbEverConnected, onDbConnected, markOfflineBookingChanges, mergeOverCache, OfflineBadge } from "./offline";
 import { useAdminAuth, LoginScreen } from "./AdminAuth";
 import { useAppUpdate } from "./hooks/useAppUpdate"
 import { setGlobalLang, createT } from "./lang";
@@ -588,6 +589,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
           <span style={{color:theme.GOLD,fontWeight:700,marginRight:6}}>💡</span>{instruction}
         </div>
       )}
+      <OfflineBadge/>
     </div>
   );
 }
@@ -896,23 +898,26 @@ export default function App() {
   // Sync services from admin_data/services → settings.services (source of truth for colors)
   useEffect(() => {
     if (!adminUser) return;
-    return onValue(ref(db, "admin_data/services"), snap => {
-      const arr = snap.val();
+    let gotLive = false;
+    const apply = arr => {
       if (Array.isArray(arr) && arr.length > 0) {
         setSettings(s => ({ ...s, services: arr }));
       }
+    };
+    cacheGet("services").then(c => { if (!gotLive) apply(c); });
+    return onValue(ref(db, "admin_data/services"), snap => {
+      gotLive = true;
+      const arr = snap.val();
+      if (isDbConnected()) cacheSet("services", arr);
+      apply(arr);
     });
   }, [adminUser]);
 
   // Load settings from Firebase on login
   useEffect(() => {
     if (!adminUser) { setSettingsLoaded(false); return; }
-    Promise.all([
-      get(ref(db, 'admin_settings')),
-      // Номер картки переїжджає в закритий вузол admin_data/paymentCard (admin_settings читається без входу)
-      get(ref(db, 'admin_data/paymentCard')).then(s => s.val()).catch(() => null),
-    ]).then(([snap, card]) => {
-      const d = snap.val() ? { ...snap.val(), ...(card ? { paymentCard: card } : {}) } : (card ? { paymentCard: card } : null);
+    let done = false, cancelled = false;
+    const applySettings = (d) => {
       if (d) {
         const { services: _ignoredServices, ...dRest } = d;
         setSettings(s => ({
@@ -936,8 +941,30 @@ export default function App() {
           dateOverrides: Array.isArray(d.dateOverrides)  ? d.dateOverrides : s.dateOverrides,
         }));
       }
+    };
+    const load = () => Promise.all([
+      get(ref(db, 'admin_settings')),
+      // Номер картки переїжджає в закритий вузол admin_data/paymentCard (admin_settings читається без входу)
+      get(ref(db, 'admin_data/paymentCard')).then(s => s.val()).catch(() => null),
+    ]).then(([snap, card]) => {
+      const d = snap.val() ? { ...snap.val(), ...(card ? { paymentCard: card } : {}) } : (card ? { paymentCard: card } : null);
+      if (cancelled) return;
+      done = true;
+      applySettings(d);
+      if (d) { const { paymentCard: _pc, ...toCache } = d; cacheSet("admin_settings", toCache); }
       setSettingsLoaded(true);
-    }).catch(() => setSettingsLoaded(true));
+    }).catch(() => {
+      // Без мережі: показуємо збережені налаштування, але НЕ вмикаємо синхронізацію —
+      // інакше старі/типові значення затерли б справжні на сервері. Довантажимо, коли з'явиться мережа.
+      cacheGet("admin_settings").then(c => { if (!done && !cancelled && c) applySettings(c); });
+    });
+    load();
+    // Якщо сервер мовчить (немає мережі) — через 3 с показуємо збережену копію
+    const fallbackT = setTimeout(() => {
+      if (!done) cacheGet("admin_settings").then(c => { if (!done && !cancelled && c) applySettings(c); });
+    }, 3000);
+    const offConn = onDbConnected(() => { if (!done) load(); });
+    return () => { cancelled = true; clearTimeout(fallbackT); offConn(); };
   }, [adminUser]);
 
   // Sync all settings to Firebase (guarded until load completes to avoid overwriting with defaults)
@@ -1053,8 +1080,20 @@ export default function App() {
       moveSaveTimers.current = {};
       return;
     }
-    return onValue(ref(db, "bookings"), snap => {
-      const data = snap.val();
+    // Офлайн: спершу збережена копія з телефону, потім живі дані
+    let gotLive = false, base = null, prevData = null;
+    cacheGet("bookings").then(c => {
+      if (gotLive || !c) return;
+      base = c; prevData = c;
+      processBookingsSnap(c);
+    });
+    const unsubB = onValue(ref(db, "bookings"), snap => {
+      let data = snap.val();
+      const live = isDbConnected();
+      if (!live && !wasDbEverConnected() && base) data = mergeOverCache(base, data);
+      if (!live) markOfflineBookingChanges(prevData, data);
+      prevData = data; gotLive = true;
+      if (live) cacheSet("bookings", data);
       processBookingsSnap(data);
       const readAt = parseInt(localStorage.getItem("journal_read_at") || "0", 10);
       if (readAt && data) {
@@ -1068,6 +1107,7 @@ export default function App() {
         setJournalUnreadBookings(cnt);
       }
     });
+    return unsubB;
   }, [adminUser, processBookingsSnap]);
 
   // Нові реєстрації учнів — окремий лічильник бейджа "Журнал", щоб адмін
