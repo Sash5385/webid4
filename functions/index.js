@@ -1268,6 +1268,7 @@ exports.sendLessonReminders = onSchedule(
 
       if (!Object.keys(bookingsObj).length) continue;
 
+      let payUser; // читаємо ліниво, лише коли дійшло до 24-год нагадування
       for (const [bookingId, b] of Object.entries(bookingsObj)) {
         if (!b || b.status === "cancelled" || b.cancelledBy) continue;
         if (b.source === "finddrive") continue; // нагадування клієнту FindDrive шле сам FindDrive
@@ -1287,7 +1288,8 @@ exports.sendLessonReminders = onSchedule(
         const confirmUrl = `https://id4drive.pro/cabinet/bookings?confirm=${encodeURIComponent(bookingId)}`;
 
         // 24г нагадування (вікно 23–24г, не в тихі години)
-        const payPending = LP.requiresPayment(uid, b, paySettings) && b.payment?.status !== "paid";
+        if (payUser === undefined) payUser = await readPayUser(uid);
+        const payPending = LP.requiresPayment(uid, b, paySettings, payUser) && b.payment?.status !== "paid";
         if (!sent.r24 && !payPending && !(kyivHour >= 23 || kyivHour < 6)
             && diffMs >= 23 * 3600000 && diffMs <= 24 * 3600000) {
           // Позначаємо "відправлено" лише якщо push реально дійшов — інакше
@@ -2011,6 +2013,15 @@ const MONO_API = "https://api.monobank.ua/api/merchant";
 const MONO_WEBHOOK_URL = "https://europe-west1-id4drive-booking-44182.cloudfunctions.net/monobankLessonCallback";
 const CLIENT_BOOKINGS_URL = "https://id4drive.pro/cabinet/bookings";
 
+// Персональне «оплата обов'язкова» для учня (users/{uid}/payRequired, payRequiredAt)
+async function readPayUser(uid) {
+  const [r, at] = await Promise.all([
+    db.ref(`users/${uid}/payRequired`).get().catch(() => null),
+    db.ref(`users/${uid}/payRequiredAt`).get().catch(() => null),
+  ]);
+  return { payRequired: r?.val() === true, payRequiredAt: at?.val() || 0 };
+}
+
 async function readPaymentSettings() {
   const snap = await db.ref("admin_settings/payments").get().catch(() => null);
   return LP.normalizeSettings(snap?.val());
@@ -2107,7 +2118,7 @@ exports.createLessonInvoice = onRequest(
       // Купівля пакета уроків
       if (body.packageId != null) {
         const settings = await readPaymentSettings();
-        if (!settings.enabled) { res.status(409).json({ ok: false, error: "not-required" }); return; }
+        if (!settings.enabled && !(await readPayUser(uid)).payRequired) { res.status(409).json({ ok: false, error: "not-required" }); return; }
         const offer = LP.packageOffers((await db.ref("admin_settings/payments/packages").get()).val())
           .find((o) => o.id === String(body.packageId));
         if (!offer) { res.status(404).json({ ok: false, error: "no-package" }); return; }
@@ -2148,7 +2159,7 @@ exports.createLessonInvoice = onRequest(
       const settings = await readPaymentSettings();
       const now = Date.now();
       const lessonMs = kyivLocalToMs(b.date, b.time);
-      const check = LP.canStartPayment(uid, b, lessonMs, now, settings);
+      const check = LP.canStartPayment(uid, b, lessonMs, now, settings, await readPayUser(uid));
       if (!check.ok) { res.status(409).json({ ok: false, error: check.reason }); return; }
 
       // Діючий рахунок — віддаємо той самий (повторний тап, оновлення сторінки)
@@ -2352,13 +2363,15 @@ exports.processLessonPayments = onSchedule(
   { schedule: "every 5 minutes", region: "europe-west1", secrets: [MONOBANK_TOKEN], timeoutSeconds: 300 },
   async () => {
     const settings = await readPaymentSettings();
-    if (!settings.enabled) return;
     const now = Date.now();
     const activeSnap = await db.ref("activeStudents").get();
     const uids = activeSnap.exists() ? Object.keys(activeSnap.val()) : [];
 
     for (const uid of uids) {
       if (uid === "admin" || uid === "personal") continue;
+      // Загальний режим вимкнено — працюємо лише з учнями, яким оплату зроблено обов'язковою персонально
+      const payUser = await readPayUser(uid);
+      if (!settings.enabled && !payUser.payRequired) continue;
       const all = (await db.ref(`bookings/${uid}`).get()).val() || {};
       for (const [bookingId, b] of Object.entries(all)) {
         if (!b || typeof b !== "object") continue;
@@ -2399,7 +2412,7 @@ exports.processLessonPayments = onSchedule(
 
           if (!b.date || !b.time) continue;
           const lessonMs = kyivLocalToMs(b.date, b.time);
-          const { action, deadlineMs } = LP.planPaymentAction(uid, b, lessonMs, now, settings);
+          const { action, deadlineMs, mode } = LP.planPaymentAction(uid, b, lessonMs, now, settings, payUser);
           // Настав час оплати (або учень уже отримав рахунок і потім купив пакет) — спершу пробуємо пакет
           const awaitingOpen = !action && b.payment?.status === "awaiting" && deadlineMs && now < deadlineMs;
           if ((action || awaitingOpen) && await payFromPackage(uid, bookingId, b)) continue;
@@ -2409,11 +2422,14 @@ exports.processLessonPayments = onSchedule(
           const payUrl = `${CLIENT_BOOKINGS_URL}?pay=${encodeURIComponent(bookingId)}`;
 
           if (action === "notify" || action === "remind") {
-            const title = action === "notify" ? "💳 Оплатіть урок" : "⏰ Урок ще не оплачено";
-            const text = `${when} · ${total} ₴. Оплатіть до ${fmtKyivTime(deadlineMs)}, інакше урок скасується.`;
+            const optional = mode === "optional";
+            const title = optional ? "🚗 Урок завтра — можна оплатити онлайн" : action === "notify" ? "💳 Оплатіть урок" : "⏰ Урок ще не оплачено";
+            const text = optional
+              ? `${when} · ${total} ₴. Оплатити онлайн можна до початку уроку.`
+              : `${when} · ${total} ₴. Оплатіть до ${fmtKyivTime(deadlineMs)}, інакше урок скасується.`;
             await pushStudent(uid, title, text, { url: payUrl }).catch(() => false);
             await saveNotification(uid, title, text, "payment");
-            const upd = { [`${base}/payment/deadlineAt`]: deadlineMs };
+            const upd = { [`${base}/payment/deadlineAt`]: deadlineMs, [`${base}/payment/optional`]: optional || null };
             if (!b.payment?.status) upd[`${base}/payment/status`] = "awaiting";
             upd[`${base}/payment/${action === "notify" ? "notifiedAt" : "remindedAt"}`] = now;
             await db.ref().update(upd);

@@ -20,7 +20,14 @@
 const HOUR = 3600 * 1000;
 const MIN = 60 * 1000;
 
+// Режими: "off" — вимкнено; "optional" — за бажанням (кнопка «Оплатити» і одне сповіщення, без нагадувань
+// і без автоскасування); "required" — обов'язково для всіх (сповіщення, нагадування, автоскасування).
+// Окремого учня можна зробити «обов'язково» незалежно від режиму: users/{uid}/payRequired = true
+// (payRequiredAt — з цього моменту його нові записи вимагають оплати).
+const MODES = ["off", "optional", "required"];
+
 const DEFAULT_SETTINGS = Object.freeze({
+  mode: "off",
   enabled: false,
   notifyHours: 24,
   remindHours: 22,
@@ -37,8 +44,11 @@ const numOr = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 
 function normalizeSettings(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
+  // Старі налаштування мали лише enabled (true = обов'язково для всіх)
+  const mode = MODES.includes(s.mode) ? s.mode : (s.enabled === true ? "required" : "off");
   const out = {
-    enabled: s.enabled === true,
+    mode,
+    enabled: mode !== "off",
     notifyHours: numOr(s.notifyHours, DEFAULT_SETTINGS.notifyHours),
     remindHours: numOr(s.remindHours, DEFAULT_SETTINGS.remindHours),
     deadlineHours: numOr(s.deadlineHours, DEFAULT_SETTINGS.deadlineHours),
@@ -65,9 +75,22 @@ function bookingTotal(b) {
   return Math.max(0, Math.round((Number(b.price) || 0) + (Number(b.surcharge) || 0)));
 }
 
-// Чи стосується оплата цього запису взагалі.
-function requiresPayment(uid, b, s) {
-  if (!s.enabled || !b) return false;
+// Режим для конкретного учня: персональне «обов'язково» сильніше за загальний режим.
+function effectiveMode(s, user) {
+  if (user && user.payRequired === true) return "required";
+  return s.mode;
+}
+// З якого моменту записи цього учня підпадають під оплату
+function enabledAtFor(s, user) {
+  if (user && user.payRequired === true && s.mode !== "required") return numOr(user.payRequiredAt, 0);
+  return s.enabledAt;
+}
+
+// Чи стосується оплата цього запису взагалі. user — users/{uid} (payRequired, payRequiredAt) або null.
+function requiresPayment(uid, b, s, user = null) {
+  if (!b) return false;
+  const mode = effectiveMode(s, user);
+  if (mode === "off") return false;
   if (!uid || uid === "admin" || uid === "personal") return false;
   if (b.status !== "pending" && b.status !== "confirmed") return false;
   if (b.cancelledBy) return false;
@@ -76,16 +99,17 @@ function requiresPayment(uid, b, s) {
   if (b.noPayment === true) return false; // адмін вручну звільнив запис від онлайн-оплати
   if (!b.date || !b.time) return false;
   if (bookingTotal(b) <= 0) return false;
-  // Записи до увімкнення функції — без змін (не скасовуємо раніше зроблені уроки)
+  // Записи до увімкнення — без змін (не скасовуємо раніше зроблені уроки)
   const created = numOr(b.createdAt, 0);
-  if (!created || created < s.enabledAt) return false;
+  if (!created || created < enabledAtFor(s, user)) return false;
   return true;
 }
 
 const isPaid = (b) => b?.payment?.status === "paid";
 
 // Час, до якого треба оплатити (мс).
-function paymentDeadlineMs(b, lessonMs, s) {
+function paymentDeadlineMs(b, lessonMs, s, mode = "required") {
+  if (mode === "optional") return lessonMs;
   const normal = lessonMs - s.deadlineHours * HOUR;
   const created = numOr(b.createdAt, 0);
   const late = created + s.lateBookingPayMinutes * MIN;
@@ -93,36 +117,39 @@ function paymentDeadlineMs(b, lessonMs, s) {
 }
 
 // Що зробити з записом зараз. lessonMs — початок уроку в абсолютних мс.
-//  { action: "notify" | "remind" | "cancel" | null, deadlineMs }
-function planPaymentAction(uid, b, lessonMs, now, rawSettings) {
+//  { action: "notify" | "remind" | "cancel" | null, deadlineMs, mode }
+// За бажанням (optional): лише одне сповіщення, без нагадувань і без скасування.
+function planPaymentAction(uid, b, lessonMs, now, rawSettings, user = null) {
   const s = normalizeSettings(rawSettings);
-  if (!requiresPayment(uid, b, s) || isPaid(b)) return { action: null };
+  if (!requiresPayment(uid, b, s, user) || isPaid(b)) return { action: null };
+  const mode = effectiveMode(s, user);
   const st = b.payment?.status;
   if (st === "refunded" || st === "refund_requested") return { action: null };
   if (!Number.isFinite(lessonMs) || lessonMs <= now) return { action: null };
-  const deadlineMs = paymentDeadlineMs(b, lessonMs, s);
-  if (now >= deadlineMs) return { action: "cancel", deadlineMs };
+  const deadlineMs = paymentDeadlineMs(b, lessonMs, s, mode);
+  if (mode === "required" && now >= deadlineMs) return { action: "cancel", deadlineMs, mode };
   const notifyAt = lessonMs - s.notifyHours * HOUR;
-  if (now < notifyAt) return { action: null, deadlineMs };
+  if (now < notifyAt) return { action: null, deadlineMs, mode };
   const notifiedAt = numOr(b.payment?.notifiedAt, 0);
-  if (!notifiedAt) return { action: "notify", deadlineMs };
-  if (!b.payment?.remindedAt) {
+  if (!notifiedAt) return { action: "notify", deadlineMs, mode };
+  if (mode === "required" && !b.payment?.remindedAt) {
     const remindAt = Math.max(lessonMs - s.remindHours * HOUR, notifiedAt + 30 * MIN);
-    if (now >= remindAt && remindAt < deadlineMs) return { action: "remind", deadlineMs };
+    if (now >= remindAt && remindAt < deadlineMs) return { action: "remind", deadlineMs, mode };
   }
-  return { action: null, deadlineMs };
+  return { action: null, deadlineMs, mode };
 }
 
 // Чи можна учню зараз створити рахунок (кнопка «Оплатити»).
-function canStartPayment(uid, b, lessonMs, now, rawSettings) {
+function canStartPayment(uid, b, lessonMs, now, rawSettings, user = null) {
   const s = normalizeSettings(rawSettings);
-  if (!requiresPayment(uid, b, s)) return { ok: false, reason: "not-required" };
+  if (!requiresPayment(uid, b, s, user)) return { ok: false, reason: "not-required" };
   if (isPaid(b)) return { ok: false, reason: "already-paid" };
   if (!Number.isFinite(lessonMs) || lessonMs <= now) return { ok: false, reason: "past" };
-  const deadlineMs = paymentDeadlineMs(b, lessonMs, s);
+  const mode = effectiveMode(s, user);
+  const deadlineMs = paymentDeadlineMs(b, lessonMs, s, mode);
   if (now >= deadlineMs) return { ok: false, reason: "deadline-passed" };
   if (now < lessonMs - s.notifyHours * HOUR) return { ok: false, reason: "too-early" };
-  return { ok: true, deadlineMs };
+  return { ok: true, deadlineMs, mode };
 }
 
 // Чи належить повернення, коли учень сам скасував оплачений урок.
@@ -195,6 +222,8 @@ function parsePackageRef(ref) {
 }
 
 module.exports = {
+  MODES,
+  effectiveMode,
   PACKAGE_STEP,
   packageOffers,
   pickPackage,

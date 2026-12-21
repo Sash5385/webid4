@@ -150,3 +150,33 @@ test("автоповернення при скасуванні учнем уві
   assert.strictEqual(P.refundDueOnStudentCancel(LESSON, LESSON - 24 * H, {}), true);
   assert.strictEqual(P.refundDueOnStudentCancel(LESSON, LESSON - 23.9 * H, {}), false);
 });
+
+test("режими: старе enabled=true — обов'язково, за замовчуванням вимкнено", () => {
+  assert.strictEqual(P.normalizeSettings({ enabled: true }).mode, "required");
+  assert.strictEqual(P.normalizeSettings({}).mode, "off");
+  assert.strictEqual(P.normalizeSettings({ mode: "optional", enabled: true }).mode, "optional");
+});
+
+test("за бажанням: одне сповіщення, без нагадування і без скасування", () => {
+  const OPT = { mode: "optional", enabledAt: 1 };
+  assert.strictEqual(plan(bk(), 24, OPT), "notify");
+  const notified = bk({ payment: { status: "awaiting", notifiedAt: LESSON - 24 * H } });
+  assert.strictEqual(plan(notified, 22, OPT), null);
+  assert.strictEqual(plan(notified, 10, OPT), null);
+  assert.strictEqual(plan(notified, 0.5, OPT), null);
+  // платити можна до самого початку уроку
+  assert.strictEqual(P.canStartPayment("u1", bk(), LESSON, LESSON - 1 * H, OPT).ok, true);
+});
+
+test("обов'язково для окремого учня — навіть коли загальний режим вимкнено", () => {
+  const OFF = { mode: "off" };
+  const user = { payRequired: true, payRequiredAt: LESSON - 6 * 24 * H };
+  assert.strictEqual(P.planPaymentAction("u1", bk(), LESSON, LESSON - 24 * H, OFF, user).action, "notify");
+  assert.strictEqual(P.planPaymentAction("u1", bk(), LESSON, LESSON - 10 * H, OFF, user).action, "cancel");
+  assert.strictEqual(P.planPaymentAction("u1", bk(), LESSON, LESSON - 10 * H, OFF, null).action, null);
+  // записи до того, як учня позначили — без оплати
+  const later = { payRequired: true, payRequiredAt: LESSON - 2 * 24 * H };
+  assert.strictEqual(P.planPaymentAction("u1", bk(), LESSON, LESSON - 10 * H, OFF, later).action, null);
+  // за бажанням для всіх, але цьому учню — обов'язково
+  assert.strictEqual(P.planPaymentAction("u1", bk(), LESSON, LESSON - 10 * H, { mode: "optional", enabledAt: 1 }, user).action, "cancel");
+});
