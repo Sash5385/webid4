@@ -2492,3 +2492,44 @@ exports.refundMyPackage = onRequest(
     }
   }
 );
+
+// ── claudeRead: розклад для Claude ЛИШЕ НА ЧИТАННЯ (functions/claudeRead.js) ──
+// Ключ — секрет CLAUDE_READ_KEY (firebase functions:secrets:set CLAUDE_READ_KEY).
+// Підключення в Claude як власний конектор: .../claudeRead/mcp/<ключ>
+// Або напряму: GET ...?view=next|schedule з заголовком Authorization: Bearer <ключ>.
+// Функція тільки читає вузол bookings; записів у базу немає.
+const CR = require("./claudeRead");
+const CLAUDE_READ_KEY = defineSecret("CLAUDE_READ_KEY");
+const crLimiter = CR.createLimiter();
+
+exports.claudeRead = onRequest(
+  { region: "europe-west1", secrets: [CLAUDE_READ_KEY], maxInstances: 1, concurrency: 10, timeoutSeconds: 30, memory: "256MiB" },
+  async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!crLimiter.allow()) { res.status(429).json({ ok: false }); return; }
+    const key = CR.keyFromRequest(req.path, req.get("authorization"));
+    if (!CR.keyMatches(key, CLAUDE_READ_KEY.value())) { if (key) crLimiter.fail(); res.status(401).json({ ok: false }); return; }
+    const read = async (path) => (await db.ref(path).get()).val();
+    try {
+      if (req.method === "GET") {
+        const view = String(req.query.view || "next");
+        const name = view === "schedule" ? "schedule" : view === "next" ? "next_lessons" : null;
+        if (!name) { res.status(400).json({ ok: false }); return; }
+        const lessons = await CR.runTool(name, { count: req.query.count, from: req.query.from, days: req.query.days }, read);
+        res.status(200).json({ ok: true, lessons });
+        return;
+      }
+      if (req.method !== "POST") { res.set("Allow", "GET, POST").status(405).json({ ok: false }); return; }
+      let body = req.body;
+      if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = null; } }
+      const batch = Array.isArray(body);
+      const msgs = (batch ? body : [body]).slice(0, 10);
+      const out = (await Promise.all(msgs.map((m) => CR.handleRpc(m, read)))).filter(Boolean);
+      if (!out.length) { res.status(202).end(); return; }
+      res.status(200).json(batch ? out : out[0]);
+    } catch (e) {
+      console.error("claudeRead error:", e && e.message);
+      if (!res.headersSent) res.status(500).json({ ok: false });
+    }
+  },
+);
