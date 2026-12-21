@@ -2207,6 +2207,8 @@ exports.createLessonInvoice = onRequest(
         [`bookings/${uid}/${bookingId}/payment/amount`]: amount,
         [`bookings/${uid}/${bookingId}/payment/invoiceExpiresAt`]: now + validitySec * 1000,
         [`bookings/${uid}/${bookingId}/payment/deadlineAt`]: check.deadlineMs,
+        // «за бажанням» — без автоскасування (клієнт не показує попередження «інакше урок скасується»)
+        [`bookings/${uid}/${bookingId}/payment/optional`]: check.mode === "optional",
       });
       res.json({ ok: true, pageUrl: json.pageUrl });
     } catch (e) {
@@ -2434,7 +2436,7 @@ exports.processLessonPayments = onSchedule(
               : `${when} · ${total} ₴. Оплатіть до ${fmtKyivTime(deadlineMs)}, інакше урок скасується.`;
             await pushStudent(uid, title, text, { url: payUrl }).catch(() => false);
             await saveNotification(uid, title, text, "payment");
-            const upd = { [`${base}/payment/deadlineAt`]: deadlineMs, [`${base}/payment/optional`]: optional || null };
+            const upd = { [`${base}/payment/deadlineAt`]: deadlineMs, [`${base}/payment/optional`]: optional };
             if (!b.payment?.status) upd[`${base}/payment/status`] = "awaiting";
             upd[`${base}/payment/${action === "notify" ? "notifiedAt" : "remindedAt"}`] = now;
             await db.ref().update(upd);
