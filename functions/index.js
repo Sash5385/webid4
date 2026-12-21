@@ -2457,3 +2457,36 @@ exports.processLessonPayments = onSchedule(
     }
   }
 );
+
+// Учень сам повертає пакет (кнопка в «Моїх записах»): одразу, без підтвердження інструктора.
+// Сума — LP.packageRefundAmount: проведені уроки за звичайною ціною, решта назад (не менше 0).
+exports.refundMyPackage = onRequest(
+  { region: "europe-west1", secrets: [MONOBANK_TOKEN], cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+    try {
+      const m = /^Bearer (.+)$/.exec(req.get("authorization") || "");
+      if (!m) { res.status(401).json({ ok: false }); return; }
+      const { uid } = await admin.auth().verifyIdToken(m[1]);
+      let body = req.body || {};
+      if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
+      const packageId = String(body.packageId || "");
+      if (!packageId || /[.#$[\]/]/.test(packageId)) { res.status(400).json({ ok: false, error: "bad-package" }); return; }
+      const path = `lessonPackages/${uid}/${packageId}`;
+      const pkg = (await db.ref(path).get()).val();
+      if (!pkg || pkg.status !== "active" || !pkg.invoiceId) { res.status(409).json({ ok: false, error: "not-active" }); return; }
+      const amt = LP.packageRefundAmount(pkg);
+      if (amt <= 0) { res.status(409).json({ ok: false, error: "nothing-to-refund" }); return; }
+      const done = await requestMonoRefund(MONOBANK_TOKEN.value(), path, pkg.invoiceId, `refund-pkg-${packageId}`,
+        amt < Number(pkg.amount) ? amt : null, { hoursLeft: 0, refundAmount: amt, refundBy: "student" });
+      if (!done) { res.status(502).json({ ok: false, error: "bank" }); return; }
+      const name = (await db.ref(`users/${uid}/profile/name`).get().catch(() => null))?.val() || "Учень";
+      await pushAdmin("↩️ Учень повернув пакет", `${name} · ${pkg.hours} год · повернення ${amt} ₴`, {}).catch(() => {});
+      res.json({ ok: true, amount: amt });
+    } catch (e) {
+      const auth = String(e && e.code || "").startsWith("auth/");
+      if (!auth) console.error("refundMyPackage error:", e);
+      if (!res.headersSent) res.status(auth ? 401 : 500).json({ ok: false });
+    }
+  }
+);
