@@ -148,7 +148,8 @@ function canStartPayment(uid, b, lessonMs, now, rawSettings, user = null) {
   const mode = effectiveMode(s, user);
   const deadlineMs = paymentDeadlineMs(b, lessonMs, s, mode);
   if (now >= deadlineMs) return { ok: false, reason: "deadline-passed" };
-  if (now < lessonMs - s.notifyHours * HOUR) return { ok: false, reason: "too-early" };
+  // За бажанням — оплатити можна одразу після запису; обов'язково — лише з вікна оплати (notifyHours)
+  if (mode !== "optional" && now < lessonMs - s.notifyHours * HOUR) return { ok: false, reason: "too-early" };
   return { ok: true, deadlineMs, mode };
 }
 

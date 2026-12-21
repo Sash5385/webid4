@@ -180,3 +180,9 @@ test("обов'язково для окремого учня — навіть к
   // за бажанням для всіх, але цьому учню — обов'язково
   assert.strictEqual(P.planPaymentAction("u1", bk(), LESSON, LESSON - 10 * H, { mode: "optional", enabledAt: 1 }, user).action, "cancel");
 });
+
+test("за бажанням: оплатити можна одразу при записі, за кілька днів до уроку", () => {
+  const OPT = { mode: "optional", enabledAt: 1 };
+  assert.strictEqual(P.canStartPayment("u1", bk(), LESSON, LESSON - 4 * 24 * H, OPT).ok, true);
+  assert.strictEqual(P.canStartPayment("u1", bk(), LESSON, LESSON - 4 * 24 * H, ON).reason, "too-early");
+});
