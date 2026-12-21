@@ -6,6 +6,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ref, onValue } from "firebase/database";
 import { db } from "./firebase";
+import { RAD } from "./radius";
 
 const DB_NAME = "offline-cache";
 const STORE = "kv";
@@ -163,7 +164,7 @@ export function OfflineBadge() {
   const off = !online;
   return (
     <div data-testid="offline-badge" role="status" onClick={() => setOpen(o => !o)} style={{
-      margin: "6px 10px 0", padding: "8px 12px", borderRadius: 12, cursor: "pointer",
+      margin: "6px 10px 0", padding: "8px 12px", borderRadius: RAD.md, cursor: "pointer",
       background: off ? "rgba(245,158,11,0.16)" : "rgba(59,130,246,0.14)",
       border: `1px solid ${off ? "rgba(245,158,11,0.5)" : "rgba(59,130,246,0.45)"}`,
       color: "inherit", fontSize: 12, lineHeight: 1.4, boxSizing: "border-box",
