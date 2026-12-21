@@ -482,7 +482,33 @@ exports.onBookingChanged = onValueWritten(
       console.log(`onBookingChanged: student cancel uid=${uid}`);
       const slotUpd = await buildSlotUpdates(before, true);
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
-      await pushAdmin("❌ Урок скасовано", `${name} · ${date} о ${time}`, { url: adminLink() });
+      // Оплачений урок: завчасно (≥ refundCutoffHours) — гроші/години назад автоматично (processLessonPayments);
+      // пізніше — інструктор сам підтверджує повернення кнопкою (Налаштування → Оплата → «Скасовані, але оплачені»)
+      let paidNote = "";
+      if (before.payment?.status === "paid") {
+        const ps = await readPaymentSettings();
+        const early = date !== "—" && time !== "—" && LP.refundDueOnStudentCancel(kyivLocalToMs(date, time), Number(after.cancelledAt) || Date.now(), ps);
+        const isPkg = before.payment.method === "package";
+        const what = isPkg ? `${before.payment.packageHours || ""} год з пакета` : `${before.payment.paidAmount || ""} ₴`;
+        paidNote = early && (isPkg || ps.autoRefundStudentCancel)
+          ? `\n💳 Оплачено ${what} — повернеться автоматично`
+          : `\n💳 Оплачено ${what}, скасовано пізно — підтверди повернення в Налаштування → Оплата`;
+      }
+      await pushAdmin("❌ Урок скасовано", `${name} · ${date} о ${time}${paidNote}`, { url: adminLink() });
+      if (date !== "—" && time !== "—") {
+        const freedDurationHours = before.durationHours || (before.durMin ? before.durMin / 60 : 1);
+        await inviteNextInQueue(`${date}_${time}`, [], freedDurationHours).catch(() => {});
+      }
+      return;
+    }
+
+    // Не оплачено вчасно — скасував сервер (processLessonPayments): звільняємо слоти, черга, push адміну.
+    // Учню push уже надіслав processLessonPayments.
+    if (after.cancelledBy === "payment_timeout" && before.cancelledBy !== "payment_timeout") {
+      console.log(`onBookingChanged: payment timeout cancel uid=${uid} bookingId=${bookingId}`);
+      const slotUpd = await buildSlotUpdates(before, true);
+      if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
+      await pushAdmin("⌛ Урок скасовано: не оплачено", `${name} · ${date} о ${time}`, { url: adminLink() });
       if (date !== "—" && time !== "—") {
         const freedDurationHours = before.durationHours || (before.durMin ? before.durMin / 60 : 1);
         await inviteNextInQueue(`${date}_${time}`, [], freedDurationHours).catch(() => {});
@@ -1217,6 +1243,8 @@ exports.sendLessonReminders = onSchedule(
 
     const sentSnap = await db.ref("sentReminders").get();
     const sentData = sentSnap.val() || {};
+    // Онлайн-оплата: для неоплачених записів 24-год нагадування замінює сповіщення про оплату
+    const paySettings = await readPaymentSettings();
     const updates = {};
 
     for (const uid of allUids) {
@@ -1259,7 +1287,8 @@ exports.sendLessonReminders = onSchedule(
         const confirmUrl = `https://id4drive.pro/cabinet/bookings?confirm=${encodeURIComponent(bookingId)}`;
 
         // 24г нагадування (вікно 23–24г, не в тихі години)
-        if (!sent.r24 && !(kyivHour >= 23 || kyivHour < 6)
+        const payPending = LP.requiresPayment(uid, b, paySettings) && b.payment?.status !== "paid";
+        if (!sent.r24 && !payPending && !(kyivHour >= 23 || kyivHour < 6)
             && diffMs >= 23 * 3600000 && diffMs <= 24 * 3600000) {
           // Позначаємо "відправлено" лише якщо push реально дійшов — інакше
           // (немає токена/помилка) прапорець назавжди блокував би повторні
@@ -1967,4 +1996,443 @@ exports.mergeStudent = onRequest({ region: "europe-west1", cors: true }, async (
 exports.backupDatabase = onSchedule(
   { schedule: "17 3 * * *", timeZone: "Europe/Kyiv", region: "europe-west1", memory: "1GiB", timeoutSeconds: 540 },
   async () => { await runBackup("schedule"); }
+);
+
+// ─── Онлайн-оплата уроків: інтернет-еквайринг Monobank (plata by mono) ───────────
+// Логіка «коли нагадати / коли скасувати» — у lessonPayments.js (з тестами).
+// Налаштування: admin_settings/payments (адмінка → Налаштування → Онлайн-оплата).
+// Стан оплати: bookings/{uid}/{id}/payment — пише лише сервер.
+// Індекс рахунків: payments/{invoiceId} = { uid, bookingId, amount, createdAt } — клієнтам закрито.
+// Токен еквайрингу — секрет MONOBANK_TOKEN (firebase functions:secrets:set MONOBANK_TOKEN).
+const { defineSecret } = require("firebase-functions/params");
+const LP = require("./lessonPayments");
+const MONOBANK_TOKEN = defineSecret("MONOBANK_TOKEN");
+const MONO_API = "https://api.monobank.ua/api/merchant";
+const MONO_WEBHOOK_URL = "https://europe-west1-id4drive-booking-44182.cloudfunctions.net/monobankLessonCallback";
+const CLIENT_BOOKINGS_URL = "https://id4drive.pro/cabinet/bookings";
+
+async function readPaymentSettings() {
+  const snap = await db.ref("admin_settings/payments").get().catch(() => null);
+  return LP.normalizeSettings(snap?.val());
+}
+
+const fmtKyivTime = (ms) => new Date(ms).toLocaleTimeString("uk", { timeZone: "Europe/Kiev", hour: "2-digit", minute: "2-digit" });
+const fmtLessonDate = (dateStr) => new Date(dateStr + "T00:00:00").toLocaleDateString("uk", { day: "numeric", month: "long", weekday: "short" });
+
+let monoPubKeyPem = null;
+async function getMonoPubKey(token, force = false) {
+  if (monoPubKeyPem && !force) return monoPubKeyPem;
+  const resp = await fetch(`${MONO_API}/pubkey`, { headers: { "X-Token": token } });
+  const json = await resp.json();
+  if (!json?.key) throw new Error("monobank pubkey: empty");
+  monoPubKeyPem = Buffer.from(json.key, "base64").toString("utf8");
+  return monoPubKeyPem;
+}
+function verifyMonoSign(pem, rawBody, signB64) {
+  try {
+    const v = crypto.createVerify("SHA256");
+    v.update(rawBody);
+    return v.verify(pem, Buffer.from(signB64, "base64"));
+  } catch { return false; }
+}
+
+// Повернення коштів за рахунком. amountUah — часткове повернення (пакет), без нього — повне.
+// statusPath — вузол, де лежить стан (payment запису або куплений пакет). Підсумок прийде вебхуком ("reversed").
+async function requestMonoRefund(token, statusPath, invoiceId, extRef, amountUah = null, extra = {}) {
+  const resp = await fetch(`${MONO_API}/invoice/cancel`, {
+    method: "POST",
+    headers: { "X-Token": token, "Content-Type": "application/json" },
+    body: JSON.stringify({ invoiceId, extRef, ...(amountUah ? { amount: Math.round(amountUah * 100) } : {}) }),
+  });
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok || json.status === "failure") {
+    console.error(`requestMonoRefund: failed ${statusPath}`, json);
+    await db.ref(statusPath).update({ refundError: String(json.errText || json.errCode || resp.status).slice(0, 200) }).catch(() => {});
+    return false;
+  }
+  await db.ref(statusPath).update({ status: "refund_requested", refundRequestedAt: Date.now(), refundError: null, ...extra });
+  return true;
+}
+
+// Списати урок з пакета учня (транзакція — без подвійного списання). true — оплачено пакетом.
+async function payFromPackage(uid, bookingId, b) {
+  const need = LP.bookingHours(b);
+  const balRef = db.ref(`lessonPackages/${uid}`);
+  const snap = await balRef.get();
+  const pick = LP.pickPackage(snap.val(), need);
+  if (!pick) return false;
+  let used = false;
+  await db.ref(`lessonPackages/${uid}/${pick.id}`).transaction((pkg) => {
+    if (!pkg || pkg.status !== "active" || (Number(pkg.hoursLeft) || 0) + 1e-9 < need) { used = false; return; }
+    if (pkg.uses && pkg.uses[bookingId] != null) { used = true; return pkg; } // уже списано цей урок
+    used = true;
+    return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) - need) * 100) / 100, uses: { ...(pkg.uses || {}), [bookingId]: need } };
+  });
+  if (!used) return false;
+  const left = (await db.ref(`lessonPackages/${uid}/${pick.id}/hoursLeft`).get()).val();
+  await db.ref(`bookings/${uid}/${bookingId}/payment`).update({
+    status: "paid", method: "package", packageId: pick.id, packageHours: need, paidAt: Date.now(), pageUrl: null,
+  });
+  const when = `${fmtLessonDate(b.date)} о ${b.time}`;
+  const text = `${when} — списано з пакета ${need} год, залишилось ${left} год.`;
+  await pushStudent(uid, "✅ Урок оплачено пакетом", text, { url: CLIENT_BOOKINGS_URL }).catch(() => {});
+  await saveNotification(uid, "✅ Урок оплачено пакетом", text, "payment");
+  return true;
+}
+
+// Повернути години в пакет (урок, оплачений пакетом, скасовано)
+async function returnPackageHours(uid, bookingId, b) {
+  const pkgId = b.payment?.packageId;
+  if (!pkgId) return;
+  await db.ref(`lessonPackages/${uid}/${pkgId}`).transaction((pkg) => {
+    if (!pkg || !pkg.uses || pkg.uses[bookingId] == null) return pkg;
+    const back = Number(pkg.uses[bookingId]) || 0;
+    const uses = { ...pkg.uses }; delete uses[bookingId];
+    return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses };
+  });
+  await db.ref(`bookings/${uid}/${bookingId}/payment`).update({ status: "returned_to_package", returnedAt: Date.now() });
+}
+
+// Учень тисне «Оплатити» → рахунок Monobank → посилання на сторінку оплати (Apple/Google Pay, картка).
+exports.createLessonInvoice = onRequest(
+  { region: "europe-west1", secrets: [MONOBANK_TOKEN], cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+    try {
+      const m = /^Bearer (.+)$/.exec(req.get("authorization") || "");
+      if (!m) { res.status(401).json({ ok: false }); return; }
+      const { uid } = await admin.auth().verifyIdToken(m[1]);
+      let body = req.body || {};
+      if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
+      // Купівля пакета уроків
+      if (body.packageId != null) {
+        const settings = await readPaymentSettings();
+        if (!settings.enabled) { res.status(409).json({ ok: false, error: "not-required" }); return; }
+        const offer = LP.packageOffers((await db.ref("admin_settings/payments/packages").get()).val())
+          .find((o) => o.id === String(body.packageId));
+        if (!offer) { res.status(404).json({ ok: false, error: "no-package" }); return; }
+        const amount = settings.testAmount ? 1 : offer.price;
+        const resp = await fetch(`${MONO_API}/invoice/create`, {
+          method: "POST",
+          headers: { "X-Token": MONOBANK_TOKEN.value(), "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount: amount * 100,
+            ccy: 980,
+            merchantPaymInfo: {
+              reference: LP.buildPackageRef(uid, offer.id),
+              destination: `Пакет уроків водіння: ${offer.hours} год` + (settings.testAmount ? " (ТЕСТ 1 ₴)" : ""),
+            },
+            redirectUrl: `${CLIENT_BOOKINGS_URL}?paid=package`,
+            webHookUrl: MONO_WEBHOOK_URL,
+            validity: 3600,
+            paymentType: "debit",
+          }),
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok || !json.pageUrl || !json.invoiceId) {
+          console.error("createLessonInvoice(package): monobank error", resp.status, json);
+          res.status(502).json({ ok: false, error: "bank" });
+          return;
+        }
+        await db.ref(`payments/${json.invoiceId}`).set({ uid, kind: "package", packageId: offer.id, hours: offer.hours, amount, createdAt: Date.now() });
+        res.json({ ok: true, pageUrl: json.pageUrl });
+        return;
+      }
+
+      const bookingId = String(body.bookingId || "");
+      if (!bookingId || /[.#$[\]/|]/.test(bookingId)) { res.status(400).json({ ok: false, error: "bad-booking" }); return; }
+
+      const bRef = db.ref(`bookings/${uid}/${bookingId}`);
+      const b = (await bRef.get()).val();
+      if (!b) { res.status(404).json({ ok: false, error: "not-found" }); return; }
+      const settings = await readPaymentSettings();
+      const now = Date.now();
+      const lessonMs = kyivLocalToMs(b.date, b.time);
+      const check = LP.canStartPayment(uid, b, lessonMs, now, settings);
+      if (!check.ok) { res.status(409).json({ ok: false, error: check.reason }); return; }
+
+      // Діючий рахунок — віддаємо той самий (повторний тап, оновлення сторінки)
+      const p = b.payment || {};
+      if (p.status === "awaiting" && p.pageUrl && p.invoiceId && (p.invoiceExpiresAt || 0) > now + 2 * 60 * 1000) {
+        res.json({ ok: true, pageUrl: p.pageUrl });
+        return;
+      }
+
+      const total = LP.bookingTotal(b);
+      const amount = settings.testAmount ? 1 : total;
+      const validitySec = Math.max(300, Math.min(24 * 3600, Math.floor((check.deadlineMs - now) / 1000)));
+      const resp = await fetch(`${MONO_API}/invoice/create`, {
+        method: "POST",
+        headers: { "X-Token": MONOBANK_TOKEN.value(), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: amount * 100,
+          ccy: 980,
+          merchantPaymInfo: {
+            reference: LP.buildLessonRef(uid, bookingId),
+            destination: `Урок водіння ${b.date} о ${b.time}` + (settings.testAmount ? " (ТЕСТ 1 ₴)" : ""),
+          },
+          redirectUrl: `${CLIENT_BOOKINGS_URL}?paid=${encodeURIComponent(bookingId)}`,
+          webHookUrl: MONO_WEBHOOK_URL,
+          validity: validitySec,
+          paymentType: "debit",
+        }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json.pageUrl || !json.invoiceId) {
+        console.error("createLessonInvoice: monobank error", resp.status, json);
+        res.status(502).json({ ok: false, error: "bank" });
+        return;
+      }
+      await db.ref().update({
+        [`payments/${json.invoiceId}`]: { uid, bookingId, amount, createdAt: now },
+        [`bookings/${uid}/${bookingId}/payment/status`]: "awaiting",
+        [`bookings/${uid}/${bookingId}/payment/invoiceId`]: json.invoiceId,
+        [`bookings/${uid}/${bookingId}/payment/pageUrl`]: json.pageUrl,
+        [`bookings/${uid}/${bookingId}/payment/amount`]: amount,
+        [`bookings/${uid}/${bookingId}/payment/invoiceExpiresAt`]: now + validitySec * 1000,
+        [`bookings/${uid}/${bookingId}/payment/deadlineAt`]: check.deadlineMs,
+      });
+      res.json({ ok: true, pageUrl: json.pageUrl });
+    } catch (e) {
+      const auth = String(e && e.code || "").startsWith("auth/");
+      if (!auth) console.error("createLessonInvoice error:", e);
+      if (!res.headersSent) res.status(auth ? 401 : 500).json({ ok: false });
+    }
+  }
+);
+
+// Вебхук Monobank: підпис X-Sign (ECDSA SHA-256 над сирим тілом) перевіряємо публічним ключем мерчанта.
+// Банк може слати кілька вебхуків на один рахунок (processing → success) і не по порядку —
+// старіші за вже оброблений (modifiedDate) пропускаємо.
+exports.monobankLessonCallback = onRequest(
+  { region: "europe-west1", secrets: [MONOBANK_TOKEN] },
+  async (req, res) => {
+    try {
+      const sign = req.get("X-Sign");
+      const raw = req.rawBody;
+      if (!sign || !raw) { res.status(400).send("bad request"); return; }
+      const token = MONOBANK_TOKEN.value();
+      let ok = verifyMonoSign(await getMonoPubKey(token), raw, sign);
+      if (!ok) ok = verifyMonoSign(await getMonoPubKey(token, true), raw, sign); // ключ міг змінитись
+      if (!ok) { console.error("monobankLessonCallback: invalid signature"); res.status(400).send("invalid signature"); return; }
+
+      const pl = req.body || {};
+      const invoiceId = String(pl.invoiceId || "");
+      const status = String(pl.status || "");
+      console.log(`monobankLessonCallback: invoice=${invoiceId} status=${status}`);
+      const idx = invoiceId ? (await db.ref(`payments/${invoiceId}`).get()).val() : null;
+
+      // Пакет уроків
+      const pref = LP.parsePackageRef(pl.reference || pl.merchantPaymInfo?.reference);
+      if (pref) {
+        if (!idx || idx.kind !== "package" || idx.uid !== pref.uid) { console.warn(`monobankLessonCallback: unknown package invoice ${invoiceId}`); res.status(200).send("ok"); return; }
+        const pRef = db.ref(`lessonPackages/${pref.uid}/${invoiceId}`);
+        const cur = (await pRef.get()).val();
+        const paid = Math.round((Number(pl.finalAmount ?? pl.amount) || 0) / 100);
+        await db.ref(`payments/${invoiceId}`).update({ status }).catch(() => {});
+        if (status === "success" && !cur) {
+          await pRef.set({ hours: idx.hours, hoursLeft: idx.hours, amount: paid || idx.amount, paidAt: Date.now(), status: "active", invoiceId });
+          const name = (await db.ref(`users/${pref.uid}/profile/name`).get().catch(() => null))?.val() || "Учень";
+          await pushAdmin("💳 Куплено пакет", `${name} · ${idx.hours} год · ${paid} ₴`, {}).catch(() => {});
+          await pushStudent(pref.uid, "✅ Пакет уроків оплачено", `${idx.hours} год на рахунку. Уроки оплачуються з пакета автоматично.`, { url: CLIENT_BOOKINGS_URL }).catch(() => {});
+          await saveNotification(pref.uid, "✅ Пакет уроків оплачено", `${idx.hours} год`, "payment");
+        } else if (status === "reversed" && cur && cur.status !== "refunded") {
+          await pRef.update({ status: "refunded", hoursLeft: 0, refundedAt: Date.now(), refundError: null });
+          await pushStudent(pref.uid, "↩️ Кошти за пакет повернено", `${cur.hours} год`, { url: CLIENT_BOOKINGS_URL }).catch(() => {});
+        }
+        res.status(200).send("ok");
+        return;
+      }
+
+      const ref = LP.parseLessonRef(pl.reference || pl.merchantPaymInfo?.reference);
+      if (!ref || !idx || idx.uid !== ref.uid || idx.bookingId !== ref.bookingId) {
+        console.warn(`monobankLessonCallback: unknown invoice ${invoiceId}`);
+        res.status(200).send("ok");
+        return;
+      }
+      const { uid, bookingId } = ref;
+      const bRef = db.ref(`bookings/${uid}/${bookingId}`);
+      const b = (await bRef.get()).val();
+      if (!b) { res.status(200).send("ok"); return; }
+      const p = b.payment || {};
+      const modMs = Date.parse(pl.modifiedDate || "") || Date.now();
+      if (p.invoiceId === invoiceId && (p.bankModifiedAt || 0) > modMs) { res.status(200).send("ok"); return; }
+
+      const name = b.studentName || "Учень";
+      const amountUah = Math.round((Number(pl.finalAmount ?? pl.amount) || 0) / 100);
+      const base = `bookings/${uid}/${bookingId}/payment`;
+      await db.ref(`payments/${invoiceId}`).update({ status, modifiedAt: modMs }).catch(() => {});
+
+      if (status === "success") {
+        if (p.status === "paid" && p.invoiceId === invoiceId) { res.status(200).send("ok"); return; }
+        if (p.status === "paid") {
+          // Урок уже оплачено (пакетом чи іншим рахунком) — друга оплата: не затираємо, просимо адміна повернути
+          await db.ref(base).update({ extraPaidInvoiceId: invoiceId, extraPaidAmount: amountUah });
+          await pushAdmin("⚠️ Подвійна оплата уроку", `${name} · ${fmtLessonDate(b.date)} о ${b.time} · ${amountUah} ₴\nПоверніть кошти в кабінеті monobank`, {
+            url: buildAdminLink("https://admin.id4drive.pro", { date: b.date, time: b.time, uid, bookingId }),
+          }).catch(() => {});
+          res.status(200).send("ok");
+          return;
+        }
+        const lateCancelled = b.status === "cancelled";
+        await db.ref(base).update({
+          status: "paid", invoiceId, paidAt: modMs, paidAmount: amountUah, bankModifiedAt: modMs,
+          pageUrl: null, ...(lateCancelled ? { paidAfterCancel: true } : {}),
+        });
+        const when = `${fmtLessonDate(b.date)} о ${b.time}`;
+        if (lateCancelled) {
+          await pushAdmin("⚠️ Оплата за скасований урок", `${name} · ${when} · ${amountUah} ₴\nПоверніть кошти в картці запису`, {
+            url: buildAdminLink("https://admin.id4drive.pro", { date: b.date, time: b.time, uid, bookingId }),
+          }).catch(() => {});
+        } else {
+          await pushAdmin("💳 Урок оплачено", `${name} · ${when} · ${amountUah} ₴`, {
+            url: buildAdminLink("https://admin.id4drive.pro", { date: b.date, time: b.time, uid, bookingId }),
+          }).catch(() => {});
+          await pushStudent(uid, "✅ Оплату отримано", `${when} · ${amountUah} ₴. Чекаю на уроці!`, { url: CLIENT_BOOKINGS_URL }).catch(() => {});
+          await saveNotification(uid, "✅ Оплату отримано", `${when} · ${amountUah} ₴`, "payment");
+        }
+      } else if (status === "reversed") {
+        if (p.status === "refunded") { res.status(200).send("ok"); return; }
+        await db.ref(base).update({ status: "refunded", refundedAt: modMs, bankModifiedAt: modMs, refundError: null });
+        const when = `${fmtLessonDate(b.date)} о ${b.time}`;
+        await pushStudent(uid, "↩️ Кошти повернено", `За урок ${when}`, { url: CLIENT_BOOKINGS_URL }).catch(() => {});
+        await saveNotification(uid, "↩️ Кошти повернено", `За урок ${when}`, "payment");
+        await pushAdmin("↩️ Повернення виконано", `${name} · ${when}`, {}).catch(() => {});
+      } else if (p.invoiceId === invoiceId && p.status !== "paid") {
+        // created / processing / hold / failure / expired — лише фіксуємо останній статус банку
+        await db.ref(base).update({ bankStatus: status, bankModifiedAt: modMs }).catch(() => {});
+      }
+      res.status(200).send("ok");
+    } catch (e) {
+      console.error("monobankLessonCallback error:", e);
+      res.status(500).send("error");
+    }
+  }
+);
+
+// Адмін тисне «Повернути кошти» у картці запису.
+exports.refundLessonPayment = onRequest(
+  { region: "europe-west1", secrets: [MONOBANK_TOKEN], cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+    if (!(await isAdminRequest(req))) { res.status(403).json({ ok: false }); return; }
+    try {
+      let body = req.body || {};
+      if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
+      const uid = String(body.uid || ""), bookingId = String(body.bookingId || ""), packageId = String(body.packageId || "");
+      if (!uid || (!bookingId && !packageId) || /[.#$[\]/]/.test(uid + bookingId + packageId)) { res.status(400).json({ ok: false, error: "bad args" }); return; }
+      if (packageId) {
+        // Пакет: повертаємо частку за невикористані години, залишок обнуляється
+        const path = `lessonPackages/${uid}/${packageId}`;
+        const pkg = (await db.ref(path).get()).val();
+        if (!pkg || pkg.status !== "active" || !pkg.invoiceId) { res.status(409).json({ ok: false, error: "пакет не активний" }); return; }
+        const amt = LP.packageRefundAmount(pkg);
+        if (amt <= 0) { res.status(409).json({ ok: false, error: "у пакеті не лишилось годин" }); return; }
+        const done = await requestMonoRefund(MONOBANK_TOKEN.value(), path, pkg.invoiceId, `refund-pkg-${packageId}`,
+          amt < Number(pkg.amount) ? amt : null, { hoursLeft: 0, refundAmount: amt });
+        if (!done) { res.status(502).json({ ok: false, error: "банк відхилив повернення" }); return; }
+        res.json({ ok: true, amount: amt });
+        return;
+      }
+      const pay = (await db.ref(`bookings/${uid}/${bookingId}/payment`).get()).val();
+      if (!pay || pay.status !== "paid" || !pay.invoiceId || pay.method === "package") { res.status(409).json({ ok: false, error: "запис не оплачено онлайн" }); return; }
+      const done = await requestMonoRefund(MONOBANK_TOKEN.value(), `bookings/${uid}/${bookingId}/payment`, pay.invoiceId, `refund-${bookingId}`);
+      if (!done) { res.status(502).json({ ok: false, error: "банк відхилив повернення" }); return; }
+      res.json({ ok: true });
+    } catch (e) {
+      console.error("refundLessonPayment error:", e);
+      res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
+    }
+  }
+);
+
+// Кожні 5 хв: сповіщення про оплату (24 год), нагадування (22 год), автоскасування (20 год),
+// перенесення оплати при переносі уроку, автоповернення (якщо увімкнено).
+exports.processLessonPayments = onSchedule(
+  { schedule: "every 5 minutes", region: "europe-west1", secrets: [MONOBANK_TOKEN], timeoutSeconds: 300 },
+  async () => {
+    const settings = await readPaymentSettings();
+    if (!settings.enabled) return;
+    const now = Date.now();
+    const activeSnap = await db.ref("activeStudents").get();
+    const uids = activeSnap.exists() ? Object.keys(activeSnap.val()) : [];
+
+    for (const uid of uids) {
+      if (uid === "admin" || uid === "personal") continue;
+      const all = (await db.ref(`bookings/${uid}`).get()).val() || {};
+      for (const [bookingId, b] of Object.entries(all)) {
+        if (!b || typeof b !== "object") continue;
+        const base = `bookings/${uid}/${bookingId}`;
+        try {
+          // Перенесення: оплата переходить зі старого запису на новий
+          if (b.rescheduledFrom && !b.payment && b.status !== "cancelled") {
+            const [od, ot] = String(b.rescheduledFrom).split(" ");
+            const oldEntry = Object.entries(all).find(([id, x]) => id !== bookingId && x && x.date === od && x.time === ot
+              && x.cancelledBy === "reschedule" && x.payment?.status === "paid" && !x.payment.transferredTo);
+            if (oldEntry) {
+              const [oldId, old] = oldEntry;
+              await db.ref().update({
+                [`${base}/payment`]: { ...old.payment, transferredFrom: oldId },
+                [`bookings/${uid}/${oldId}/payment/status`]: "transferred",
+                [`bookings/${uid}/${oldId}/payment/transferredTo`]: bookingId,
+              });
+              if (old.payment.invoiceId) await db.ref(`payments/${old.payment.invoiceId}/bookingId`).set(bookingId).catch(() => {});
+              continue;
+            }
+          }
+
+          // Автоповернення: учень сам скасував оплачений урок достатньо завчасно
+          // Урок, оплачений пакетом, скасовано — години назад у пакет (адмін скасував або учень завчасно)
+          if (b.status === "cancelled" && b.payment?.method === "package" && b.payment?.status === "paid") {
+            if (b.date && b.time && LP.packageHoursBack(b, kyivLocalToMs(b.date, b.time), settings)) await returnPackageHours(uid, bookingId, b);
+            continue;
+          }
+
+          if (settings.autoRefundStudentCancel && b.cancelledBy === "student" && b.payment?.status === "paid" && b.payment.method !== "package" && !b.payment.refundError) {
+            const lessonMs = kyivLocalToMs(b.date, b.time);
+            const cancelledAt = Number(b.cancelledAt) || now;
+            if (LP.refundDueOnStudentCancel(lessonMs, cancelledAt, settings)) {
+              await requestMonoRefund(MONOBANK_TOKEN.value(), `${base}/payment`, b.payment.invoiceId, `refund-${bookingId}`);
+            }
+            continue;
+          }
+
+          if (!b.date || !b.time) continue;
+          const lessonMs = kyivLocalToMs(b.date, b.time);
+          const { action, deadlineMs } = LP.planPaymentAction(uid, b, lessonMs, now, settings);
+          // Настав час оплати (або учень уже отримав рахунок і потім купив пакет) — спершу пробуємо пакет
+          const awaitingOpen = !action && b.payment?.status === "awaiting" && deadlineMs && now < deadlineMs;
+          if ((action || awaitingOpen) && await payFromPackage(uid, bookingId, b)) continue;
+          if (!action) continue;
+          const total = settings.testAmount ? 1 : LP.bookingTotal(b);
+          const when = `${fmtLessonDate(b.date)} о ${b.time}`;
+          const payUrl = `${CLIENT_BOOKINGS_URL}?pay=${encodeURIComponent(bookingId)}`;
+
+          if (action === "notify" || action === "remind") {
+            const title = action === "notify" ? "💳 Оплатіть урок" : "⏰ Урок ще не оплачено";
+            const text = `${when} · ${total} ₴. Оплатіть до ${fmtKyivTime(deadlineMs)}, інакше урок скасується.`;
+            await pushStudent(uid, title, text, { url: payUrl }).catch(() => false);
+            await saveNotification(uid, title, text, "payment");
+            const upd = { [`${base}/payment/deadlineAt`]: deadlineMs };
+            if (!b.payment?.status) upd[`${base}/payment/status`] = "awaiting";
+            upd[`${base}/payment/${action === "notify" ? "notifiedAt" : "remindedAt"}`] = now;
+            await db.ref().update(upd);
+          } else if (action === "cancel") {
+            // Слоти звільняє onBookingChanged (гілка payment_timeout), там же push адміну і черга
+            await db.ref().update({
+              [`${base}/status`]: "cancelled",
+              [`${base}/cancelledBy`]: "payment_timeout",
+              [`${base}/cancelledAt`]: now,
+              [`${base}/payment/status`]: "expired",
+            });
+            const text = `${when} — оплата не надійшла вчасно, час звільнено.`;
+            await pushStudent(uid, "❌ Урок скасовано", text, { url: CLIENT_BOOKINGS_URL }).catch(() => false);
+            await saveNotification(uid, "❌ Урок скасовано", text, "booking_cancelled");
+          }
+        } catch (e) {
+          console.error(`processLessonPayments: uid=${uid} bookingId=${bookingId}`, e);
+        }
+      }
+    }
+  }
 );

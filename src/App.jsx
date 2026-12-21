@@ -998,6 +998,8 @@ export default function App() {
         lockPastBookings: settings.lockPastBookings ?? false,
         autoSlots:       settings.autoSlots       ?? false,
         uiFog:           settings.uiFog           ?? true,
+        // Онлайн-оплата уроків — пишемо лише якщо вже є (не затираємо, поки не завантажено)
+        ...(settings.payments ? { payments: settings.payments } : {}),
       }).catch(dbFail("App:settingsSync"));
       update(ref(db, 'admin_data'), { paymentCard: settings.paymentCard ?? "" }).catch(dbFail("App:paymentCard"));
     }, 800);

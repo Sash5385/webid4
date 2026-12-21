@@ -46,7 +46,7 @@ export function SecIcon({ id, color, active, isKava, size=34 }) {
 export const SETTINGS_GROUPS = [
   { id:"g_sched",    icon:"schedule",   colorKey:"BLUE",   title:"Розклад",    short:"Розклад",  sections:["schedule","snap","sticky"] },
   { id:"g_students", icon:"students",   colorKey:"PURPLE", title:"Учні",       short:"Учні",     sections:["restr","queue","reviews"] },
-  { id:"g_pay",      icon:"surcharges", colorKey:"GOLD",   title:"Оплата",     short:"Оплата",   sections:["surcharges"] },
+  { id:"g_pay",      icon:"surcharges", colorKey:"GOLD",   title:"Оплата",     short:"Оплата",   sections:["surcharges","onlinepay"] },
   { id:"g_notify",   icon:"push",       colorKey:"GREEN",  title:"Сповіщення", short:"Сповіщ.",  sections:["push","auto"] },
   { id:"g_service",  icon:"service",    colorKey:"TEAL",   title:"Сервіс",     short:"Сервіс",   sections:["errors"] },
 ];

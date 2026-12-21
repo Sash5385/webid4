@@ -12,6 +12,7 @@ import { createT } from "../lang";
 import { useMosaicSwitch, MosaicOverlay } from "../mosaic";
 import { dbFail } from "../errorReporter.js";
 import { SecIcon, SETTINGS_GROUPS, useSettingsGroup } from "../settingsBar.jsx";
+import { PaidCancelledList, PackagesEditor, StudentPackagesList } from "./lessonPayment.jsx";
 
 const DAY_NAMES = ["Пн","Вт","Ср","Чт","Пт","Сб","Нд"];
 
@@ -693,6 +694,7 @@ select{color-scheme:${isKava?"light":"dark"}}
     { id:"sticky",     icon:"📌", color:PURPLE, title:t('set.sticky.title'),   label:uk?"Слоти":"Slots"  },
     { id:"auto",       icon:"📨", color:GOLD,   title:t('set.auto.title'),     label:uk?"Авто":"Auto"    },
     { id:"surcharges", icon:"💰", color:GOLD,   title:"Надбавки",              label:uk?"Збори":"Fees"   },
+    { id:"onlinepay",  icon:"💳", color:GOLD,   title:"Онлайн-оплата уроків",  label:"Онлайн"            },
     { id:"push",       icon:"🔔", color:GREEN,  title:"Сповіщення",            label:"Сповіщення"        },
     { id:"reviews",    icon:"⭐", color:GOLD,   title:"Відгуки учнів",         label:"Відгуки"           },
     { id:"errors",     icon:"🐞", color:RED,    title:"Помилки",               label:"Помилки"           },
@@ -938,6 +940,49 @@ select{color-scheme:${isKava?"light":"dark"}}
           )}
         </div>
       );
+
+      case "onlinepay": {
+        // Онлайн-оплата уроків (Monobank). Зберігається в admin_settings/payments, логіка — functions/lessonPayments.js
+        const pay = settings.payments || {};
+        const updPay = (k, v) => upd("payments", { ...pay, [k]: v, ...(k === "enabled" && v && !pay.enabled ? { enabledAt: Date.now() } : {}) });
+        const n = (v, d) => (typeof v === "number" ? v : d);
+        return (
+          <div>
+            {showHint && <Info color={GOLD} title="Онлайн-оплата уроків"
+              text="Учень платить повну ціну кожного уроку окремо через Monobank. За вказаний час до уроку йому приходить сповіщення з кнопкою «Оплатити», потім нагадування. Якщо не оплатив до межі — урок скасовується, слот знову вільний і йде черзі. Записи, зроблені до увімкнення, і твої ручні записи оплати не вимагають. Учень скасував за 24 год і раніше — гроші повертаються автоматично. Пізніше — повертаєш лише після свого підтвердження кнопкою в списку «Скасовані, але оплачені». Якщо скасовуєш ти — так само кнопкою."/>}
+            <Row compact color={svColor(pay.enabled === true)} label="Вимагати онлайн-оплату" hint={pay.enabled && pay.enabledAt ? `Для записів з ${new Date(pay.enabledAt).toLocaleString("uk",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}` : "Потрібен токен Monobank у секретах Firebase (MONOBANK_TOKEN)"}>
+              <Toggle color={svColor(pay.enabled === true)} on={pay.enabled === true} onChange={v=>updPay("enabled", v)}/>
+            </Row>
+            <Row compact label="Сповіщення з оплатою" hint="За скільки годин до уроку">
+              <NumInput compact value={n(pay.notifyHours, 24)} onChange={v=>updPay("notifyHours", v)} min={2} max={72} suffix={` ${t('hr')}`}/>
+            </Row>
+            <Row compact label="Нагадування" hint="Якщо ще не оплачено">
+              <NumInput compact value={n(pay.remindHours, 22)} onChange={v=>updPay("remindHours", v)} min={1} max={71} suffix={` ${t('hr')}`}/>
+            </Row>
+            <Row compact label="Скасувати, якщо не оплачено" hint="За скільки годин до уроку">
+              <NumInput compact value={n(pay.deadlineHours, 20)} onChange={v=>updPay("deadlineHours", v)} min={0} max={70} suffix={` ${t('hr')}`}/>
+            </Row>
+            <Row compact label="Пізній запис: час на оплату" hint="Якщо записався пізніше, ніж приходить сповіщення">
+              <NumInput compact value={n(pay.lateBookingPayMinutes, 60)} onChange={v=>updPay("lateBookingPayMinutes", v)} min={10} max={240} step={10} suffix=" хв"/>
+            </Row>
+            <Row compact color={svColor(pay.autoRefundStudentCancel !== false)} label="Автоповернення при скасуванні учнем" hint="Скасував завчасно — гроші назад сам; пізніше — повертаєш лише після свого підтвердження кнопкою нижче">
+              <Toggle color={svColor(pay.autoRefundStudentCancel !== false)} on={pay.autoRefundStudentCancel !== false} onChange={v=>updPay("autoRefundStudentCancel", v)}/>
+            </Row>
+            <Row compact label="Повертати, якщо скасовано не пізніше" hint="За скільки годин до уроку">
+              <NumInput compact value={n(pay.refundCutoffHours, 24)} onChange={v=>updPay("refundCutoffHours", v)} min={0} max={168} suffix={` ${t('hr')}`}/>
+            </Row>
+            <Row compact color={svColor(pay.requireForAdminBookings === true)} label="Оплата і для моїх ручних записів">
+              <Toggle color={svColor(pay.requireForAdminBookings === true)} on={pay.requireForAdminBookings === true} onChange={v=>updPay("requireForAdminBookings", v)}/>
+            </Row>
+            <Row compact color={svColor(pay.testAmount === true)} label="Тестовий режим: рахунок на 1 ₴" hint="Перевірити зв'язку з банком на своїй картці" last>
+              <Toggle color={svColor(pay.testAmount === true)} on={pay.testAmount === true} onChange={v=>updPay("testAmount", v)}/>
+            </Row>
+            <PackagesEditor pay={pay} updPay={updPay}/>
+            <StudentPackagesList/>
+            <PaidCancelledList/>
+          </div>
+        );
+      }
 
       case "push": return (
         <div>
