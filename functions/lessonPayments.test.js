@@ -186,3 +186,11 @@ test("за бажанням: оплатити можна одразу при з�
   assert.strictEqual(P.canStartPayment("u1", bk(), LESSON, LESSON - 4 * 24 * H, OPT).ok, true);
   assert.strictEqual(P.canStartPayment("u1", bk(), LESSON, LESSON - 4 * 24 * H, ON).reason, "too-early");
 });
+
+test("повернення за пакет: використані уроки за звичайною ціною", () => {
+  // 10 год за 9000, звичайна 1000/год, пройшло 3 уроки → 6000
+  assert.strictEqual(P.packageRefundAmount({ hours: 10, hoursLeft: 7, amount: 9000, usedValue: 3000 }), 6000);
+  assert.strictEqual(P.packageRefundAmount({ hours: 10, hoursLeft: 10, amount: 9000, usedValue: 0 }), 9000);
+  // знижка вже «з'їдена» — не менше 0
+  assert.strictEqual(P.packageRefundAmount({ hours: 10, hoursLeft: 1, amount: 9000, usedValue: 9500 }), 0);
+});

@@ -65,7 +65,9 @@ function ReturnHoursButton({ uid, bookingId, b }) {
         if (!pkg || !pkg.uses || pkg.uses[bookingId] == null) return pkg;
         const back = Number(pkg.uses[bookingId]) || 0;
         const uses = { ...pkg.uses }; delete uses[bookingId];
-        return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses };
+        const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[bookingId]) || 0; delete useValues[bookingId];
+        return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses,
+          ...(typeof pkg.usedValue === "number" ? { usedValue: Math.max(0, pkg.usedValue - backValue), useValues } : {}) };
       });
       await update(ref(db, `bookings/${uid}/${bookingId}/payment`), { status: "returned_to_package", returnedAt: Date.now() });
     } catch (e) { setErr(String(e?.message || e)); }
@@ -189,6 +191,15 @@ export function PackagesEditor({ pay, updPay }) {
   );
 }
 
+// Сума повернення за пакет — як packageRefundAmount у functions/lessonPayments.js:
+// використані уроки за звичайною ціною (usedValue), решта назад, не менше 0; старі пакети — пропорційно.
+const pkgRefund = (p) => {
+  const hours = Number(p?.hours) || 0, left = Number(p?.hoursLeft) || 0, amount = Number(p?.amount) || 0;
+  if (!hours || left <= 0 || amount <= 0) return 0;
+  if (typeof p.usedValue === "number") return Math.max(0, Math.floor(amount - p.usedValue));
+  return Math.floor((amount * Math.min(left, hours)) / hours);
+};
+
 // Залишки куплених пакетів по учнях (lessonPackages/{uid}/{id}): корекція ±1 год і повернення за невикористані години.
 export function StudentPackagesList() {
   const { DIM, TEXT, GOLD, RED } = useContext(ThemeContext);
@@ -239,13 +250,16 @@ export function StudentPackagesList() {
           <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {names[uid] || "Учень"} · {p.hoursLeft ?? 0} з {p.hours} год · {p.amount || 0} ₴{stLabel[p.status] || ""}
           </div>
+          {p.status === "active" && typeof p.usedValue === "number" && p.usedValue > 0 && (
+            <div style={{ fontSize: 11, color: DIM }}>Використано уроків на {p.usedValue} ₴ за звичайною ціною, до повернення {pkgRefund(p)} ₴</div>
+          )}
           {p.status === "active" && (
             <div style={{ display: "flex", gap: 6, marginTop: 5, flexWrap: "wrap", alignItems: "center" }}>
               <button style={small(DIM)} onClick={() => adjust(uid, id, p, -1)}>−1 год</button>
               <button style={small(DIM)} onClick={() => adjust(uid, id, p, 1)}>+1 год</button>
               {p.invoiceId && (Number(p.hoursLeft) || 0) > 0 && (
                 <button style={small(RED)} disabled={busy === id} onClick={() => refund(uid, id)}>
-                  {busy === `ask-${id}` ? `Так, повернути ${Math.floor((p.amount || 0) * Math.min(p.hoursLeft, p.hours) / (p.hours || 1))} ₴` : busy === id ? "Надсилаю…" : "Повернути за залишок"}
+                  {busy === `ask-${id}` ? `Так, повернути ${pkgRefund(p)} ₴` : busy === id ? "Надсилаю…" : "Повернути за залишок"}
                 </button>
               )}
               {busy === `ask-${id}` && <button style={small(DIM)} onClick={() => setBusy("")}>Ні</button>}

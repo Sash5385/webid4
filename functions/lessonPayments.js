@@ -208,10 +208,13 @@ function packageHoursBack(b, lessonMs, rawSettings) {
   return false;
 }
 
-// Частка до повернення за пакет (пропорційно невикористаним годинам), ₴.
+// Сума до повернення за пакет, ₴. Використані уроки перераховуються за звичайною ціною
+// (usedValue — сума звичайних цін уроків, списаних з пакета), решта повертається, не менше 0.
+// Старі пакети без usedValue — пропорційно невикористаним годинам.
 function packageRefundAmount(pkg) {
   const hours = Number(pkg?.hours) || 0, left = Number(pkg?.hoursLeft) || 0, amount = Number(pkg?.amount) || 0;
   if (!hours || left <= 0 || amount <= 0) return 0;
+  if (typeof pkg.usedValue === "number") return Math.max(0, Math.floor(amount - pkg.usedValue));
   return Math.floor((amount * Math.min(left, hours)) / hours);
 }
 
