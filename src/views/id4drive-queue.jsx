@@ -162,8 +162,9 @@ function QueueRow({ item, pos, onInvite, onBooked, onArchive, onDelete, dragHand
         </div>
       )}
       {item.status === "archived" && (
-        <div style={{display:"flex",justifyContent:"flex-end",padding:"4px 10px 7px",borderTop:`1px solid ${BORDER}`}}>
-          <button onClick={onDelete} style={{background:"none",border:"none",cursor:"pointer",color:RED,fontSize:11,fontWeight:700}}>🗑 Видалити</button>
+        <div style={{padding:"10px 10px 10px",borderTop:`1px solid ${BORDER}`}}>
+          {/* правило: кнопка на всю ширину й з відступом від лінії */}
+          <button onClick={onDelete} style={{width:"100%",minHeight:40,borderRadius:RAD.sm,background:"rgba(239,68,68,0.08)",border:`1px solid rgba(239,68,68,0.35)`,cursor:"pointer",color:RED,fontSize:12,fontWeight:700,fontFamily:"inherit"}}>🗑 Видалити</button>
         </div>
       )}
     </div>
