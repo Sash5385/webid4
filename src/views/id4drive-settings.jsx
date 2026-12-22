@@ -1058,8 +1058,8 @@ select{color-scheme:${isKava?"light":"dark"}}
             </div>}
             <div style={{fontSize:12,color:DIM,marginTop:2}}>Версія застосунку: {APP_VERSION}</div>
           </div>
-          <div style={{display:"flex",justifyContent:"flex-end",marginBottom:10}}>
-            <button disabled={!!backupBusy} onClick={runBackupNow} style={{...btn(TEAL),opacity:backupBusy?0.6:1}}>{backupBusy === "now" ? "⏳ Створюємо..." : "💾 Зробити зараз"}</button>
+          <div style={{marginBottom:10}}>
+            <button disabled={!!backupBusy} onClick={runBackupNow} style={{...btn(TEAL),width:"100%",minHeight:44,opacity:backupBusy?0.6:1}}>{backupBusy === "now" ? "⏳ Створюємо..." : "💾 Зробити зараз"}</button>
           </div>
           <div style={{fontSize:12,fontWeight:800,color:DIM,margin:"4px 2px 6px"}}>Версії ({files.length})</div>
           {files.length === 0 ? (

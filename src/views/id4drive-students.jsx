@@ -778,8 +778,8 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   </div>
                 )}
 
-                {/* Action buttons */}
-                <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:7}}>
+                {/* Action buttons — 10 кнопок: 2 рівні колонки, щоб остання не стояла сама (правило: симетрично) */}
+                <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:7}}>
                   <ActBtn icon={ICONS.repeat}   label="Як минулого" onClick={()=>{window.dispatchEvent(new CustomEvent("id4drive-repeat-booking",{detail:{student:{id:s.id,name:s.name,phone:s.phone}}}));_close();}} color={GREEN}/>
                   <ActBtn icon={ICONS.phone}    label="Дзвонити"   onClick={()=>{window.location.href=`tel:${s.phone}`;}}                    color={GREEN}/>
                   <ActBtn icon={ICONS.viber}    label="Вайбер"     onClick={()=>{window.open(`viber://chat?number=%2B${phone}`,"_blank");}}    color={BLUE}/>
