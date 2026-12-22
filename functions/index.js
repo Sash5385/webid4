@@ -47,6 +47,42 @@ async function saveNotification(uid, title, body, type = "system") {
   await db.ref(`notifications/${uid}`).push({ title, body, type, ts, time, date }).catch(() => {});
 }
 
+// Web Push: високий пріоритет + 24 год життя. Без Urgency пуш іде як "normal" —
+// телефон у сні (Android Doze, iOS) відкладає його, і сповіщення приходить
+// із запізненням або вже неактуальне. TTL — щоб не губився, коли телефон офлайн.
+const WEBPUSH_HEADERS = { Urgency: "high", TTL: "86400" };
+
+const DEAD_TOKEN_CODES = new Set([
+  "messaging/registration-token-not-registered",
+  "messaging/invalid-registration-token",
+]);
+
+// Хелпер: розгорнути studentTokens у список { uid, deviceId, token }
+function flattenStudentTokens(val) {
+  return Object.entries(val || {}).flatMap(([uid, devices]) =>
+    Object.entries(devices || {}).filter(([, t]) => !!t).map(([deviceId, token]) => ({ uid, deviceId, token }))
+  );
+}
+
+// Хелпер: після sendEachForMulticast прибрати мертві токени (обидві копії)
+// і залогувати інші помилки — раніше результат розсилки не перевірявся взагалі.
+async function cleanupMulticast(res, batch, label) {
+  if (!res || !Array.isArray(res.responses)) return;
+  const other = {};
+  await Promise.all(res.responses.map(async (r, i) => {
+    if (r.success) return;
+    const code = r.error?.code || "unknown";
+    const t = batch[i];
+    if (DEAD_TOKEN_CODES.has(code) && t?.uid && t?.deviceId) {
+      await db.ref(`studentTokens/${t.uid}/${t.deviceId}`).remove().catch(() => {});
+      await db.ref(`users/${t.uid}/fcmTokens/${t.deviceId}`).remove().catch(() => {});
+    } else {
+      other[code] = (other[code] || 0) + 1;
+    }
+  }));
+  console.log(`${label}: ok=${res.successCount} fail=${res.failureCount}`, Object.keys(other).length ? other : "");
+}
+
 // Хелпер: зібрати токени всіх пристроїв з вузла { deviceId: token, ... }
 function collectDeviceTokens(devicesVal) {
   if (!devicesVal || typeof devicesVal !== "object") return [];
@@ -69,6 +105,7 @@ async function pushStudent(uid, title, body, data = {}) {
         token,
         data: Object.fromEntries(Object.entries({ title, body, url: link, ...data }).map(([k,v]) => [k, String(v)])),
         webpush: {
+          headers: WEBPUSH_HEADERS,
           fcmOptions: { link },
         },
       });
@@ -83,6 +120,9 @@ async function pushStudent(uid, title, body, data = {}) {
         // відправляється щоразу.
         await db.ref(`users/${uid}/fcmTokens/${deviceId}`).remove().catch(() => {});
         await db.ref(`studentTokens/${uid}/${deviceId}`).remove().catch(() => {});
+      } else {
+        // Раніше інші помилки зникали мовчки — у логах не було видно, чому пуш не дійшов
+        console.error(`pushStudent error: uid=${uid} device=${deviceId} code=${e.code} msg=${e.message}`);
       }
     }
   }
@@ -266,6 +306,7 @@ async function pushAdmin(title, body, data = {}) {
         token,
         data: Object.fromEntries(Object.entries({ title, body, url: link, ...data }).map(([k, v]) => [k, String(v)])),
         webpush: {
+          headers: WEBPUSH_HEADERS,
           fcmOptions: { link },
         },
       });
@@ -987,24 +1028,25 @@ exports.unlockVipSlots = onSchedule("every 1 hours", async () => {
   await db.ref().update(updates);
 
   const tokenSnap = await db.ref("studentTokens").get();
-  const tokens = Object.values(tokenSnap.val() || {})
-    .flatMap(devices => Object.values(devices || {}))
-    .filter(Boolean);
+  const tokens = flattenStudentTokens(tokenSnap.val());
   if (!tokens.length) return;
 
   for (let i = 0; i < tokens.length; i += 500) {
+    const batch = tokens.slice(i, i + 500);
     // Data-only push (title/body в data) — див. onPushTask/SW щодо дублів.
-    await admin.messaging().sendEachForMulticast({
-      tokens: tokens.slice(i, i + 500),
+    const res = await admin.messaging().sendEachForMulticast({
+      tokens: batch.map(t => t.token),
       data: {
         title: "🚗 З'явились нові слоти!",
         body: "Відкрились нові години для запису. Поспішай!",
         url: "https://id4drive.pro/cabinet",
       },
       webpush: {
+        headers: WEBPUSH_HEADERS,
         fcmOptions: { link: "https://id4drive.pro/cabinet" },
       },
-    }).catch(() => {});
+    }).catch((e) => { console.error(`unlockVipSlots send error: ${e.code} ${e.message}`); return null; });
+    await cleanupMulticast(res, batch, "unlockVipSlots");
   }
 });
 
@@ -1403,11 +1445,7 @@ exports.onPushTask = onValueCreated(
     }
 
     const tokenSnap = await db.ref("studentTokens").get();
-    const tokened = tokenSnap.exists()
-      ? Object.entries(tokenSnap.val()).flatMap(([uid, devices]) =>
-          Object.values(devices || {}).filter(Boolean).map(token => ({ uid, token }))
-        )
-      : [];
+    const tokened = flattenStudentTokens(tokenSnap.val());
 
     if (!tokened.length) {
       await db.ref(`push_tasks/${taskId}`).update({ status: "sent", sentCount: 0, sentAt: Date.now() });
@@ -1431,9 +1469,10 @@ exports.onPushTask = onValueCreated(
       const res = await admin.messaging().sendEachForMulticast({
         tokens: batch.map(t => t.token),
         data: { title, body, url, date, time: slotsArr[0] || "" },
-        webpush: { fcmOptions: { link: url } },
-      }).catch(() => ({ successCount: 0 }));
+        webpush: { headers: WEBPUSH_HEADERS, fcmOptions: { link: url } },
+      }).catch((e) => { console.error(`onPushTask send error: ${e.code} ${e.message}`); return { successCount: 0 }; });
       sentCount += res?.successCount || 0;
+      await cleanupMulticast(res, batch, "onPushTask");
     }
 
     const notifiedUids = [...new Set(tokened.map(({ uid }) => uid))];

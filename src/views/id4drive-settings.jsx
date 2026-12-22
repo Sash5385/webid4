@@ -1249,7 +1249,8 @@ select{color-scheme:${isKava?"light":"dark"}}
   const forceUpdate = async () => {
     try {
       const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
-      await Promise.all(regs.map(r => r.unregister()));
+      // Push SW (FCM scope) лишаємо — інакше після кожного оновлення злітає підписка на пуші
+      await Promise.all(regs.filter(r => !(r.scope || '').includes('firebase-cloud-messaging-push-scope')).map(r => r.unregister()));
       if (window.caches) {
         const keys = await caches.keys();
         await Promise.all(keys.map(k => caches.delete(k)));

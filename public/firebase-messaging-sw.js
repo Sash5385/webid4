@@ -28,14 +28,17 @@ messaging.onBackgroundMessage((payload) => {
     body: payload.data?.body || '',
     icon: '/icon-192.png',
     badge: '/badge-96.png',
-    tag: payload.data?.tag || 'admin',
+    // Унікальний tag: зі сталим 'admin' кожне нове сповіщення (напр. два записи поспіль)
+    // тихо заміняло попереднє без звуку — здавалось, що пуш не прийшов.
+    tag: payload.data?.tag || ('admin-' + Date.now()),
     data: payload.data || {},
     requireInteraction: isAlarm,
     vibrate: isAlarm ? [400, 200, 400, 200, 400, 200, 400] : isNewBooking ? [120, 90, 120, 90, 120] : undefined,
     // Інший tag, щоб новий запис не замінював попереднє сповіщення і вібрував щоразу
     ...(isNewBooking && { tag: 'new-booking-' + Date.now(), renotify: true }),
   }
-  self.registration.showNotification(title, options)
+  // return: SDK чекає на проміс; Safari (iOS) вимагає показати сповіщення до кінця події push.
+  return self.registration.showNotification(title, options)
 })
 
 self.addEventListener('notificationclick', (e) => {
