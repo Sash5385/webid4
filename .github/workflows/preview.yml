@@ -1,7 +1,7 @@
 name: Preview (тимчасове посилання)
 
 # Крупні зміни інтерфейсу: push у гілку `preview` → адмінка на тимчасовому посиланні
-# Firebase Hosting (preview channel, 7 днів). Прод не чіпається.
+# Firebase Hosting (один постійний канал «preview» — та сама адреса, вхід зберігається; 30 днів від останнього превʼю). Прод не чіпається.
 # УВАГА: превʼю працює з РЕАЛЬНОЮ базою і продовими функціями — дії в ньому справжні.
 # Функції й правила БД тут НЕ деплояться — перевіряється лише інтерфейс.
 on:
@@ -9,11 +9,6 @@ on:
     branches:
       - preview
   workflow_dispatch:
-    inputs:
-      channel:
-        description: 'Назва каналу превʼю (щоб не затерти інше превʼю)'
-        type: string
-        default: 'preview'
 
 jobs:
   tests:
@@ -46,7 +41,7 @@ jobs:
 
       - name: Deploy preview channel
         run: |
-          npx firebase-tools hosting:channel:deploy "${{ inputs.channel || 'preview' }}" --only admin --expires 7d --json --token "${{ secrets.FIREBASE_TOKEN }}" > out.json
+          npx firebase-tools hosting:channel:deploy "preview" --only admin --expires 30d --json --token "${{ secrets.FIREBASE_TOKEN }}" > out.json
           URL=$(node -e "const r=require('./out.json').result;console.log(Object.values(r)[0].url)")
           echo "PREVIEW_URL=$URL"
           echo "### Превʼю: $URL" >> "$GITHUB_STEP_SUMMARY"
