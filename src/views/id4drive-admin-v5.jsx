@@ -3069,10 +3069,11 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   onClick={e=>{ if (lunchEditable) e.stopPropagation(); }}
                   style={{
                   position:"absolute",
-                  // Рамка всередині блоку (border-box) і відступ 1 px, як у карток записів:
-                  // інакше нижня лінія рамки залазила під наступний урок і рамка виглядала обірваною
-                  top:minToPx(dStart) + 1, left:0, right:0,
-                  height:(dEnd - dStart)*PX_PER_MIN - 2,
+                  // Обід впритул до сусідніх уроків: на 1 px ширше з кожного боку, щоб закрити
+                  // зазор карток (top+1/height-2) і сіру лінію сітки на межі години.
+                  // Рамка всередині блоку (border-box), тож нижня лінія не ховається під урок.
+                  top:minToPx(dStart) - 1, left:0, right:0,
+                  height:(dEnd - dStart)*PX_PER_MIN + 2,
                   boxSizing:"border-box",
                   background: isLight ? `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(0,0,0,0.05) 6px, rgba(0,0,0,0.05) 12px)` : `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(255,255,255,0.04) 6px, rgba(255,255,255,0.04) 12px)`,
                   border:`2px solid #1d4ed8`,
