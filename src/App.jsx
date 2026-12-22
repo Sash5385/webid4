@@ -109,7 +109,7 @@ function InstallBanner({ theme }) {
 
   return (
     <div style={{
-      position:"fixed", left:12, right:12, bottom:"calc(env(safe-area-inset-bottom,0px) + 76px)", zIndex:55, // над навбаром (50), але ПІД модалками — не перекриває їх кнопки
+      position:"fixed", left:12, right:12, maxWidth:560, marginInline:"auto", bottom:"calc(env(safe-area-inset-bottom,0px) + 76px)", zIndex:55, // над навбаром (50), але ПІД модалками — не перекриває їх кнопки
       background:theme.SHEET || `linear-gradient(145deg,${theme.SURF_HI},${theme.SURFACE})`,
       border:`1px solid ${theme.BORDER}`, borderRadius:RAD.md, padding:"12px 14px",
       boxShadow:"0 10px 30px rgba(0,0,0,0.4)",
@@ -209,6 +209,16 @@ const TAB_TITLES = {
 };
 
 
+// ПК (≥1024px): поля від країв вікна, нижня панель і вкладки — центровані колонки
+const DESK_MIN = 1024;
+function useDesk() {
+  const [desk, setDesk] = useState(() => typeof window !== "undefined" && window.innerWidth >= DESK_MIN);
+  useEffect(() => { const f = () => setDesk(window.innerWidth >= DESK_MIN); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  return desk;
+}
+// Бічні поля смуги: вміст у колонці заданої ширини по центру, фон смуги — на всю ширину
+const deskSide = (w) => `max(16px, calc((100% - ${w}px) / 2))`;
+
 // ─── BOTTOM NAV ──────────────────────────────────────────────────
 // Головні вкладки завжди внизу; решта — у меню «Ще» (щоб підписи не обрізались
 // і панель не займала пів екрана). Порядок — як у TAB_IDS.
@@ -222,6 +232,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
   const isKava = settings?.theme === "light";
   const tabIcons = isKava ? makeTabIcons(INACTIVE_KAVA) : TabIcons;
   const visible = TAB_IDS.filter(t => settings?.navTabs?.includes(t.id) ?? true);
+  const desk = useDesk();
   const primary = visible.filter(t => PRIMARY_TABS.includes(t.id));
   const more = visible.filter(t => !PRIMARY_TABS.includes(t.id));
   // «+» рівно по центру: ліворуч половина кнопок (з урахуванням «Ще»)
@@ -316,7 +327,7 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
   return (
     <div id="app-bottomnav" style={{
       flexShrink:0,
-      padding:`0 3px calc(10px + env(safe-area-inset-bottom, 0px))`,
+      padding: desk ? `0 ${deskSide(760)} 14px` : `0 3px calc(10px + env(safe-area-inset-bottom, 0px))`,
       background: isKava ? "#d4ba96" : "transparent",
       zIndex:50,
       pointerEvents:"none",
@@ -327,7 +338,8 @@ export function BottomNav({ active, onChange, settings, chatUnread, journalUnrea
           pointerEvents:"auto",display:"flex",alignItems:"flex-end",
         }}>
           <div onClick={e=>e.stopPropagation()} style={{
-            width:"100%",margin:"0 3px calc(84px + env(safe-area-inset-bottom, 0px))",
+            width: desk ? "min(760px, calc(100% - 32px))" : "100%",
+            margin: desk ? "0 auto 96px" : "0 3px calc(84px + env(safe-area-inset-bottom, 0px))",
             // «Туман»: SURFACE напівпрозорий — під панеллю просвічував список; беремо непрозору шторку
             background: isKava ? "#efe3cf" : (theme.FOG ? theme.SHEET : theme.SURFACE),
             backdropFilter: theme.FOG ? "blur(14px)" : undefined, WebkitBackdropFilter: theme.FOG ? "blur(14px)" : undefined,
@@ -479,6 +491,7 @@ const INSTRUCTIONS = {
 // ─── TOP BAR ─────────────────────────────────────────────────────
 // export — також для тестової сторінки dev.html
 export function TopBar({ tab, onChange, settings, setSettings }) {
+  const desk = useDesk();
   const lang = useContext(LangContext);
   const tl = createT(lang);
   const tabLabel = tl(TAB_IDS.find(x=>x.id===tab)?.lk || tab);
@@ -505,7 +518,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
   return (
     <div style={{position:"sticky",top:0,zIndex:20}}>
       <div style={{
-        padding:`max(20px, calc(4px + env(safe-area-inset-top, 0px))) 8px 4px`,
+        padding: desk ? `10px ${deskSide(1200)}` : `max(20px, calc(4px + env(safe-area-inset-top, 0px))) 8px 4px`,
         display:"flex",alignItems:"center",
         background:navBg,
         backdropFilter:"blur(20px)",
@@ -656,6 +669,7 @@ function dayIdxToDate(dayIdx) {
 
 // ─── MAIN APP ────────────────────────────────────────────────────
 export default function App() {
+  const desk = useDesk(); // ПК: поля від країв, колонка вмісту (див. useDesk)
   const adminUser = useAdminAuth();
   const { needRefresh, updateServiceWorker, isUpdating } = useAppUpdate()
   // Deep-link з push-сповіщення (?date=&time=&uid=&bookingId=) — одразу відкриваємо розклад на потрібній даті
@@ -1458,12 +1472,12 @@ const pendingDeletesRef = React.useRef(new Set());
           position:"relative",
           flex:1, minHeight:0,
           overflowY: displayedTab==="schedule" ? "hidden" : "auto",
-          padding: displayedTab==="schedule" ? "0 3px 11px" : "14px 14px 14px",
+          padding: displayedTab==="schedule" ? (desk ? "4px 16px 12px" : "0 3px 11px") : (desk ? "20px 16px" : "14px 14px 14px"),
           display: displayedTab==="schedule" ? "flex" : "block",
           flexDirection:"column",
           background: theme.BG_IMAGE ? "#d4ba96" : "transparent",
         }}>
-          <div style={displayedTab==="schedule" ? {display:"contents"} : {zoom: uiScaleZoom(uiScale)}}>
+          <div style={displayedTab==="schedule" ? {display:"contents"} : {zoom: uiScaleZoom(uiScale), ...(desk ? {maxWidth:1200, margin:"0 auto"} : null)}}>
           <Suspense fallback={<Loader/>}>
             <ViewRenderer tab={displayedTab} settings={settings} setSettings={setSettings} bookings={bookings} setBookings={handleSetBookings} onSlotClick={setSelectedBooking} onEmptySlotClick={setNewBookingData} openInfos={openInfos} toggleInfo={toggleInfo} activeDragIds={activeDragIds} navTo={switchTab} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} studentJump={studentJump} onStudentJumpHandled={()=>setStudentJump(null)} newBookingReq={newBookingReq} onNewBookingHandled={()=>setNewBookingReq(0)} newStudentReq={newStudentReq} onNewStudentHandled={()=>setNewStudentReq(0)}/>
           </Suspense>
