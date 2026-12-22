@@ -4,12 +4,14 @@ import { useState, useRef, useEffect, useMemo, useContext } from "react";
 import PhoneField from "../../PhoneField.jsx";
 import { ref, update, onValue, off, remove, push as fbPush, increment } from "firebase/database";
 import { db } from "../../firebase";
+import { cacheGet, cacheSet, isDbConnected } from "../../offline";
 import { dbFail } from "../../errorReporter.js";
 import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED } from "../../theme.js";
 import { useFX } from "../../ui";
 import { useWizardKit, WizardHeader } from "../../wizardKit.jsx";
 import { TAG_PRESETS, BADGE_PRESETS, _DLABELS, _DLABELS_FULL, _MLABELS, getDayInfo, fmtTime, colorOf } from "./common.jsx";
 import { effectivePrice, computeBookingPrice } from "./bookingPrice.js";
+import { BookingPaymentBox } from "../lessonPayment.jsx";
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -923,6 +925,9 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
             </div>
           )}
 
+          {/* Онлайн-оплата уроку (Monobank): стан, повернення, звільнення від оплати */}
+          <BookingPaymentBox booking={booking} settings={settings}/>
+
           {/* Мітка — booking.tag/tagManual, якщо ручна; інакше показуємо автотег
               (за порядком уроку/сумою боргу), рахований у батьківському компоненті. */}
           {(() => {
@@ -1548,12 +1553,18 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
 
   useEffect(()=>{
     const r = ref(db, "users");
+    let gotLive = false;
+    // Без мережі — список учнів із збереженої копії (лише ім'я і телефон)
+    cacheGet("students").then(c => { if (!gotLive && Array.isArray(c)) setStudents(c); });
     const handler = onValue(r, snap => {
+      gotLive = true;
       const d = snap.val() || {};
-      setStudents(Object.entries(d).map(([uid, u]) => {
+      const list = Object.entries(d).map(([uid, u]) => {
         const p = u.profile || {};
         return { id:uid, name:p.name||u.name||"Учень", phone:p.phone||u.phone||"" };
-      }).filter(s=>s.name!=="Учень"||s.phone));
+      }).filter(s=>s.name!=="Учень"||s.phone);
+      if (isDbConnected()) cacheSet("students", list);
+      setStudents(list);
     });
     return () => off(r, "value", handler);
   }, []);

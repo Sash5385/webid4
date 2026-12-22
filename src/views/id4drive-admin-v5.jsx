@@ -3,6 +3,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useMemo, useContext } fro
 import { createPortal } from "react-dom";
 import { ref, update, get, onValue, off, remove } from "firebase/database";
 import { db } from "../firebase";
+import { cacheGet, cacheSet, cachedSnap, isDbConnected, usePendingSync, isPendingBooking } from "../offline";
 import { dbFail } from "../errorReporter.js";
 import { guardAction } from "../actionGuard.js";
 import { ThemeContext, PURPLE, GOLD, neu } from "../theme.js";
@@ -24,6 +25,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   const { BG, BG_DEEP, SURFACE, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT, ACCENT, ACC_HI, BLUE, GREEN, RED, SO, SI, STRIPE_A, STRIPE_B, GLOW, SHADE, INK, FOG, SHEET } = useContext(ThemeContext);
   const isLight = !FOG && BG !== "#1c1d21";
   const { glow, shade, ink } = useFX();
+  const pendingSync = usePendingSync(); // записи, змінені без мережі
   const GRID_H      = isLight ? "rgba(0,0,0,0.09)"        : "rgba(255,255,255,0.07)";
   const GRID_HH     = isLight ? "rgba(0,0,0,0.04)"        : "rgba(255,255,255,0.025)";
   const FREE_BG     = isLight ? "rgba(58,140,30,0.10)"    : "rgba(99,211,120,0.10)";
@@ -283,13 +285,20 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
 
   useEffect(() => {
     const r = ref(db, "dayNotes");
-    const unsub = onValue(r, snap => setDayNotes(snap.val() || {}));
+    let gotLive = false;
+    cacheGet("dayNotes").then(c => { if (!gotLive && c) setDayNotes(c); });
+    const unsub = onValue(r, snap => {
+      gotLive = true;
+      if (isDbConnected()) cacheSet("dayNotes", snap.val());
+      setDayNotes(snap.val() || {});
+    });
     return () => unsub();
   }, []);
 
   useEffect(() => {
     const r = ref(db, "timeslots");
-    const unsub = onValue(r, snap => {
+    let gotLive = false;
+    const handle = snap => {
       const val = snap.val() || {};
       const slots = {};
       const viewing = {};
@@ -343,6 +352,12 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         setOpenSlots(slots);
         setViewingSlots(viewing);
       }
+    };
+    cacheGet("timeslots").then(c => { if (!gotLive && c) handle(cachedSnap(c)); });
+    const unsub = onValue(r, snap => {
+      gotLive = true;
+      if (isDbConnected()) cacheSet("timeslots", snap.val());
+      handle(snap);
     });
     return () => unsub();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -624,6 +639,37 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   }, [settings.daysShown]);
 
   useLayoutEffect(() => { computeVRange(); }, []);
+
+  // Кнопка «Сьогодні». Раніше — scrollTo({behavior:"smooth"}): на телефоні його гасила
+  // інерція попереднього свайпу (нативна або наша JS-інерція по картках), і кнопка
+  // спрацьовувала не з першого разу; здалеку плавний скрол ще й тягнувся через десятки днів.
+  // Тепер: зупиняємо інерцію, з далекої відстані стрибаємо майже до сьогодні,
+  // останні дні доїжджаємо власною анімацією (scrollLeft на кожен кадр).
+  const todayAnimRef = useRef(0);
+  const scrollToToday = () => {
+    const el = gridRef.current;
+    const cw = calcRef.current.COL_W;
+    if (!el || !cw) return;
+    if (momentumRef.current) { cancelAnimationFrame(momentumRef.current); momentumRef.current = null; }
+    if (todayAnimRef.current) cancelAnimationFrame(todayAnimRef.current);
+    pendingScrollRef.current = null;
+    swipeRef.current = null;
+    const target = PAST_DAYS * (cw + 4);
+    // overflow:hidden на кадр — єдиний надійний спосіб зупинити нативну інерцію в iOS Safari
+    el.style.overflowX = "hidden";
+    todayAnimRef.current = requestAnimationFrame(() => {
+      el.style.overflowX = "auto";
+      const near = 3 * (cw + 4);
+      if (Math.abs(el.scrollLeft - target) > near) el.scrollLeft = target + Math.sign(el.scrollLeft - target) * near;
+      const from = el.scrollLeft, t0 = performance.now(), DUR = 260;
+      const step = (t) => {
+        const k = Math.min(1, (t - t0) / DUR);
+        el.scrollLeft = from + (target - from) * (1 - Math.pow(1 - k, 3));
+        todayAnimRef.current = k < 1 ? requestAnimationFrame(step) : 0;
+      };
+      todayAnimRef.current = requestAnimationFrame(step);
+    });
+  };
   const [bubbleData, setBubbleData] = useState(null);
   const [addSlotPos, setAddSlotPos] = useState(null); // { dateStr, startMin, clientX, clientY }
   const [formData, setFormData] = useState(null);
@@ -761,7 +807,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   const gridHeight = totalMin * PX_PER_MIN;
 
   // Keep calc values fresh for always-on window listeners (avoids stale closure)
-  calcRef.current = { PX_PER_MIN, snapMin: settings.snapMin, workStart: effectiveWorkStart, workEnd: effectiveWorkEnd, COL_W, dayOffset, daysShown: settings.daysShown, N_DAYS, autoHourHeight: !!settings.autoHourHeight };
+  calcRef.current = { PX_PER_MIN, snapMin: settings.snapMin, workStart: effectiveWorkStart, workEnd: effectiveWorkEnd, COL_W, dayOffset, daysShown: settings.daysShown, N_DAYS, autoHourHeight: !!settings.autoHourHeight, allowPastMove: !settings.lockPastBookings };
 
   // Часовий діапазон записів/слотів у ВИДИМИХ днях — основа авто-висоти годин.
   // Рахуємо по індексу bookingsByDay (лише видимі дні), а не проходом по всіх записах.
@@ -824,7 +870,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     const timeCol = timeColRef.current;
     const headerOffsetReal = timeCol
       ? timeCol.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
-      : (2 + HEADER_H + 10);
+      : (2 + HEADER_H + 4);
     const BOTTOM_BUFFER = 56; // місце під плашку суми дня знизу + запас на неточність вимірювання
     const usableH = Math.max(200, el.clientHeight - headerOffsetReal - BOTTOM_BUFFER);
     const autoPxPerMinBase = availGridH / totalMin; // той самий множник, що й у реальному PX_PER_MIN
@@ -869,7 +915,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     const timeCol = timeColRef.current;
     const gridOffsetTop = timeCol
       ? timeCol.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
-      : (2 + HEADER_H + 10); // резервне значення, якщо ref ще не змонтований
+      : (2 + HEADER_H + 4); // резервне значення, якщо ref ще не змонтований
     const y = gridOffsetTop + (targetMin - effectiveWorkStart * 60) * PX_PER_MIN;
     // Шапка дати "плаває" (position:sticky) поверх контенту під час скролу —
     // верхні HEADER_H px видимої області завжди перекриті нею. Тому відступ
@@ -1025,13 +1071,16 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     const xInContent = clientX - rect.left + gridEl.scrollLeft - wrapTx;
     let newDay = dayOffset + Math.floor(xInContent / (COL_W + 4));
     newDay = Math.max(0, Math.min(dayOffset + N_DAYS - 1, newDay));
-    let s0 = Math.round((src.startMin + (clientY - press.y) / PX_PER_MIN) / snapMin) * snapMin;
+    const dyScroll = (gridEl.scrollTop ?? 0) - (press.st ?? gridEl.scrollTop ?? 0);
+    let s0 = Math.round((src.startMin + (clientY - press.y + dyScroll) / PX_PER_MIN) / snapMin) * snapMin;
     if (s0 < workStart * 60) s0 = workStart * 60;
     if (s0 + src.durMin > workEnd * 60) s0 = workEnd * 60 - src.durMin;
     const dateStr = absDayToDateStr(newDay);
     return { day: newDay, dateStr, startMin: s0, busy: copyIsBusy(dateStr, s0, src.durMin) };
   };
   const copyFnsRef = useRef({});
+  const copyMoveRef = useRef(null);
+  const autoKickRef = useRef(null);
   copyFnsRef.current = { pasteCopy, computeCopyTarget };
   useEffect(() => {
     const hideIcon = () => setTimeout(() => {
@@ -1046,7 +1095,14 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         p.dragging = true;
         navigator.vibrate?.(18);
       }
-      const g = copyFnsRef.current.computeCopyTarget(e.clientX, e.clientY, p);
+      copyMoveRef.current(e.clientX, e.clientY);
+      autoKickRef.current?.(e.clientX, e.clientY);
+    };
+    // Перерахунок «привида» — і від руху пальця, і після кроку автоскролу сітки
+    copyMoveRef.current = (x, y) => {
+      const p = copyPressRef.current;
+      if (!p || !p.dragging) return;
+      const g = copyFnsRef.current.computeCopyTarget(x, y, p);
       p.target = g;
       setCopyGhost(g ? { ...g, durMin: p.src.durMin } : null);
     };
@@ -1079,11 +1135,14 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     // Автоскрол сітки, коли урок перетягують до краю (вгору/вниз/вліво/вправо).
     // Після кроку скролу повторно викликаємо onMove з останньою позицією пальця,
     // щоб урок "доїхав" за сіткою навіть без руху пальця.
-    let autoRaf = 0, autoLastT = 0, autoRemX = 0;
+    let autoRaf = 0, autoLastT = 0, autoRemX = 0, autoEdgeSince = 0;
     const autoPt = { x: 0, y: 0 };
     const autoTick = (now) => {
       autoRaf = 0;
-      if (!dragRef.current) { autoLastT = 0; autoRemX = 0; return; }
+      // Автоскрол діє і для перетягування запису, і для «привида» копії (значок 📋)
+      const copyP = copyPressRef.current && copyPressRef.current.dragging ? copyPressRef.current : null;
+      if (!dragRef.current && !copyP) { autoLastT = 0; autoRemX = 0; autoEdgeSince = 0; return; }
+      const startX = dragRef.current ? dragRef.current.startClientX : copyP.x;
       const dt = autoLastT ? Math.min(50, now - autoLastT) : 16;
       autoLastT = now;
       const g = gridRef.current;
@@ -1101,18 +1160,38 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         const dayPx = (calcRef.current.COL_W + 4) * dt / 1000;
         // Вбік — лише якщо палець справді рушив до цього краю (>20px від старту): інакше урок
         // у першій/останній колонці (зона ширша за пів колонки) одразу «з'їжджав» на сусідній день
-        const movedX = autoPt.x - (dragRef.current.startClientX ?? autoPt.x);
-        if (autoPt.x < leftEdge + Z && movedX < -20) dx = -dayPx * daysPerSec(autoPt.x - leftEdge);
-        else if (autoPt.x > right - Z && movedX > 20) dx = dayPx * daysPerSec(right - autoPt.x);
+        const movedX = autoPt.x - (startX ?? autoPt.x);
+        // Вбік — вузька смуга біля краю (ZX) і лише після утримання пальця там ~0.45 с:
+        // широка зона (60 px) на телефоні займала майже весь перший видимий день — урок
+        // у крайню колонку не покласти, календар одразу гортав і урок «їхав» разом із ним
+        const ZX = 28, DWELL = 450;
+        const inL = autoPt.x < leftEdge + ZX && movedX < -20, inR = autoPt.x > right - ZX && movedX > 20;
+        if (inL || inR) { if (!autoEdgeSince) autoEdgeSince = now; } else autoEdgeSince = 0;
+        const dwellOk = autoEdgeSince && now - autoEdgeSince >= DWELL;
+        if (dwellOk && inL) dx = -dayPx * daysPerSec((autoPt.x - leftEdge) * Z / ZX);
+        else if (dwellOk && inR) dx = dayPx * daysPerSec((right - autoPt.x) * Z / ZX);
         if (dx) { autoRemX += dx; dx = Math.trunc(autoRemX); autoRemX -= dx; } else autoRemX = 0;
+        // Назад — не далі за сьогодні: у минулі дні запис/копію не покласти, а сітка
+        // відлітала на дні й місяці назад, і «привид» зникав з екрана
+        // (коли «Блокувати минулі записи» вимкнено — для перенесення запису не обмежуємо)
+        if (dx < 0 && !(dragRef.current && calcRef.current.allowPastMove)) {
+          const minLeft = -calcRef.current.dayOffset * (calcRef.current.COL_W + 4);
+          dx = Math.min(0, Math.max(dx, minLeft - g.scrollLeft));
+          if (!dx) autoRemX = 0;
+        }
         if (dx || dy) {
           const bt = g.scrollTop, bl = g.scrollLeft;
           g.scrollTop = bt + dy; g.scrollLeft = bl + dx;
-          if (g.scrollTop !== bt || g.scrollLeft !== bl) onMove({ clientX: autoPt.x, clientY: autoPt.y });
+          if (g.scrollTop !== bt || g.scrollLeft !== bl) {
+            if (dragRef.current) onMove({ clientX: autoPt.x, clientY: autoPt.y });
+            else copyMoveRef.current?.(autoPt.x, autoPt.y);
+          }
         }
       }
       autoRaf = requestAnimationFrame(autoTick);
     };
+    // Перетягування копії (окремий ефект) запускає той самий автоскрол
+    autoKickRef.current = (x, y) => { autoPt.x = x; autoPt.y = y; if (!autoRaf) autoRaf = requestAnimationFrame(autoTick); };
     const onMove = (e) => {
       if (swipeRef.current) {
         // Швидкість пальця (px/ms, згладжена) — щоб на pointerup "докрутити" сітку
@@ -1283,8 +1362,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           } else {
             newDay = drag.startDay + Math.round(dxRaw / (COL_W + 4));
           }
-          // Clamp to today..future — dragging to past days not allowed
-          newDay = Math.max(0, Math.min(dayOffset + N_DAYS - 1, newDay));
+          // Лише сьогодні й далі; коли «Блокувати минулі записи» вимкнено — і минулі дні
+          newDay = Math.max(calcRef.current.allowPastMove ? dayOffset : 0, Math.min(dayOffset + N_DAYS - 1, newDay));
 
           // Уся об'єднана картка рухається як єдина жорстка група (зберігаючи зсуви сегментів)
           const segIds = drag.mergedIds && drag.mergedIds.length ? [drag.id, ...drag.mergedIds] : [drag.id];
@@ -2192,7 +2271,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
         }}>
           {/* Кнопка «Ключик» — генерувати/зняти всі слоти (перенесено з шапки, календар — тепер у шапці).
               Стиль — та сама плашка, що й замочок знизу (11px-квадрат, градієнт, рамка), піктограма — сітка 2×2. */}
-          <div style={{height:HEADER_H + 4, flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center"}}>
+          <div style={{height:HEADER_H - 2, flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center"}}>
             {(() => {
               const slotsOn = hasAnyGeneratedSlots();
               const c = slotsOn ? RED : GREEN;
@@ -2342,6 +2421,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
           ref={gridRef}
           onPointerDownCapture={e=>{
             if (momentumRef.current) { cancelAnimationFrame(momentumRef.current); momentumRef.current = null; }
+            if (todayAnimRef.current) { cancelAnimationFrame(todayAnimRef.current); todayAnimRef.current = 0; }
             swipeRef.current={startX:e.clientX,startY:e.clientY,endX:e.clientX,endY:e.clientY,startTime:Date.now()};
           }}
           onTouchStart={onTouchStart}
@@ -2445,7 +2525,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 onPointerLeave={()=>clearTimeout(dayLongPressRef.current)}
                 style={{
                   position:"sticky", top:0, zIndex:12,
-                  height:HEADER_H, flexShrink:0, marginBottom:10,
+                  height:HEADER_H, flexShrink:0, marginBottom:4,
                   display:"flex", flexDirection:"column", gap:1,
                   alignItems:"center", justifyContent:"center",
                   padding:"2px 4px", borderRadius:RAD.md, cursor: isPastDay ? "default" : "pointer",
@@ -3105,6 +3185,15 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                     background: BG_DEEP,
                     borderRadius: RAD.sm,
                   }}>
+                    {isPendingBooking(pendingSync, b) && (
+                      /* Змінено без мережі — ще не відправлено на сервер */
+                      <div data-testid="pending-sync" title="Ще не відправлено" style={{
+                        position:"absolute", inset:-1, zIndex:9, pointerEvents:"none",
+                        border:"1.5px dashed #f59e0b", borderRadius: RAD.sm,
+                      }}>
+                        <span style={{position:"absolute", left:2, bottom:1, fontSize:9, lineHeight:1}}>⏳</span>
+                      </div>
+                    )}
                     {/* Мітка (іспит/перевірка/1-й урок/борг/повтор) — бейдж-пігулка у
                         верхньому правому куті картки, під кутом (як цінник на маркерах карт).
                         Автоматична (за порядком уроку/сумою боргу), поки не змінена вручну.
@@ -3320,7 +3409,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                           fontWeight:800, lineHeight:1, color:FOG?"rgba(255,255,255,0.85)":"rgba(0,0,0,0.8)",
                           pointerEvents:"none",
                           textShadow:FOG?"none":"0 0 3px rgba(255,255,255,0.9), 0 0 1px rgba(255,255,255,0.9)",
-                        }}>{b.time || fmtTime(b.startMin)}</div>
+                        }}>{/* Від startMin, а не b.time: під час перетягування startMin змінюється одразу,
+                              а b.time оновлюється лише після збереження в базу */}
+                          {Number.isFinite(b.startMin) ? fmtTime(b.startMin) : b.time}</div>
                       )}
                       {/* VIP crown badge for regular bookings marked as VIP — ліворуч зверху,
                           трохи правіше кружечка з к-стю уроків, щоб не перекривались */}
@@ -3391,10 +3482,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
 
                     {/* ── Значок копіювання: тап = режим вставки, затиснути й тягнути = «привид» копії ── */}
                     {quickCancelId===b.id && !isBlock && !isVipSlot && !isPersonal && b.userId && !b._mergedIds && (
-                      <div
+                      <div data-testid="copy-btn"
                         onPointerDown={e=>{
                           e.stopPropagation();
-                          copyPressRef.current = { src: b, x: e.clientX, y: e.clientY, dragging: false, target: null };
+                          copyPressRef.current = { src: b, x: e.clientX, y: e.clientY, st: gridRef.current?.scrollTop ?? 0, dragging: false, target: null };
                         }}
                         onClick={e=>e.stopPropagation()}
                         style={{
@@ -3532,11 +3623,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       {/* TODAY BUTTON */}
       {todayDir && (
         <button
-          onClick={()=>{
-            const el = gridRef.current;
-            const cw = calcRef.current.COL_W;
-            if (el && cw) el.scrollTo({ left: PAST_DAYS * (cw + 4), behavior:"smooth" });
-          }}
+          onClick={scrollToToday}
           title="Сьогодні"
           style={{
             position:"absolute",
