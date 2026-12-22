@@ -2868,6 +2868,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                       opacity: isBeingDragged || isBeingResized ? 0.95 : isSticky ? 0.90 : 0.82,
                       background: bg,
                       border: `1.5px solid ${borderColor}`,
+                      boxSizing:"border-box", // рамка всередині — не залазить на сусідній слот
                       boxShadow: isBeingDragged || isBeingResized ? `0 4px 14px rgba(0,0,0,0.35)` : emptyShadow,
                       borderRadius:RAD.sm, cursor: isPlainFree ? "grab" : "pointer", zIndex: isBeingDragged || isBeingResized ? 6 : 1,
                       display:"flex", flexDirection:"column",
@@ -3068,8 +3069,11 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   onClick={e=>{ if (lunchEditable) e.stopPropagation(); }}
                   style={{
                   position:"absolute",
-                  top:minToPx(dStart), left:0, right:0,
-                  height:(dEnd - dStart)*PX_PER_MIN,
+                  // Рамка всередині блоку (border-box) і відступ 1 px, як у карток записів:
+                  // інакше нижня лінія рамки залазила під наступний урок і рамка виглядала обірваною
+                  top:minToPx(dStart) + 1, left:0, right:0,
+                  height:(dEnd - dStart)*PX_PER_MIN - 2,
+                  boxSizing:"border-box",
                   background: isLight ? `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(0,0,0,0.05) 6px, rgba(0,0,0,0.05) 12px)` : `repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(255,255,255,0.04) 6px, rgba(255,255,255,0.04) 12px)`,
                   border:`2px solid #1d4ed8`,
                   borderRadius:RAD.sm, pointerEvents: lunchEditable ? "auto" : "none",
