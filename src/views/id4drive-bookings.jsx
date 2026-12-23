@@ -314,9 +314,9 @@ textarea{color-scheme:dark}
                   style={{flex:1,background:"transparent",border:"none",outline:"none",color:TEXT,padding:"9px 0",fontSize:13,minWidth:0,fontFamily:"inherit"}}/>
                 {search && <button onClick={()=>setSearch("")} style={{background:"none",border:"none",cursor:"pointer",color:FAINT,fontSize:16,padding:0,lineHeight:1}}>×</button>}
               </div>
-              <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:7}}>
                 {[["all","Усі"],["pending","Очікує"],["confirmed","Підтверджено"],["completed","Завершено"]].map(([id,label])=>(
-                  <Chip key={id} active={statusFilter===id} color={BLUE} onClick={()=>setStatusFilter(id)}>{label}</Chip>
+                  <Chip key={id} active={statusFilter===id} color={BLUE} onClick={()=>setStatusFilter(id)} style={{width:"100%",minWidth:0,whiteSpace:"nowrap"}}>{label}</Chip>
                 ))}
               </div>
               <div style={{display:"flex",flexDirection:"column",gap:8,maxHeight:420,overflowY:"auto",padding:"2px 1px 6px"}}>

@@ -1,5 +1,5 @@
 // Детектор проблем верстки для npm run audit:ui — виконується в браузері (page.evaluate).
-// Шукає: текст, обрізаний без «…», вихід за екран, злиплі вікна й кнопки, ширшу за екран сторінку і (AUDIT_CONTRAST=1) низький контраст.
+// Шукає: текст, обрізаний без «…», текст, що вилазить за кнопку, вихід за екран, злиплі вікна й кнопки, ширшу за екран сторінку і (AUDIT_CONTRAST=1) низький контраст.
 // Текст, обрізаний з «…» (text-overflow: ellipsis у нього чи в предка), вважається нормою.
 module.exports = function DETECT(withContrast) {
   const vw = innerWidth, out = []
@@ -83,6 +83,36 @@ module.exports = function DETECT(withContrast) {
     if (b.top > innerHeight || b.bottom < 0) continue
     const gap = b.top - a.bottom
     if (gap > -1 && gap < 6 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 20) out.push(['ВПРИТУЛ ДО ЛІНІЇ', name(el) + ` [відступ ${Math.round(gap)}px]`])
+  }
+  // 6) текст вилазить за межі кнопки, чипа чи вкладки (overflow: visible — не обрізається, а виходить за край)
+  for (const el of document.querySelectorAll('button, [role="tab"], [role="button"]')) {
+    if (!visible(el)) continue
+    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight || r.width < 8) continue
+    const s = css(el)
+    const tr = { left: Infinity, right: -Infinity }
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim()) continue
+      let a = n.parentElement, hid = false
+      while (a && a !== el) { const as = css(a); if (as.textOverflow === 'ellipsis' || as.position === 'absolute' || !visible(a)) { hid = true; break } a = a.parentElement }
+      if (hid) continue
+      const rg = document.createRange(); rg.selectNodeContents(n); const q = rg.getBoundingClientRect()
+      if (q.width < 1) continue
+      tr.left = Math.min(tr.left, q.left); tr.right = Math.max(tr.right, q.right)
+    }
+    if (tr.right === -Infinity || s.textOverflow === 'ellipsis') continue
+    const bl = parseFloat(s.borderLeftWidth) || 0, br = parseFloat(s.borderRightWidth) || 0
+    if (tr.right > r.right - br + 1 || tr.left < r.left + bl - 1) out.push(['ТЕКСТ ВИЛАЗИТЬ', name(el) + ` [текст ${Math.round(tr.right - tr.left)} у кнопці ${Math.round(r.width)}px]`])
+  }
+  // 7) ряд кнопок-чипів переніс частину на новий рядок нерівно (напр. 5 + 1) — правило: кнопки симетричні
+  for (const el of document.querySelectorAll('body *')) {
+    const s = css(el); if (!s.display.includes('flex') || s.flexWrap !== 'wrap' || !visible(el)) continue
+    const kids = [...el.children].filter(visible); if (kids.length < 3 || !kids.every(k => k.tagName === 'BUTTON')) continue
+    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue
+    const rows = new Map(); for (const k of kids) { const t = Math.round(k.getBoundingClientRect().top / 4); rows.set(t, (rows.get(t) || 0) + 1) }
+    if (rows.size < 2) continue
+    const cnt = [...rows.values()]
+    if (cnt.some(c => c !== cnt[0])) out.push(['НЕРІВНИЙ РЯД', name(el) + ` [${cnt.join(' + ')}]`])
   }
   if (document.documentElement.scrollWidth > vw + 1) out.push(['СТОРІНКА ШИРША ЗА ЕКРАН', `${document.documentElement.scrollWidth} > ${vw}`])
   if (withContrast) {
