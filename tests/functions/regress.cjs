@@ -1,0 +1,144 @@
+// Серверні сценарії (Cloud Functions) на емуляторі RTDB: викликаємо функції напряму, без деплою.
+// Запуск: npm run test:functions. Файл однаковий у webid4 і webOlhaDrive; чого немає в репо — пропускається.
+const path = require("path"), fs = require("fs"), assert = require("assert");
+const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+if (!host) { console.error("Потрібен емулятор: npm run test:functions"); process.exit(1); }
+process.env.GCLOUD_PROJECT = "demo-e2e";
+process.env.FIREBASE_CONFIG = JSON.stringify({ projectId: "demo-e2e", databaseURL: `http://${host}/?ns=demo-e2e` });
+process.env.MONOBANK_TOKEN = "x"; process.env.FD_ID4_SECRET = "x";
+const R = path.join(__dirname, "../../functions/");
+const admin = require(R + "node_modules/firebase-admin");
+const hasCal = fs.existsSync(R + "googleCalendar.js");
+let calItems = [];
+if (hasCal) require(R + "googleCalendar.js").getCalendarClient = () => ({ events: {
+  list: async () => ({ data: { items: calItems, nextSyncToken: "t2" } }),
+  insert: async () => ({ data: { id: "g1" } }), delete: async () => ({}), patch: async () => ({}), update: async () => ({}),
+} });
+const F = require(R + "index.js");
+const db = admin.database();
+const get = async (p) => (await db.ref(p).get()).val();
+const ev = (before, after, params) => ({ params, data: {
+  before: { val: () => before }, after: { val: () => after, ref: db.ref(`bookings/${params.uid}/${params.bookingId}`) } } });
+const kyiv = (ms) => { const d = new Date(ms); return {
+  date: d.toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }),
+  time: d.toLocaleTimeString("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" }) }; };
+const D = (n) => kyiv(Date.now() + n * 864e5).date;
+const slot = (o = {}) => ({ time: "10:00", available: false, bookedBy: "a", ...o });
+const SVC = [{ id: "s1", type: "school", duration: 60, price: 700, active: true, name: "Урок" }];
+const seed = (o) => db.ref().set({ admin_data: { services: SVC }, ...o });
+const wait = (uid, at, o = {}) => ({ uid, status: "waiting", studentType: "school", durationHours: 1, addedAt: at, ...o });
+const cancelBy = async (date, by = "admin") => {
+  const b = { date, time: "10:00", durationHours: 1, status: "confirmed", studentName: "A" };
+  await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: by }, { uid: "a", bookingId: "b1" }));
+};
+const titles = async (uid) => Object.values(await get(`notifications/${uid}`) || {}).map((n) => n.title);
+
+const T = {
+  async "черга: минулий урок нікого не записує"() {
+    await seed({ queue: { [`${D(-1)}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [D(-1)]: { slot1000: slot() } } });
+    await cancelBy(D(-1));
+    assert.equal(await get("bookings/q"), null);
+  },
+  async "черга: заблокований і зайнятий пропускаються, ціна — індивідуальна"() {
+    const d = D(3);
+    await seed({ users: { w: { blocked: true }, z: { profile: { name: "Z" } }, q: { customPrice: 500, profile: { name: "Q", discount: 400 } } },
+      bookings: { z: { x: { date: d, time: "10:00", durationHours: 1, status: "confirmed" } } },
+      queue: { [`${d}_10:00`]: { entries: { w: wait("w", 1), z: wait("z", 2), q: wait("q", 3) } } }, timeslots: { [d]: { slot1000: slot({ surcharge: 50 }) } } });
+    await cancelBy(d);
+    assert.equal(await get("bookings/w"), null);
+    assert.equal(Object.keys(await get("bookings/z")).length, 1);
+    const [b] = Object.values(await get("bookings/q"));
+    assert.equal(b.price, 550); assert.equal(b.surcharge, 50); assert.equal(b.discountAmt, undefined);
+  },
+  async "черга: розсилка — всім, вимкнена пропозиція — нікому"() {
+    const d = D(3);
+    const base = (s) => ({ admin_settings: { queueAutoFifo: false, ...s }, timeslots: { [d]: { slot1000: slot() } },
+      queue: { [`${d}_10:00`]: { entries: { q: wait("q", 1), r: wait("r", 2) } } } });
+    const st = async () => { const e = await get(`queue/${d}_10:00/entries`); return [e.q.status, e.r.status]; };
+    await seed(base({ queueBroadcast: true })); await cancelBy(d); assert.deepEqual(await st(), ["offered", "offered"]);
+    await seed(base({})); await cancelBy(d); assert.deepEqual(await st(), ["offered", "waiting"]);
+    await seed(base({ autoQueueOffer: { enabled: false } })); await cancelBy(d); assert.deepEqual(await st(), ["waiting", "waiting"]);
+  },
+  async "черга: наступного не кличемо, поки діє чиєсь запрошення"() {
+    const d = D(3), now = Date.now();
+    const base = (until) => ({ admin_settings: { queueAutoFifo: false },
+      timeslots: { [d]: { slot1000: { time: "10:00", available: true, offeredTo: { p: { until: now - 1 }, q: { until } } } } },
+      queue: { [`${d}_10:00`]: { entries: { p: wait("p", 1, { status: "offered" }), q: wait("q", 2, { status: "offered" }), r: wait("r", 3) } } } });
+    await seed(base(now + 6e5)); await F.cascadeQueueInvites.run({}); assert.equal(await get(`queue/${d}_10:00/entries/r/status`), "waiting");
+    await seed(base(now - 1)); await F.cascadeQueueInvites.run({}); assert.equal(await get(`queue/${d}_10:00/entries/r/status`), "offered");
+  },
+  async "об'єднання картки: без сповіщень, скасований урок не займає час"() {
+    const d = D(4);
+    await seed({ timeslots: { [d]: { slot1200: { time: "12:00", available: true }, slot1400: { time: "14:00", available: true } } } });
+    const go = (id, b) => F.onBookingChanged.run(ev(null, { durationHours: 1, createdBy: "admin", movedFrom: "stub", ...b }, { uid: "a", bookingId: id }));
+    await go("c", { date: d, time: "12:00", status: "cancelled", cancelledBy: "admin" });
+    await go("o", { date: D(-40), time: "12:00", status: "confirmed" });
+    await go("n", { date: d, time: "14:00", status: "confirmed" });
+    assert.equal(await get(`timeslots/${d}/slot1200/available`), true);
+    assert.equal(await get(`timeslots/${d}/slot1400/available`), false);
+    assert.equal(await get(`timeslots/${d}/slot1400/bookedBy`), "a");
+    assert.deepEqual(await titles("a"), []);
+  },
+  async "перенесення адміном скидає позначки нагадувань"() {
+    const b = { date: D(3), time: "10:00", durationHours: 1, status: "confirmed", studentName: "A" };
+    await seed({ sentReminders: { a: { b1: { r24: true } } }, timeslots: {} });
+    await F.onBookingChanged.run(ev(b, { ...b, date: D(5) }, { uid: "a", bookingId: "b1" }));
+    assert.equal(await get("sentReminders/a/b1"), null);
+  },
+  async "нагадування — за годинами з налаштувань"() {
+    const at = (h) => ({ ...kyiv(Date.now() + h * 36e5 - 5 * 6e4), durationHours: 1, status: "confirmed", studentName: "A" });
+    const base = (list) => ({ admin_data: { services: SVC, templates: [{ id: "t", trigger: "auto_reminder", active: true, channel: "chat", reminderHours: 2, body: "Урок о {час}" }] },
+      ...(list ? { admin_settings: { autoReminders: list } } : {}), activeStudents: { a: true }, bookings: { a: { b2: at(2), b3: at(3) } } });
+    const sent = async (list) => { await db.ref().set(base(list)); await F.sendLessonReminders.run({}); return JSON.stringify(await get("sentReminders/a")); };
+    assert.equal(await sent(null), '{"b2":{"r2":true}}');
+    assert.equal(await sent([{ enabled: true, hoursBefore: 3 }, { enabled: false, hoursBefore: 2 }]), '{"b3":{"r3":true}}');
+    assert.equal(await sent([{ enabled: false, hoursBefore: 2 }]), "null");
+  },
+  async "скасування: сповіщення учню вимикається, час у сповіщенні — київський"() {
+    await seed({ timeslots: {} }); await cancelBy(D(3));
+    const [n] = Object.values(await get("notifications/a"));
+    const now = kyiv(Date.now()).time, prev = kyiv(Date.now() - 6e4).time;
+    assert.ok(n.time === now || n.time === prev, `${n.time} ≠ ${now}`);
+    await seed({ timeslots: {}, admin_settings: { autoCancel: { enabled: false } } }); await cancelBy(D(3));
+    assert.deepEqual(await titles("a"), []);
+  },
+  ...(F.processLessonPayments ? {
+    async "пакет: години списуються; оплату вимкнено — години скасованого повертаються"() {
+      const L = { ...kyiv(Date.now() + 22.5 * 36e5), durationHours: 1, price: 800, surcharge: 100, status: "confirmed", createdAt: Date.now() - 5 * 864e5 };
+      await seed({ activeStudents: { a: true }, users: { a: { profile: { name: "A" } } }, bookings: { a: { b9: L } },
+        admin_settings: { payments: { enabled: true, mode: "required", enabledAt: 1 } },
+        lessonPackages: { a: { p1: { hours: 5, hoursLeft: 5, amount: 3000, status: "active", paidAt: 1, invoiceId: "p1", usedValue: 0 } } } });
+      await F.processLessonPayments.run({});
+      assert.equal(await get("bookings/a/b9/payment/status"), "paid");
+      assert.equal(await get("lessonPackages/a/p1/hoursLeft"), 4);
+      assert.equal(await get("lessonPackages/a/p1/usedValue"), 800);
+      await db.ref().update({ "admin_settings/payments/enabled": false, "bookings/a/b9/status": "cancelled", "bookings/a/b9/cancelledBy": "admin" });
+      await F.processLessonPayments.run({});
+      assert.equal(await get("lessonPackages/a/p1/hoursLeft"), 5);
+    },
+  } : {}),
+  ...(hasCal ? {
+    async "календар: зміни за час паузи не скасовують уроки"() {
+      const gone = [{ id: "g1", status: "cancelled", extendedProperties: { private: { appSource: "id4drive", bookingId: "bg", uid: "a" } } }];
+      await seed({ admin_settings: { gcalSync: false }, calendarSync: { nextSyncToken: "t1" },
+        bookings: { a: { bg: { date: D(6), time: "14:00", durationHours: 1, status: "confirmed", studentName: "A", googleEventId: "g1", lastSyncedByApp: 1 } } } });
+      calItems = gone;
+      await F.syncCalendarToApp.run({}); assert.equal(await get("calendarSync/nextSyncToken"), null);
+      await db.ref("admin_settings/gcalSync").set(true);
+      await F.syncCalendarToApp.run({});
+      assert.equal(await get("bookings/a/bg/status"), "confirmed"); assert.equal(await get("calendarSync/nextSyncToken"), "t2");
+      await F.syncCalendarToApp.run({}); // звичайна робота: видалення в календарі знову скасовує
+      assert.equal(await get("bookings/a/bg/status"), "cancelled");
+    },
+  } : {}),
+};
+
+(async () => {
+  const log = console.log; console.log = () => {}; console.warn = () => {};
+  let bad = 0;
+  for (const [name, fn] of Object.entries(T)) {
+    try { await fn(); log(`✓ ${name}`); } catch (e) { bad++; log(`✗ ${name}\n  ${e.message}`); }
+  }
+  log(bad ? `Не пройшло: ${bad}` : "Усі серверні сценарії пройшли");
+  process.exit(bad ? 1 : 0);
+})();

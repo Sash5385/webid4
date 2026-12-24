@@ -201,8 +201,7 @@ exports.fdUpdateBooking = signedEndpoint(handleUpdate);
 // ─── Вихідні: слоти -> FindDrive ───────────────────────────────────
 
 async function readSyncContext() {
-  const [settings, license] = await Promise.all([readVal("admin_settings"), readVal("license/status")]);
-  return { settings: settings || {}, suspended: license === "suspended" };
+  return { settings: (await readVal("admin_settings")) || {} };
 }
 
 async function postSlots(dates) {
@@ -225,9 +224,9 @@ exports.syncFdSlots = onValueWritten(
     const nowMs = Date.now();
     const today = core.kyivToday(nowMs);
     if (!DATE_RE.test(date) || date < today || date > core.addDays(today, WINDOW_DAYS)) return;
-    const { settings, suspended } = await readSyncContext();
-    const after = suspended ? [] : core.computeOpenSlots({ day: event.data.after.val() || {}, date, settings, nowMs });
-    const before = suspended ? [] : core.computeOpenSlots({ day: event.data.before.val() || {}, date, settings, nowMs });
+    const { settings } = await readSyncContext();
+    const after = core.computeOpenSlots({ day: event.data.after.val() || {}, date, settings, nowMs });
+    const before = core.computeOpenSlots({ day: event.data.before.val() || {}, date, settings, nowMs });
     if (JSON.stringify(after) === JSON.stringify(before)) return;
     await postSlots({ [date]: after });
   }
@@ -244,7 +243,7 @@ exports.syncFdSlotsFull = onSchedule(
       readSyncContext(),
       db().ref("timeslots").orderByKey().startAt(dates[0]).endAt(dates[dates.length - 1]).get().then((s) => s.val() || {}),
     ]);
-    const payload = core.buildDatesPayload({ dates, daysByDate, settings: ctx.settings, nowMs, suspended: ctx.suspended });
+    const payload = core.buildDatesPayload({ dates, daysByDate, settings: ctx.settings, nowMs });
     await postSlots(payload);
     await flushBookingEventQueue();
   }
@@ -307,6 +306,9 @@ exports.onFdBookingChanged = onValueWritten(
     // Бронь видалено повністю з ID4 — для FindDrive це скасування
     if (!after) {
       if (before.status === "cancelled") return;
+      // Запис не видалено, а перенесено в акаунт учня (mergeStubInto) — індекс уже веде на нове місце
+      const path = await readVal(`fdBookingsIndex/${before.fdBookingId}`);
+      if (typeof path === "string" && path && path !== `${event.params.uid}/${event.params.bookingId}`) return;
       await sendBookingEvent(before.fdBookingId, { ...eventPayload(before), status: "cancelled" });
       return;
     }

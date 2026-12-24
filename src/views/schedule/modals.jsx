@@ -1705,7 +1705,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
   const finalPhone= isNewStudent ? newPhone.trim() : phone || (selStudent?.phone ?? "");
   const dur = durSel ?? (selSvc?.duration ?? 60);
   const nbDateStr = offStr(dateOffset);
-  const nbPrice = selSvc ? (durSel == null ? selSvc.price : Math.round(selSvc.price / selSvc.duration * Math.max(0, dur))) : 0;
+  const nbPrice = selSvc ? (durSel == null ? effectivePrice(selSvc, nbDateStr) : Math.round(effectivePrice(selSvc, nbDateStr) / selSvc.duration * Math.max(0, dur))) : 0;
 
   // Активні записи по датах (скасовані та vip-слоти не рахуємо)
   const byDate = {};

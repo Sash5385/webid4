@@ -206,6 +206,7 @@ const scenarios = {
     await login(p)
     const g = 'const g = [...document.querySelectorAll("div")].find(e => e.scrollWidth > e.clientWidth + 20 && getComputedStyle(e).overflowX !== "hidden" && getComputedStyle(e).overflowX !== "visible");'
     const sl = () => p.evaluate(`(() => { ${g} return g ? Math.round(g.scrollLeft) : -1 })()`)
+    await p.waitForFunction(`(() => { ${g} return !!g })()`, null, { timeout: 10000 }) // календар ще міг не намалюватись
     const today = await sl()
     await p.evaluate(`(() => { ${g} g.scrollLeft += 4000 })()`)
     await p.waitForTimeout(500)
@@ -336,7 +337,7 @@ const scenarios = {
     let ov = ((await L.read('admin_settings/dateOverrides')) || []).find(o => o && o.date === d)
     check(ov && ov.lunchEnabled === true && ov.lunchStart === 13 && ov.lunchEnd === 14, 'обід цього дня перенесено на 13–14' + (ov ? ` (є ${ov.lunchStart}–${ov.lunchEnd})` : ''))
     const ws = await L.read('admin_settings/weekSchedule')
-    check(Array.isArray(ws) && ws.every(w => w.lunchStart === 12 && w.lunchEnd === 13), 'тижневий графік не змінився')
+    check(Array.isArray(ws) && ws.every(w => w.lunchStart === 12 && w.lunchEnd === 13), 'тижневий графік не змінився' + (Array.isArray(ws) ? ` (${ws.map(w => `${w.lunchStart}–${w.lunchEnd}`).join(', ')})` : ` (${JSON.stringify(ws)})`))
     await drag(p.getByTestId('lunch-resize-' + d), hourPx)
     await p.getByTestId('lunch-ok').click({ timeout: 5000 })
     await p.waitForTimeout(1500)

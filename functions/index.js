@@ -42,8 +42,8 @@ function kyivLocalToMs(dateStr, timeStr) {
 // Хелпер: зберегти сповіщення в RTDB для студента
 async function saveNotification(uid, title, body, type = "system") {
   const ts = Date.now();
-  const time = new Date(ts).toLocaleTimeString("uk", { hour: "2-digit", minute: "2-digit" });
-  const date = new Date(ts).toLocaleDateString("uk", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const time = new Date(ts).toLocaleTimeString("uk", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
+  const date = new Date(ts).toLocaleDateString("uk", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", year: "numeric" });
   await db.ref(`notifications/${uid}`).push({ title, body, type, ts, time, date }).catch(() => {});
 }
 
@@ -145,19 +145,42 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
     .filter(e => e.status === "waiting" && !excludeUids.includes(e.uid))
     .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
   if (!entries.length) return;
-  const next = entries[0];
 
   const sep = slotKey.lastIndexOf("_");
   const date = slotKey.slice(0, sep);
   const time = slotKey.slice(sep + 1);
+  // Час уже минув (урок скасували заднім числом) — пропонувати нічого
+  if (!(kyivLocalToMs(date, time) > Date.now())) return;
+
+  // Кого справді можна записати: не заблокований і не зайнятий іншим своїм уроком у цей час
+  const eligible = [];
+  for (const e of entries) {
+    if ((await db.ref(`users/${e.uid}/blocked`).get()).val() === true) continue;
+    const want = bookingRange({ date, time, durationHours: freedDurationHours || e.durationHours || 1 });
+    const own = (await db.ref(`bookings/${e.uid}`).get()).val() || {};
+    const busy = Object.values(own).some((b) => {
+      if (!b || b.status === "cancelled" || b.date !== date) return false;
+      const r = bookingRange(b);
+      return r && r.start < want.start + want.dur && want.start < r.start + r.dur;
+    });
+    if (!busy) eligible.push(e);
+  }
+  if (!eligible.length) return;
+  const next = eligible[0];
 
   const fifoSnap = await db.ref("admin_settings/queueAutoFifo").get();
   const autoFifo = fifoSnap.exists() ? fifoSnap.val() !== false : true;
 
   if (!autoFifo) {
-    const upd = { status: "offered" };
-    if (freedDurationHours) upd.offerDurationHours = freedDurationHours;
-    await db.ref(`queue/${slotKey}/entries/${next.uid}`).update(upd);
+    // «Пропозиція з черги» вимкнена в Налаштуваннях — автоматично нікого не запрошуємо
+    if ((await db.ref("admin_settings/autoQueueOffer/enabled").get()).val() === false) return;
+    // «Розсилка» — пропонуємо всім одразу, місце отримує перший; інакше — лише наступному
+    const broadcast = (await db.ref("admin_settings/queueBroadcast").get()).val() === true;
+    for (const e of broadcast ? eligible : [next]) {
+      const upd = { status: "offered" };
+      if (freedDurationHours) upd.offerDurationHours = freedDurationHours;
+      await db.ref(`queue/${slotKey}/entries/${e.uid}`).update(upd);
+    }
     // onQueueInvite спрацює автоматично
     return;
   }
@@ -173,15 +196,15 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
 
 // Хелпер: створити бронювання напряму з запису черги (режим FIFO) і
 // сповістити і учня, і адміна. Логіка ціни/тривалості повторює клієнтський
-// handleBook у BookTab.jsx (baseService за типом+60хв, надбавка по слотах,
-// знижка учня) — тримати синхронізовано, якщо там зміниться формула.
+// handleBook у BookTab.jsx; ціну рахує спільна функція pricing.js.
 async function autoBookFromQueue(next, date, time, slotKey, freedDurationHours = null) {
-  const [profileSnap, servicesSnap, daySnap] = await Promise.all([
-    db.ref(`users/${next.uid}/profile`).get(),
+  const [userSnap, servicesSnap, daySnap] = await Promise.all([
+    db.ref(`users/${next.uid}`).get(),
     db.ref("admin_data/services").get(),
     db.ref(`timeslots/${date}`).get(),
   ]);
-  const profile = profileSnap.val() || {};
+  const user = userSnap.val() || {};
+  const profile = user.profile || {};
   const servicesVal = servicesSnap.val();
   const services = Array.isArray(servicesVal) ? servicesVal : Object.values(servicesVal || {});
   const durationHours = freedDurationHours || next.durationHours || 1;
@@ -199,17 +222,12 @@ async function autoBookFromQueue(next, date, time, slotKey, freedDurationHours =
   const day = daySnap.val() || {};
   const [bh, bm] = time.split(":").map(Number);
   const bookStartMin = bh * 60 + bm;
-  let surcharge = 0;
-  for (let slotMin = bookStartMin; slotMin < bookStartMin + durationHours * 60; slotMin += 60) {
-    const key = `slot${String(Math.floor(slotMin / 60)).padStart(2, "0")}${String(slotMin % 60).padStart(2, "0")}`;
-    surcharge += day[key]?.surcharge || 0;
-  }
-
-  const effPrice = (baseService.nextPrice != null && baseService.nextPriceFrom && date >= baseService.nextPriceFrom)
-    ? baseService.nextPrice : (baseService.price || 0);
-  let price = Math.round(effPrice * durationHours) + surcharge;
-  const discountAmt = profile.discount || 0;
-  if (discountAmt > 0) price = Math.max(0, price - discountAmt * durationHours);
+  // Ціна — за тією ж формулою, що й звичайний запис (pricing.js): фікс. ціна слота, індивідуальна ціна, знижка
+  const priced = computeExpectedBookingPrice({
+    booking: { date, time, durationHours, serviceType: baseService.type, serviceId: baseService.id }, user, services: servicesVal, day,
+  });
+  if (!priced.ok) throw new Error(`price: ${priced.reason}`); // фолбек в inviteNextInQueue — звичайне запрошення
+  const { price, manualPrice, surcharge, discountAmt } = priced.expected;
 
   const svcName = (baseService.name || "").replace(/\s+\d+(?:[.,]\d+)?\s*год\S*\.?\s*$/iu, "").trim() || baseService.name;
 
@@ -221,6 +239,7 @@ async function autoBookFromQueue(next, date, time, slotKey, freedDurationHours =
     serviceId: baseService.id,
     serviceName: `${svcName} ${durationHours * 60} хвилин`.trim(),
     price: price || undefined,
+    manualPrice: manualPrice ?? undefined,
     surcharge: surcharge || undefined,
     discountAmt: discountAmt || undefined,
     durationHours,
@@ -361,7 +380,7 @@ async function sendActiveTemplates(uid, triggerId, vars = {}, filterFn = null, p
   let delivered = false;
   for (const tpl of matches) {
     const text = renderTemplateBody(tpl.body, vars);
-    const time = new Date().toLocaleTimeString("uk", { hour: "2-digit", minute: "2-digit" });
+    const time = new Date().toLocaleTimeString("uk", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
     const ts = Date.now();
     // channel:"push" — шаблон налаштований як лише сповіщення, без запису в чат.
     let chatSent = false;
@@ -463,6 +482,17 @@ exports.onBookingChanged = onValueWritten(
     const date       = (after || before)?.date || "—";
     const time       = (after || before)?.time || "—";
     const adminLink  = () => buildAdminLink("https://admin.id4drive.pro", { date, time, uid, bookingId });
+
+    // Запис перенесено з картки-заглушки в акаунт учня (mergeStubInto) — він не новий: push не шлемо,
+    // лише для активних майбутніх уроків робимо учня власником слотів.
+    if (before === null && after && after.movedFrom) {
+      await db.ref(`activeStudents/${uid}`).set(true).catch(() => {});
+      if (after.status !== "cancelled" && date !== "—" && time !== "—" && kyivLocalToMs(date, time) > Date.now()) {
+        const slotUpd = await buildSlotUpdates(after, false, slotOwnerUid(uid, after));
+        if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
+      }
+      return;
+    }
 
     // Новий запис (before = null) — блокуємо слоти
     if (before === null && after) {
@@ -621,7 +651,9 @@ exports.onBookingChanged = onValueWritten(
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
       const cancelVars = { "ім'я": name, "дата": date, "час": time };
       // Бронь з FindDrive: клієнта сповіщає FindDrive (id4BookingEvent), а не чат/push гостя
-      const usedCancelTpl = after.source === "finddrive" ? true : await sendActiveTemplates(uid, "auto_cancel", cancelVars).catch(() => false);
+      // «Повідомлення про скасування» вимкнено в Налаштуваннях — учню не пишемо
+      const cancelNoticeOff = (await db.ref("admin_settings/autoCancel/enabled").get()).val() === false;
+      const usedCancelTpl = after.source === "finddrive" || cancelNoticeOff ? true : await sendActiveTemplates(uid, "auto_cancel", cancelVars).catch(() => false);
       if (!usedCancelTpl) {
         await pushStudent(uid, "❌ Урок скасовано", `${date} о ${time}`, {
           url: "https://id4drive.pro/cabinet/bookings",
@@ -650,6 +682,8 @@ exports.onBookingChanged = onValueWritten(
       if (Object.keys(blockUpd).length) await db.ref("/").update(blockUpd).catch(() => {});
       // Підтвердження присутності стосувалось старого часу — скидаємо (учень підтвердить новий)
       if (after.studentConfirmed) await db.ref(`bookings/${uid}/${bookingId}/studentConfirmed`).remove().catch(() => {});
+      // Нагадування теж було про старий час — на новий мають прийти знову
+      await db.ref(`sentReminders/${uid}/${bookingId}`).remove().catch(() => {});
       const oldDate = before.date || "—";
       const oldTime = before.time || "—";
       const body = `Новий час: ${date} о ${time} (було ${oldDate} о ${oldTime})`;
@@ -682,7 +716,8 @@ exports.enforceBookingPrice = onValueCreated(
     const b = event.data.val();
     const { uid, bookingId } = event.params;
     // Лише записи, створені самим учнем (правила забороняють йому createdBy; статус — pending)
-    if (!b || b.createdBy || b.status !== "pending") return;
+    // movedFrom — запис перенесено з картки-заглушки: ціну вже погоджено, не перераховуємо
+    if (!b || b.createdBy || b.movedFrom || b.status !== "pending") return;
     if (uid === "personal" || uid === "admin" || uid.startsWith("guest_")) return;
     const ref = db.ref(`bookings/${uid}/${bookingId}`);
     try {
@@ -864,7 +899,10 @@ async function mergeStubInto(uid, oldKey) {
   // Переносимо (не копіюємо) усі бронювання заглушки на реальний акаунт.
   const oldBookings = (await db.ref(`bookings/${oldKey}`).get()).val() || {};
   Object.entries(oldBookings).forEach(([bookingId, booking]) => {
-    patch[`bookings/${uid}/${bookingId}`] = booking;
+    // movedFrom — onBookingChanged не вважає перенесений запис новим (без push і без блокування скасованих)
+    patch[`bookings/${uid}/${bookingId}`] = { ...booking, movedFrom: oldKey };
+    // Бронь FindDrive: індекс має вести на нове місце, інакше її зміни не знайдуть запис
+    if (booking && booking.fdBookingId) patch[`fdBookingsIndex/${booking.fdBookingId}`] = `${uid}/${bookingId}`;
     patch[`bookings/${oldKey}/${bookingId}`] = null;
   });
 
@@ -950,7 +988,8 @@ exports.cascadeQueueInvites = onSchedule({ schedule: "every 10 minutes", region:
         if (offer.until < now) expiredUids.push(uid);
       }
 
-      if (!expiredUids.length) continue;
+      // Поки чиєсь запрошення ще діє — чекаємо, наступного не кличемо
+      if (!expiredUids.length || expiredUids.length < Object.keys(slot.offeredTo).length) continue;
 
       // Всі хто вже отримав запрошення (offered/expired) — щоб не повторювати
       const alreadyOfferedSnap = await db.ref(`queue/${slotKey}/entries`).get();
@@ -986,17 +1025,7 @@ exports.onAdminSlotOpened = onValueWritten(
     }
 
     const slotKey = `${date}_${time}`;
-    const qSnap = await db.ref(`queue/${slotKey}/entries`).get();
-    if (!qSnap.exists()) return;
-
-    const entries = Object.entries(qSnap.val())
-      .map(([uid, e]) => ({ uid, ...e }))
-      .filter(e => e.status === "waiting")
-      .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
-
-    if (!entries.length) return;
-    // Ставимо першого як "offered" → onQueueInvite відправить push і зарезервує слот
-    await db.ref(`queue/${slotKey}/entries/${entries[0].uid}`).update({ status: "offered" });
+    await inviteNextInQueue(slotKey); // режим черги, заблоковані й минулий час — там
   }
 );
 
@@ -1059,7 +1088,6 @@ exports.autoOpenSlots = onSchedule(
   async () => {
     const settings = (await db.ref("admin_settings").get()).val();
     if (!settings || settings.autoSlots !== true) return;
-    if ((await db.ref("license/status").get()).val() === "suspended") return;
     const bookingsData = (await db.ref("bookings").get()).val();
     const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
     const read = async (path) => (await db.ref(path).get()).val();
@@ -1262,7 +1290,15 @@ exports.onTemplatePush = onValueCreated(
   }
 );
 
-// Кожні 5 хв: нагадування за 24 год і за 2 год до уроку. Раніше запуск був раз на годину з
+// За скільки годин нагадувати: Налаштування → Авто-повідомлення (admin_settings/autoReminders).
+// Нічого не збережено — 24 і 2 год, як було завжди. Усі вимкнені — нагадувань немає.
+function reminderHoursList(raw) {
+  const list = Array.isArray(raw) ? raw : Object.values(raw || {});
+  if (!list.length) return [24, 2];
+  return [...new Set(list.filter((r) => r && r.enabled === true).map((r) => Math.round(Number(r.hoursBefore))).filter((h) => h >= 1 && h <= 168))];
+}
+
+// Кожні 5 хв: нагадування перед уроком (за скільки годин — reminderHoursList). Раніше запуск був раз на годину з
 // вікном ±30 хв — тому "за 2 год" могло прийти за 2г25хв до уроку. Тепер вікна вузькі:
 // надсилаємо, щойно до уроку лишилось ≤24г / ≤2г (і не раніше ніж 23г / 1г45хв).
 exports.sendLessonReminders = onSchedule(
@@ -1288,6 +1324,8 @@ exports.sendLessonReminders = onSchedule(
     // Онлайн-оплата: для неоплачених записів 24-год нагадування замінює сповіщення про оплату
     const paySettings = await readPaymentSettings();
     const updates = {};
+    const reminderHours = reminderHoursList((await db.ref("admin_settings/autoReminders").get()).val());
+    if (!reminderHours.length) return;
 
     for (const uid of allUids) {
       const [bSnap, profilePhoneSnap] = await Promise.all([
@@ -1329,42 +1367,27 @@ exports.sendLessonReminders = onSchedule(
         // Тап по нагадуванню відкриває запис із кнопкою «Підтверджую» (клієнт: BookingsTab, ?confirm=)
         const confirmUrl = `https://id4drive.pro/cabinet/bookings?confirm=${encodeURIComponent(bookingId)}`;
 
-        // 24г нагадування (вікно 23–24г, не в тихі години)
         if (payUser === undefined) payUser = await readPayUser(uid);
         const payPending = LP.requiresPayment(uid, b, paySettings, payUser) && b.payment?.status !== "paid";
-        if (!sent.r24 && !payPending && !(kyivHour >= 23 || kyivHour < 6)
-            && diffMs >= 23 * 3600000 && diffMs <= 24 * 3600000) {
-          // Позначаємо "відправлено" лише якщо push реально дійшов — інакше
-          // (немає токена/помилка) прапорець назавжди блокував би повторні
-          // спроби на наступних годинних запусках.
-          const usedTpl24 = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, 24), { url: confirmUrl }).catch(() => false);
-          if (usedTpl24) {
-            updates[`sentReminders/${uid}/${bookingId}/r24`] = true;
-          } else {
-            const pushed = await pushStudent(uid, "🚗 Нагадування про урок", `Завтра о ${b.time} — ${dateFmt}`, {
-              url: confirmUrl,
-            }).catch(() => false);
-            if (pushed) {
-              await saveNotification(uid, "🚗 Нагадування про урок", `Завтра о ${b.time} — ${dateFmt}`, "reminder");
-              updates[`sentReminders/${uid}/${bookingId}/r24`] = true;
-            }
+        for (const h of reminderHours) {
+          const key = `r${h}`;
+          if (sent[key]) continue;
+          const long = h >= 12;
+          // Вікно: за 12+ год — остання година перед порогом (не в тихі години), ближчі — 15 хв
+          if (diffMs > h * 3600000 || diffMs < h * 3600000 - (long ? 60 : 15) * 60000) continue;
+          if (long && (kyivHour >= 23 || kyivHour < 6)) continue;
+          // Неоплачений запис: добове нагадування замінює сповіщення про оплату
+          if (h === 24 && payPending) continue;
+          // Позначаємо "відправлено" лише якщо повідомлення реально дійшло — інакше
+          // (немає токена/помилка) прапорець блокував би повторні спроби.
+          let delivered = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, long ? 24 : 2), { url: confirmUrl }).catch(() => false);
+          if (!delivered) {
+            const title = long ? "🚗 Нагадування про урок" : `⏰ Урок через ${h} ${h === 1 ? "годину" : h < 5 ? "години" : "годин"}`;
+            const body = `${h === 24 ? "Завтра " : ""}о ${b.time} — ${dateFmt}`;
+            delivered = await pushStudent(uid, title, body, { url: confirmUrl }).catch(() => false);
+            if (delivered) await saveNotification(uid, title, body, "reminder");
           }
-        }
-
-        // 2г нагадування (вікно 1г45хв–2г, завжди)
-        if (!sent.r2 && diffMs >= 105 * 60000 && diffMs <= 120 * 60000) {
-          const usedTpl2 = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, 2), { url: confirmUrl }).catch(() => false);
-          if (usedTpl2) {
-            updates[`sentReminders/${uid}/${bookingId}/r2`] = true;
-          } else {
-            const pushed = await pushStudent(uid, "⏰ Урок через 2 години", `о ${b.time} — ${dateFmt}`, {
-              url: confirmUrl,
-            }).catch(() => false);
-            if (pushed) {
-              await saveNotification(uid, "⏰ Урок через 2 години", `о ${b.time} — ${dateFmt}`, "reminder");
-              updates[`sentReminders/${uid}/${bookingId}/r2`] = true;
-            }
-          }
+          if (delivered) updates[`sentReminders/${uid}/${bookingId}/${key}`] = true;
         }
       }
     }
@@ -1540,7 +1563,8 @@ exports.onBookingSyncToCalendar = onValueWritten(
   { ref: "bookings/{uid}/{bookingId}", region: "europe-west1", secrets: CALENDAR_SECRETS },
   async (event) => {
     // Вимкнено в Налаштування → Графік («Синхронізація з Google Calendar»)
-    if (await gcalSyncOff()) return;
+    // (і скидаємо позицію: після ввімкнення зміни з календаря за час паузи не застосовуються)
+    if (await gcalSyncOff()) { await db.ref("calendarSync/nextSyncToken").remove().catch(() => {}); return; }
     const before = event.data.before.val();
     const after = event.data.after.val();
     const { uid, bookingId } = event.params;
@@ -1634,7 +1658,8 @@ exports.syncCalendarToApp = onSchedule(
   { schedule: "every 10 minutes", region: "europe-west1", secrets: CALENDAR_SECRETS },
   async () => {
     // Вимкнено в Налаштування → Графік («Синхронізація з Google Calendar»)
-    if (await gcalSyncOff()) return;
+    // і скидаємо позицію синхронізації: видалене чи перенесене в календарі за цей час не має діяти після ввімкнення.
+    if (await gcalSyncOff()) { await db.ref("calendarSync/nextSyncToken").remove().catch(() => {}); return; }
     let calendar;
     try {
       calendar = getCalendarClient();
@@ -1668,6 +1693,13 @@ exports.syncCalendarToApp = onSchedule(
         return;
       }
       console.error(`syncCalendarToApp: events.list failed: ${e.message}`);
+      return;
+    }
+
+    // Без позиції (перше ввімкнення / після вимкнення / токен застарів) — лише запам'ятовуємо поточний стан:
+    // календар міг розійтися із застосунком, і старі події пересунули б уроки назад.
+    if (!syncToken) {
+      if (newSyncToken) await db.ref("calendarSync/nextSyncToken").set(newSyncToken);
       return;
     }
 
@@ -2114,7 +2146,11 @@ async function payFromPackage(uid, bookingId, b) {
   if (!pick) return false;
   let used = false;
   await db.ref(`lessonPackages/${uid}/${pick.id}`).transaction((pkg) => {
-    if (!pkg || pkg.status !== "active" || (Number(pkg.hoursLeft) || 0) + 1e-9 < need) { used = false; return; }
+    used = false;
+    // Перший виклик іде без даних (null) — повертаємо null, щоб сервер повторив з реальними.
+    // Раніше тут було скасування транзакції, і години з пакета не списувались ніколи.
+    if (pkg === null) return null;
+    if (pkg.status !== "active" || (Number(pkg.hoursLeft) || 0) + 1e-9 < need) { used = false; return; }
     if (pkg.uses && pkg.uses[bookingId] != null) { used = true; return pkg; } // уже списано цей урок
     used = true;
     // usedValue — звичайна ціна списаних уроків (для повернення за пакет)
@@ -2415,9 +2451,9 @@ exports.processLessonPayments = onSchedule(
 
     for (const uid of uids) {
       if (uid === "admin" || uid === "personal") continue;
-      // Загальний режим вимкнено — працюємо лише з учнями, яким оплату зроблено обов'язковою персонально
+      // Загальний режим вимкнено — платять лише учні з персональною обов'язковою оплатою (перевіряє
+      // planPaymentAction), але повернення й перенесення вже сплачених уроків обробляємо завжди.
       const payUser = await readPayUser(uid);
-      if (!settings.enabled && !payUser.payRequired) continue;
       const all = (await db.ref(`bookings/${uid}`).get()).val() || {};
       for (const [bookingId, b] of Object.entries(all)) {
         if (!b || typeof b !== "object") continue;

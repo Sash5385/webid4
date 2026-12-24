@@ -45,3 +45,10 @@ jobs:
 
       - name: Pricing tests
         run: node functions/pricing.test.js
+
+      - name: Install functions dependencies
+        run: npm ci
+        working-directory: functions
+
+      - name: Серверні сценарії (черга, нагадування, оплата, календар) на емуляторі
+        run: npm run test:functions

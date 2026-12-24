@@ -78,7 +78,7 @@ test("нагадування не приходить одразу після с�
 });
 
 test("сума: manualPrice замінює все, інакше ціна + надбавка", () => {
-  assert.strictEqual(P.bookingTotal({ price: 600, surcharge: 100 }), 700);
+  assert.strictEqual(P.bookingTotal({ price: 700, surcharge: 100 }), 700);
   assert.strictEqual(P.bookingTotal({ price: 600, surcharge: 100, manualPrice: 500 }), 500);
   assert.strictEqual(P.bookingTotal({}), 0);
 });

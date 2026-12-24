@@ -69,10 +69,11 @@ function normalizeSettings(raw) {
 }
 
 // Повна сума до оплати, ₴ — як показує клієнт (BookingsTab): manualPrice замінює все.
+// Надбавка вже входить у price (див. pricing.js) — поле surcharge лише довідкове, вдруге не додаємо.
 function bookingTotal(b) {
   if (!b) return 0;
   if (typeof b.manualPrice === "number") return Math.max(0, Math.round(b.manualPrice));
-  return Math.max(0, Math.round((Number(b.price) || 0) + (Number(b.surcharge) || 0)));
+  return Math.max(0, Math.round(Number(b.price) || 0));
 }
 
 // Режим для конкретного учня: персональне «обов'язково» сильніше за загальний режим.
