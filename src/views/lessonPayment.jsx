@@ -2,10 +2,11 @@ import { RAD } from "../radius.js";
 // Онлайн-оплата уроків (Monobank): стан оплати в картці запису й список скасованих оплачених уроків.
 // Стан пише лише сервер (functions: createLessonInvoice, monobankLessonCallback, processLessonPayments).
 import { useState, useEffect, useContext } from "react";
-import { ref, onValue, off, update, runTransaction } from "firebase/database";
+import { ref, get, onValue, off, update, runTransaction } from "firebase/database";
 import { db, auth } from "../firebase";
 import { dbFail } from "../errorReporter.js";
 import { ThemeContext } from "../theme.js";
+import { lostPackageHours } from "./lostPackageHours.js";
 
 const STATUS = {
   awaiting:         { label: "Очікує оплати",      tone: "GOLD"  },
@@ -62,10 +63,12 @@ function ReturnHoursButton({ uid, bookingId, b }) {
     setErr("");
     try {
       if (pkgId) await runTransaction(ref(db, `lessonPackages/${uid}/${pkgId}`), (pkg) => {
-        if (!pkg || !pkg.uses || pkg.uses[bookingId] == null) return pkg;
-        const back = Number(pkg.uses[bookingId]) || 0;
-        const uses = { ...pkg.uses }; delete uses[bookingId];
-        const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[bookingId]) || 0; delete useValues[bookingId];
+        // Урок, перенесений раніше, міг лишитись у пакеті під старим записом (як у functions returnPackageHours)
+        const useId = [bookingId, b.payment.transferredFrom].find((id) => id && pkg?.uses?.[id] != null);
+        if (!useId) return pkg;
+        const back = Number(pkg.uses[useId]) || 0;
+        const uses = { ...pkg.uses }; delete uses[useId];
+        const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[useId]) || 0; delete useValues[useId];
         return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses,
           ...(typeof pkg.usedValue === "number" ? { usedValue: Math.max(0, pkg.usedValue - backValue), useValues } : {}) };
       });
@@ -205,8 +208,19 @@ export function StudentPackagesList() {
   const { DIM, TEXT, GOLD, RED } = useContext(ThemeContext);
   const [rows, setRows] = useState([]);
   const [names, setNames] = useState({});
+  const [lost, setLost] = useState(null); // { id пакета: [уроки, за які години не повернулись] }
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!rows.length) return;
+    let alive = true;
+    const uids = [...new Set(rows.map(r => r.uid))];
+    Promise.all(uids.map(async u => [u, (await get(ref(db, `bookings/${u}`))).val()])).then(list => {
+      const by = Object.fromEntries(list);
+      if (alive) setLost(Object.fromEntries(rows.map(({ uid, id, p }) => [uid + id, lostPackageHours(p, by[uid])])));
+    }).catch(dbFail("lessonPayment:lost"));
+    return () => { alive = false; };
+  }, [rows]);
   useEffect(() => {
     const r = ref(db, "lessonPackages");
     const h = onValue(r, (snap) => {
@@ -239,11 +253,15 @@ export function StudentPackagesList() {
     setBusy("");
   };
   if (!rows.length) return null;
+  const lostTotal = lost && Object.values(lost).flat().reduce((s, x) => s + x.hours, 0);
   const small = (c) => ({ fontSize: 11, fontWeight: 800, padding: "4px 8px", borderRadius: RAD.xs, border: "none", cursor: "pointer", fontFamily: "inherit", color: c, background: `${c}1f` });
   const stLabel = { active: "", refund_requested: " · повернення в обробці", refunded: " · повернено" };
   return (
     <div style={{ marginTop: 12 }}>
       <div style={{ fontSize: 12, fontWeight: 800, color: GOLD, marginBottom: 6 }}>Куплені пакети</div>
+      {lost && <div data-testid="lost-hours-total" style={{ fontSize: 11, color: lostTotal ? RED : DIM, marginBottom: 6 }}>
+        {lostTotal ? `Не повернулось після перенесення й скасування: ${lostTotal} год. Якщо ще не додавали вручну — натисніть «+1 год».` : "Перенесені й потім скасовані уроки: втрачених годин немає"}
+      </div>}
       {err && <div style={{ fontSize: 11, color: RED, marginBottom: 6 }}>{err}</div>}
       {rows.map(({ uid, id, p }) => (
         <div key={uid + id} style={{ padding: "8px 0", borderTop: "1px solid rgba(127,127,127,0.18)", fontSize: 12, color: TEXT }}>
@@ -265,6 +283,9 @@ export function StudentPackagesList() {
               {busy === `ask-${id}` && <button style={small(DIM)} onClick={() => setBusy("")}>Ні</button>}
             </div>
           )}
+          {(lost?.[uid + id] || []).map(x => (
+            <div key={x.id} data-testid="lost-hours" style={{ fontSize: 11, color: RED, marginTop: 4 }}>Не повернулось {x.hours} год — урок {x.date.split("-").reverse().join(".")} {x.time}</div>
+          ))}
           {p.refundError && <div style={{ color: RED }}>Банк: {p.refundError}</div>}
         </div>
       ))}

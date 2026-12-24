@@ -369,6 +369,21 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  async 'пакети: список годин, що не повернулись після перенесення'(browser) {
+    await L.seed(); const errs = []; const d = L.dayPlus(-3)
+    await L.put(`lessonPackages/${L.STUDENT}/p1`, { status: 'active', hours: 10, hoursLeft: 8, amount: 9000, uses: { o: 1, ok: 1 } })
+    const B = (time, payment) => ({ date: d, time, durationHours: 1, status: 'cancelled', cancelledBy: 'student', payment: { method: 'package', packageId: 'p1', ...payment } })
+    await L.put(`bookings/${L.STUDENT}`, { o: B('10:00', { status: 'transferred', transferredTo: 'n' }), n: B('14:00', { status: 'returned_to_package', transferredFrom: 'o' }), ok: B('16:00', { status: 'paid' }) })
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'settings')); await p.reload(); await p.waitForTimeout(1500)
+    await p.locator('button', { hasText: 'Оплата' }).first().click(); await p.waitForTimeout(600)
+    if (!await p.getByTestId('lp-mode').count()) await p.getByText(/Онлайн-оплата/).first().click()
+    await p.getByTestId('lost-hours').first().waitFor({ timeout: 8000 })
+    check(await p.getByTestId('lost-hours').count() === 1 && /1 год/.test(await p.getByTestId('lost-hours').innerText()) && /14:00/.test(await p.getByTestId('lost-hours').innerText()), 'показано лише втрачену годину')
+    check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'сторінка не ширша за екран')
+    await noErrors(errs, p); await p.close()
+  },
+
   async 'особиста подія'(browser) {
     await L.seed(); const d = L.dayPlus(2); const errs = []
     const p = await newPage(browser, errs)
