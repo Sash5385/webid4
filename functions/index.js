@@ -2207,10 +2207,12 @@ async function returnPackageHours(uid, bookingId, b) {
   const pkgId = b.payment?.packageId;
   if (!pkgId) return;
   await db.ref(`lessonPackages/${uid}/${pkgId}`).transaction((pkg) => {
-    if (!pkg || !pkg.uses || pkg.uses[bookingId] == null) return pkg;
-    const back = Number(pkg.uses[bookingId]) || 0;
-    const uses = { ...pkg.uses }; delete uses[bookingId];
-    const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[bookingId]) || 0; delete useValues[bookingId];
+    // Урок, перенесений раніше, міг лишитись у пакеті під старим записом
+    const useId = [bookingId, b.payment.transferredFrom].find((id) => id && pkg?.uses?.[id] != null);
+    if (!useId) return pkg;
+    const back = Number(pkg.uses[useId]) || 0;
+    const uses = { ...pkg.uses }; delete uses[useId];
+    const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[useId]) || 0; delete useValues[useId];
     return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses,
       ...(typeof pkg.usedValue === "number" ? { usedValue: Math.max(0, pkg.usedValue - backValue), useValues } : {}) };
   });
@@ -2371,12 +2373,13 @@ exports.monobankLessonCallback = onRequest(
       }
 
       const ref = LP.parseLessonRef(pl.reference || pl.merchantPaymInfo?.reference);
-      if (!ref || !idx || idx.uid !== ref.uid || idx.bookingId !== ref.bookingId) {
+      // Після перенесення уроку оплата належить новому запису: reference рахунка старий, актуальний — idx.bookingId
+      if (!ref || !idx || idx.uid !== ref.uid || !idx.bookingId) {
         console.warn(`monobankLessonCallback: unknown invoice ${invoiceId}`);
         res.status(200).send("ok");
         return;
       }
-      const { uid, bookingId } = ref;
+      const { uid, bookingId } = idx;
       const bRef = db.ref(`bookings/${uid}/${bookingId}`);
       const b = (await bRef.get()).val();
       if (!b) { res.status(200).send("ok"); return; }
@@ -2419,6 +2422,12 @@ exports.monobankLessonCallback = onRequest(
         }
       } else if (status === "reversed") {
         if (p.status === "refunded") { res.status(200).send("ok"); return; }
+        if (p.invoiceId !== invoiceId) {
+          // Повернули іншу (подвійну) оплату — сам урок лишається оплаченим
+          await db.ref(base).update({ extraRefundedAt: modMs, extraRefundedInvoiceId: invoiceId });
+          res.status(200).send("ok");
+          return;
+        }
         await db.ref(base).update({ status: "refunded", refundedAt: modMs, bankModifiedAt: modMs, refundError: null });
         const when = `${fmtLessonDate(b.date)} о ${b.time}`;
         await pushStudent(uid, "↩️ Кошти повернено", `За урок ${when}`, { url: CLIENT_BOOKINGS_URL }).catch(() => {});
@@ -2493,18 +2502,28 @@ exports.processLessonPayments = onSchedule(
         const base = `bookings/${uid}/${bookingId}`;
         try {
           // Перенесення: оплата переходить зі старого запису на новий
-          if (b.rescheduledFrom && !b.payment && b.status !== "cancelled") {
-            const [od, ot] = String(b.rescheduledFrom).split(" ");
-            const oldEntry = Object.entries(all).find(([id, x]) => id !== bookingId && x && x.date === od && x.time === ot
-              && x.cancelledBy === "reschedule" && x.payment?.status === "paid" && !x.payment.transferredTo);
-            if (oldEntry) {
-              const [oldId, old] = oldEntry;
-              await db.ref().update({
+          // (ще не сплачений рахунок нового запису переносу не заважає)
+          if (b.rescheduledFrom && (!b.payment?.status || b.payment.status === "awaiting") && b.status !== "cancelled") {
+            const oldId = LP.findPaidAncestor(all, bookingId);
+            if (oldId) {
+              const old = all[oldId];
+              const upd = {
                 [`${base}/payment`]: { ...old.payment, transferredFrom: oldId },
                 [`bookings/${uid}/${oldId}/payment/status`]: "transferred",
                 [`bookings/${uid}/${oldId}/payment/transferredTo`]: bookingId,
-              });
-              if (old.payment.invoiceId) await db.ref(`payments/${old.payment.invoiceId}/bookingId`).set(bookingId).catch(() => {});
+              };
+              if (old.payment.method === "package" && old.payment.packageId) {
+                // Списані години пакета тепер числяться за новим записом — інакше після скасування їх не повернути
+                const pkgPath = `lessonPackages/${uid}/${old.payment.packageId}`;
+                const pkg = (await db.ref(pkgPath).get()).val();
+                for (const f of ["uses", "useValues"]) {
+                  if (pkg?.[f]?.[oldId] == null) continue;
+                  upd[`${pkgPath}/${f}/${bookingId}`] = pkg[f][oldId];
+                  upd[`${pkgPath}/${f}/${oldId}`] = null;
+                }
+              } else if (old.payment.invoiceId) upd[`payments/${old.payment.invoiceId}/bookingId`] = bookingId;
+              await db.ref().update(upd);
+              all[oldId] = { ...old, payment: { ...old.payment, status: "transferred", transferredTo: bookingId } };
               continue;
             }
           }

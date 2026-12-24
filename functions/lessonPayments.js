@@ -199,6 +199,27 @@ function pickPackage(balances, hoursNeeded) {
     .sort((a, b) => (a.paidAt || 0) - (b.paidAt || 0))[0] || null;
 }
 
+// Перенесення: сплачений старий запис, від якого пішов цей (може бути кілька перенесень поспіль, доки
+// сервер не встиг перенести оплату). Повертає id запису або null.
+function findPaidAncestor(all, bookingId) {
+  const seen = new Set([bookingId]);
+  const walk = (b) => {
+    if (!b?.rescheduledFrom) return null;
+    const [date, time] = String(b.rescheduledFrom).split(" ");
+    const prev = Object.entries(all || {}).filter(([id, x]) => !seen.has(id) && x && x.date === date && x.time === time && x.cancelledBy === "reschedule");
+    const paid = prev.find(([, x]) => x.payment?.status === "paid" && !x.payment.transferredTo);
+    if (paid) return paid[0];
+    for (const [id, x] of prev) {
+      if (x.payment?.transferredTo) continue; // цю оплату вже передано далі
+      seen.add(id);
+      const found = walk(x);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(all?.[bookingId]);
+}
+
 const bookingHours = (b) => Number(b?.durationHours) || (b?.durMin ? b.durMin / 60 : 1);
 
 // Чи повертати години в пакет, коли урок, оплачений пакетом, скасовано.
@@ -233,6 +254,7 @@ module.exports = {
   packageOffers,
   pickPackage,
   bookingHours,
+  findPaidAncestor,
   packageHoursBack,
   packageRefundAmount,
   buildPackageRef,

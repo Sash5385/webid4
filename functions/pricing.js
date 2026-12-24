@@ -76,6 +76,16 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
     const proper = svcAny ? Math.max(0, Math.round(effectivePrice(svcAny, b.date) * hours) + newSurcharge - discTot) : null;
     // Послуги вже немає — стара ціна + різниця надбавки (як у клієнта)
     const delta = oldPrice != null ? Math.max(0, oldPrice + (newSurcharge - (num(old.surcharge) || 0))) : null;
+    // Ціна слота: у нового часу своя фіксована; інакше зберігаємо погоджену вручну (або фіксовану) ціну уроку
+    const manual = num(day?.[slotKeyAt(startMin)]?.fixedPrice) || num(old.manualPrice);
+    if (manual != null) {
+      return { ok: true, expected: { price: manual, manualPrice: manual, surcharge: null, discountAmt: null }, acceptedPrices: [manual], flags };
+    }
+    // Індивідуальна ціна учня — як у новому записі (без знижки)
+    if (customPrice != null) {
+      const p = Math.round(customPrice * hours) + newSurcharge;
+      return { ok: true, expected: { price: p, manualPrice: null, surcharge: newSurcharge || null, discountAmt: null }, acceptedPrices: [p], flags };
+    }
     const expectedPrice = proper != null ? proper : delta;
     if (expectedPrice == null) return { ok: false, reason: "reschedule-no-price-basis" };
     const price = expectedPrice;
