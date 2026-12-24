@@ -33,7 +33,7 @@ jobs:
         run: npm ci
 
       - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci-chromium.sh
 
       - name: Аудит верстки (320 px)
         env:
