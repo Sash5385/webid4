@@ -234,6 +234,29 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  async 'перенесення: підказка про чергу на старий час'(browser) {
+    for (const queued of [true, false]) {
+      await L.seed(); const d = L.dayPlus(1); await L.seedBooking(d, '10:00'); const errs = []
+      if (queued) for (const u of ['q1', 'q2']) await L.put(`queue/${d}_10:00/entries/${u}`, { uid: u, status: 'waiting', addedAt: 1 })
+      const p = await newPage(browser, errs)
+      await login(p)
+      const bb = await p.locator('.slot-base', { hasText: 'Петро' }).first().boundingBox()
+      const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2, hint = p.getByTestId('move-queue-hint')
+      check(await hint.count() === 0, 'до перетягування підказки немає')
+      await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+      for (let i = 1; i <= 10; i++) { await p.mouse.move(x, y + 15 * i); await p.waitForTimeout(40) }
+      if (queued) {
+        const txt = await hint.innerText({ timeout: 5000 })
+        check(/Черга на 10:00: 2 · запишемо першого/.test(txt), `підказка: ${txt}`)
+        if (process.env.HINT_SHOT) await p.screenshot({ path: process.env.HINT_SHOT })
+      } else check(await hint.count() === 0, 'черги немає — підказки немає')
+      await p.mouse.up()
+      if (queued) await hint.waitFor({ state: 'detached', timeout: 8000 })
+      else await p.waitForTimeout(1200)
+      await noErrors(errs, p); await p.close()
+    }
+  },
+
   async 'підтвердження присутності: ✅ у розкладі і «Нагадати»'(browser) {
     await L.seed(); const d = L.dayPlus(1); const errs = []
     await L.seedBooking(d, '10:00', 'bk-ok'); await L.put(`bookings/${L.STUDENT}/bk-ok/studentConfirmed`, true)

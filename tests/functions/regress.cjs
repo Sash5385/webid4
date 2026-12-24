@@ -90,6 +90,8 @@ const T = {
     assert.equal((await q())[0]?.durationHours, 2); assert.equal(await get("freedByMove"), null);
     await init(); await move("10:00", "12:00"); await move("12:00", "10:00"); await flush();
     assert.equal((await q()).length, 0, "урок повернули");
+    await init(); await F.onBookingChanged.run(ev({ ...base, status: "personal" }, { ...base, status: "personal", time: "12:00" }, { uid: "personal", bookingId: "p1" }));
+    assert.equal(await get("freedByMove"), null, "особиста подія");
     await init(); await move("10:00", "11:00"); await flush();
     assert.equal((await q())[0]?.durationHours, 1);
     assert.equal(await get(`timeslots/${d}/slot1100/bookedBy`), "a");

@@ -700,8 +700,9 @@ exports.onBookingChanged = onValueWritten(
       const blockUpd = await buildRescheduleSlotUpdates(before, after, slotOwnerUid(uid, after));
       if (Object.keys(blockUpd).length) await db.ref("/").update(blockUpd).catch(() => {});
       // Старий час — черзі, але за хвилину (flushRescheduleQueue): адмін міг промахнутись і одразу повернути урок
+      // Особисті події — ні: їхній старий час адмінка прибирає з розкладу зовсім.
       const freed = bookingRange(before);
-      if (freed && before.time) {
+      if (freed && before.time && uid !== "personal" && uid !== "admin" && before.status !== "personal") {
         await db.ref(`freedByMove/${before.date}_${before.time}`).set({
           date: before.date, time: before.time, dur: freed.dur, uid, sendAfter: Date.now() + 60000,
         }).catch(() => {});

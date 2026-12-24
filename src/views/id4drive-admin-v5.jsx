@@ -70,6 +70,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
   const copyRecentRef = useRef([]);
   const copyToastTimerRef = useRef(null);
   const [copyToast, setCopyToast] = useState(null);
+  // Черга на старий час уроку, який зараз переносять: ключі "YYYY-MM-DD_HH:MM" (кілька — для об'єднаної картки)
+  const [moveFromKeys, setMoveFromKeys] = useState(null);
+  const moveFromTimerRef = useRef(null);
   // ── Віяла дій (довгий тап → нижні кружки) ──
   const [fan, setFan] = useState(null);        // { side:"r"|"l", b, cx, cy, canReview }
   const [ratePanel, setRatePanel] = useState(null); // { b, cx, cy }
@@ -1323,6 +1326,13 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             setQuickCancelId(null);
             setHoldId(null);
             setDragId(pd.id);
+            const ids = new Set([pd.id, ...(pd.mergedIds || [])]);
+            clearTimeout(moveFromTimerRef.current);
+            setMoveFromKeys((bookingsRef.current || [])
+              .filter(x => ids.has(x.id) && x.userId && x.type !== "personal")
+              .map(x => ({ date: absDayToDateStr(x.day), startMin: x.startMin }))
+              .filter(x => new Date(`${x.date}T${fmtTime(x.startMin)}:00`) > new Date()) // минулий час черзі не пропонується
+              .map(x => `${x.date}_${fmtTime(x.startMin)}`));
             navigator.vibrate?.(55);
           } else {
             // Hold не відбувся — ручний скрол grid
@@ -1519,6 +1529,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
 
       dragRef.current = null;
       setDragId(null);
+      // Підказку про чергу лишаємо ще на кілька секунд — встигнути відмінити перенесення
+      clearTimeout(moveFromTimerRef.current);
+      moveFromTimerRef.current = setTimeout(() => setMoveFromKeys(null), 4000);
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
       pendingDragRef.current = null;
@@ -2235,6 +2248,24 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             }}>{"Скасувати"}</button>
           </div>
         )}
+        {(() => {
+          const waiting = (moveFromKeys || []).filter(k => queueMap[k] > 0);
+          if (!waiting.length) return null;
+          const n = waiting.reduce((a, k) => a + queueMap[k], 0);
+          const auto = settings.queueAutoFifo !== false;
+          const after = auto ? "запишемо першого"
+            : settings.autoQueueOffer?.enabled === false ? "запросіть самостійно"
+            : settings.queueBroadcast ? "запропонуємо всім" : "запропонуємо наступному";
+          return (
+            <div data-testid="move-queue-hint" style={{
+              position:"absolute", bottom:16, left:"50%", transform:"translateX(-50%)", zIndex:41,
+              width:"max-content", maxWidth:"calc(100% - 32px)", boxSizing:"border-box",
+              padding:"8px 14px", borderRadius:RAD.md, textAlign:"center", pointerEvents:"none",
+              background:"rgba(30,30,40,0.94)", color:"#fff", border:`1px solid ${GOLD}`,
+              fontSize:12, fontWeight:700, lineHeight:1.35, boxShadow:"0 4px 14px rgba(0,0,0,0.45)",
+            }}>⏳ Черга на {waiting.map(k => k.slice(-5)).join(", ")}: {n} · {after}</div>
+          );
+        })()}
         {copyToast && (
           <div style={{
             position:"absolute", bottom:16, left:"50%", transform:"translateX(-50%)", zIndex:40,
