@@ -23,6 +23,9 @@ await env.withSecurityRulesDisabled(async (ctx) => {
       slot1600: { time: "16:00", available: false, bookingStart: true },
       slot1300: { time: "13:00", available: true, vipOnly: true, surcharge: 100, durMin: 120, viewing: { stu2: 1 }, offeredTo: { stu1: { until: NOW + DAY }, stu2: { until: 1 } } },
       slot1700: { time: "17:00", available: true, reservedFor: "stu2", reservedUntil: NOW + DAY },
+      slot0700: { time: "07:00", available: true, offeredTo: { stu1: { until: NOW + DAY }, stu3: { until: 1 } }, hold: { until: NOW + DAY, slot: "slot0700" } },
+      slot0730: { time: "07:30", available: true, hold: { until: NOW + DAY, slot: "slot0700" } },
+      slot0600: { time: "06:00", available: true, hold: { until: 1, slot: "slot0600" } },
       slot1900: { time: "19:00", available: true, reservedFor: "stu1", reservedUntil: NOW + DAY, offeredTo: { stu1: { until: 1 } } },
       slot2000: { time: "20:00", available: true, someAdminObj: { a: 1, b: 2 }, personal: true },
     } },
@@ -121,6 +124,16 @@ await t("student sets available:'yes'", X, () => update(R(S1, slotPath("slot1000
 await t("student takes reserved slot (reserved for stu2)", X, () => update(R(S1, slotPath("slot1700")), { available: false }));
 await t("student sets reservedFor on a free slot", X, () => update(R(S1, slotPath("slot1000")), { reservedFor: "stu1", reservedUntil: NOW + DAY }));
 await t("student changes reservedFor of other", X, () => update(R(S1, slotPath("slot1700")), { reservedFor: null }));
+const take = (uid) => ({ available: false, bookingStart: true, bookedBy: uid });
+await t("held slot: other student takes", X, () => update(R(S2, slotPath("slot0700")), take("stu2")));
+await t("held range: other student takes second half", X, () => update(R(S2, slotPath("slot0730")), take("stu2")));
+await t("held slot: other student removes hold", X, () => update(R(S2, slotPath("slot0700")), { hold: null }));
+await t("held slot: expired offer does not help", X, () => update(R(as("stu3"), slotPath("slot0700")), take("stu3")));
+await t("invited student prolongs hold", X, () => update(R(S1, slotPath("slot0700")), { hold: { until: NOW + 9 * DAY, slot: "slot0700" } }));
+await t("student sets hold on a free slot", X, () => update(R(S1, slotPath("slot0830")), { hold: { until: NOW + DAY, slot: "slot0830" } }));
+await t("expired hold: anyone takes", A, () => update(R(S2, slotPath("slot0600")), take("stu2")));
+await t("held slot: invited student takes the whole range", A, () => update(R(S1, `timeslots/${D}`), { "slot0700/available": false, "slot0700/bookedBy": "stu1", "slot0730/available": false, "slot0730/bookedBy": "stu1" }));
+await t("held slot: invited student frees own booking (offer already cleared)", A, async () => { await remove(R(S1, `${slotPath("slot0700")}/offeredTo/stu1`)); await update(R(S1, slotPath("slot0730")), { available: true, bookedBy: null }); });
 await t("viewing set own", A, () => set(R(S1, `${slotPath("slot1000")}/viewing/stu1`), NOW));
 await t("viewing set on slot reserved for other", A, () => set(R(S1, `${slotPath("slot1700")}/viewing/stu1`), NOW));
 await t("[residual] viewing set for other uid", A, () => set(R(S1, `${slotPath("slot1000")}/viewing/stu2`), NOW));

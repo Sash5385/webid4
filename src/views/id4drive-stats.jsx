@@ -10,7 +10,7 @@ import { ThemeContext } from "../theme.js";
 import { UICss, Card } from "../ui";
 
 const UK_MONTHS     = ["Січ","Лют","Бер","Кві","Тра","Чер","Лип","Сер","Вер","Жов","Лис","Гру"];
-const UK_WEEK_LABELS= ["Пн","Вт","Ср","Чт","Пт","Сб"];
+const UK_WEEK_LABELS= ["Пн","Вт","Ср","Чт","Пт","Сб","Нд"];
 
 // ─── HELPERS ────────────────────────────────────────────────────
 const fmtK = n => n>=1000?`${(n/1000).toFixed(1)}к ₴`:`${n} ₴`;
@@ -88,8 +88,11 @@ function computeDayData(bookings, offsetDays = 0, svcs) {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
   const dateStr = getDateStr(d);
-  const buckets = Array.from({length: 10}, (_, i) => {
-    const h = 8 + i;
+  // Звичайний день 8:00–17:00; раніші й пізніші уроки розширюють його, щоб не випадати з підсумків
+  const hours = bookings.filter(b => b.date === dateStr).map(b => parseInt((b.time || '').split(':')[0], 10)).filter(h => h >= 0 && h < 24);
+  const from = Math.min(8, ...hours), to = Math.max(17, ...hours);
+  const buckets = Array.from({length: to - from + 1}, (_, i) => {
+    const h = from + i;
     return { key: `${dateStr}_${h}`, label: `${String(h).padStart(2,'0')}:00` };
   });
   return aggregateBuckets(buckets, bookings, b => {

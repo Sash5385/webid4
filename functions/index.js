@@ -129,6 +129,60 @@ async function pushStudent(uid, title, body, data = {}) {
   return sent;
 }
 
+// ── Резерв місця на час запрошення з черги ──
+// hold = { until, slot } ставиться на всі вільні слоти звільненого часу: поки він діє, записатись може лише
+// той, у кого активне запрошення offeredTo на слот hold.slot (правила БД). Адміна це не обмежує.
+const slotIdOf = (time) => `slot${String(time).replace(":", "")}`;
+const activeUntil = (offeredTo, now = Date.now()) => Math.max(0, ...Object.values(offeredTo || {}).map((o) => Number(o?.until) || 0).filter((u) => u > now));
+const orderOf = (e) => e.order ?? e.addedAt ?? 0; // той самий порядок, що й у списку черги в адмінці
+
+async function refreshHold(date, slotId, durationHours = 0) {
+  const day = await readSlotDay(date);
+  const now = Date.now(), until = activeUntil(day[slotId]?.offeredTo, now);
+  const minOf = (id) => { const m = /^slot(\d{2})(\d{2})$/.exec(id); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const start = minOf(slotId), end = start + Math.max(durationHours * 60, 1);
+  const upd = {};
+  for (const [id, s] of Object.entries(day)) {
+    const at = minOf(id);
+    if (at == null || !s) continue;
+    const mine = s.hold?.slot === slotId;
+    if (!until) { if (mine) upd[`timeslots/${date}/${id}/hold`] = null; continue; }
+    if (s.available !== true || !(mine || (at >= start && at < end))) continue;
+    if (!mine && Number(s.hold?.until) > now) continue; // тримається для запрошення на інший час
+    upd[`timeslots/${date}/${id}/hold`] = { until, slot: slotId };
+  }
+  if (Object.keys(upd).length) await db.ref().update(upd);
+}
+
+// Місце звільнилось знову: хто пропустив минуле запрошення, повертається в чергу на своє місце
+async function requeueExpiredOffers(slotKey, date, time, entries) {
+  const slotId = slotIdOf(time), base = `timeslots/${date}/${slotId}/offeredTo`;
+  const offers = (await db.ref(base).get()).val() || {};
+  const now = Date.now(), upd = {};
+  for (const [uid, o] of Object.entries(offers)) if (!(Number(o?.until) > now)) upd[`${base}/${uid}`] = null;
+  for (const [uid, e] of Object.entries(entries)) {
+    if (e?.status !== "offered" || Number(offers[uid]?.until) > now) continue;
+    e.status = "waiting"; delete e.offerDurationHours;
+    upd[`queue/${slotKey}/entries/${uid}/status`] = "waiting";
+    upd[`queue/${slotKey}/entries/${uid}/offerDurationHours`] = null;
+  }
+  if (Object.keys(upd).length) await db.ref().update(upd);
+  await refreshHold(date, slotId);
+}
+
+// Запрошений відмовився або вийшов з черги: знімаємо його резерв і одразу кличемо наступного
+async function onOfferGone(slotKey, uid, entry) {
+  const { date, time } = splitSlotKey(slotKey);
+  const slotId = slotIdOf(time), ref = db.ref(`timeslots/${date}/${slotId}`);
+  const slot = (await ref.get()).val();
+  if (!slot) return;
+  if (slot.offeredTo?.[uid]) await ref.child(`offeredTo/${uid}`).remove();
+  await refreshHold(date, slotId);
+  if (slot.available !== true || activeUntil({ ...slot.offeredTo, [uid]: null })) return;
+  const rest = (await db.ref(`queue/${slotKey}/entries`).get()).val() || {};
+  await inviteNextInQueue(slotKey, Object.keys(rest).filter((u) => rest[u].status !== "waiting"), entry.offerDurationHours || null, { sameRound: true });
+}
+
 // Хелпер: запросити наступного в черзі для слота.
 // Якщо в налаштуваннях увімкнено FIFO (admin_settings/queueAutoFifo, за
 // замовчуванням true) — записуємо студента одразу, без очікування, що він
@@ -137,20 +191,22 @@ async function pushStudent(uid, title, body, data = {}) {
 // freedDurationHours — тривалість щойно скасованого уроку: якщо відома, саме
 // на неї треба записати учня з черги, а не на його власний вибір при вступі
 // в чергу (інакше 2-годинний урок звільняється, а бронюється лише 1 год).
-async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours = null) {
+async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours = null, { sameRound = false } = {}) {
   const entriesSnap = await db.ref(`queue/${slotKey}/entries`).get();
   if (!entriesSnap.exists()) return;
-  const entries = Object.entries(entriesSnap.val())
-    .map(([uid, e]) => ({ uid, ...e }))
-    .filter(e => e.status === "waiting" && !excludeUids.includes(e.uid))
-    .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
-  if (!entries.length) return;
-
   const sep = slotKey.lastIndexOf("_");
   const date = slotKey.slice(0, sep);
   const time = slotKey.slice(sep + 1);
   // Час уже минув (урок скасували заднім числом) — пропонувати нічого
   if (!(kyivLocalToMs(date, time) > Date.now())) return;
+
+  const all = entriesSnap.val();
+  if (!sameRound) await requeueExpiredOffers(slotKey, date, time, all);
+  const entries = Object.entries(all)
+    .map(([uid, e]) => ({ uid, ...e }))
+    .filter(e => e.status === "waiting" && !excludeUids.includes(e.uid))
+    .sort((a, b) => orderOf(a) - orderOf(b));
+  if (!entries.length) return;
 
   // Кого справді можна записати: не заблокований і не зайнятий іншим своїм уроком у цей час
   const eligible = [];
@@ -782,7 +838,7 @@ exports.enforceBookingPrice = onValueCreated(
 // і позицію → queue_counts/{date}/{time} = { n, at:[addedAt очікуючих, за зростанням] }.
 async function buildQueueCountsFor(slotKey) {
   const snap = await db.ref(`queue/${slotKey}/entries`).get();
-  const at = Object.values(snap.val() || {}).filter((e) => e && e.status === "waiting").map((e) => e.addedAt || 0).sort((a, c) => a - c);
+  const at = Object.values(snap.val() || {}).filter((e) => e && e.status === "waiting").map(orderOf).sort((a, c) => a - c);
   return at;
 }
 function splitSlotKey(slotKey) {
@@ -799,6 +855,10 @@ exports.syncQueueCount = onValueWritten(
     const target = db.ref(`queue_counts/${date}/${time}`);
     if (at.length) await target.set({ n: at.length, at });
     else await target.remove();
+    const before = event.data?.before?.val();
+    if (before?.status === "offered" && !event.data.after.val()) {
+      await onOfferGone(slotKey, event.params.uid, before).catch((e) => console.error("onOfferGone:", e));
+    }
   }
 );
 
@@ -810,7 +870,7 @@ exports.reconcileQueueCounts = onSchedule({ schedule: "every 10 minutes", region
   for (const [slotKey, node] of Object.entries(snap.val() || {})) {
     const { date, time } = splitSlotKey(slotKey);
     if (!date || !time) continue;
-    const at = Object.values(node?.entries || {}).filter((e) => e && e.status === "waiting").map((e) => e.addedAt || 0).sort((a, c) => a - c);
+    const at = Object.values(node?.entries || {}).filter((e) => e && e.status === "waiting").map(orderOf).sort((a, c) => a - c);
     if (!at.length) continue;
     (out[date] = out[date] || {})[time] = { n: at.length, at };
   }
@@ -962,7 +1022,8 @@ exports.onQueueInvite = onValueUpdated(
   async (event) => {
     const before = event.data.before.val();
     const after  = event.data.after.val();
-    if (!after || after.status !== "offered" || before?.status === "offered") return;
+    // Повторне запрошення адміном того, хто вже був запрошений, — це нове offeredAt
+    if (!after || after.status !== "offered" || (before?.status === "offered" && before.offeredAt === after.offeredAt)) return;
 
     const uid     = event.params.uid;
     const slotKey = event.params.slotKey; // "2026-06-10_09:00"
@@ -975,6 +1036,7 @@ exports.onQueueInvite = onValueUpdated(
     // Додаємо uid до offeredTo зі строком дії (перший → теж залишається)
     const until = Date.now() + OFFER_WINDOW_MS;
     await db.ref(`timeslots/${date}/${slotId}/offeredTo/${uid}`).set({ until }).catch(() => {});
+    await refreshHold(date, slotId, after.offerDurationHours || after.durationHours || 1).catch((e) => console.error("refreshHold:", e));
 
     // In-app сповіщення: клієнт підписаний на цей шлях. Якщо запрошення
     // прийшло від скасування конкретного уроку — offerDurationHours несе
@@ -1003,6 +1065,10 @@ exports.cascadeQueueInvites = onSchedule({ schedule: "every 10 minutes", region:
   for (const [date, dateSlots] of Object.entries(data)) {
     if (!dateSlots || typeof dateSlots !== "object") continue;
     for (const [slotId, slot] of Object.entries(dateSlots)) {
+      // Резерв скінчився — прибираємо, щоб відкриті сторінки учнів одразу показали місце вільним
+      if (slot.hold && !(Number(slot.hold.until) > now)) {
+        await db.ref(`timeslots/${date}/${slotId}/hold`).transaction((h) => (h && Number(h.until) > Date.now() ? undefined : null)).catch(() => {});
+      }
       if (!slot.offeredTo) continue;
       if (slot.available === false) continue; // слот вже зайнятий
 
@@ -1027,7 +1093,7 @@ exports.cascadeQueueInvites = onSchedule({ schedule: "every 10 minutes", region:
         : [];
 
       // Запрошуємо наступного (першому резерв НЕ видаляємо)
-      await inviteNextInQueue(slotKey, alreadyOffered);
+      await inviteNextInQueue(slotKey, alreadyOffered, null, { sameRound: true });
     }
   }
 });
@@ -1202,12 +1268,17 @@ exports.flushSlotFreedQueue = onSchedule(
     const RATE_LIMIT_MS = 30 * 60 * 1000;
 
     for (const { key, date, time } of tasks) {
+      const slot = (await db.ref(`timeslots/${date}/${slotIdOf(time)}`).get()).val();
+      // Місце тримається для запрошеного з черги — загальну розсилку відкладаємо. Запас 11 хв: за цей час
+      // cascadeQueueInvites (кожні 10 хв) встигає покликати наступного, і тоді розсилка чекає ще.
+      const held = Math.max(activeUntil(slot?.offeredTo, now), Number(slot?.hold?.until) || 0);
+      if (slot?.available === true && held > now) {
+        await db.ref(`slotFreedQueue/${key}/sendAfter`).set(held + 11 * 60 * 1000).catch(() => {});
+        continue;
+      }
       await db.ref(`slotFreedQueue/${key}`).remove().catch(() => {});
 
       // Перевіряємо що слот ще вільний
-      const slotId = `slot${time.replace(":", "")}`;
-      const slotSnap = await db.ref(`timeslots/${date}/${slotId}`).get();
-      const slot = slotSnap.val();
       if (!slot || slot.available !== true) continue;
 
       const slotDate = new Date(date + "T00:00:00");

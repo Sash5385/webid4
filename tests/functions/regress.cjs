@@ -67,6 +67,34 @@ const T = {
     await seed(base(now + 6e5)); await F.cascadeQueueInvites.run({}); assert.equal(await get(`queue/${d}_10:00/entries/r/status`), "waiting");
     await seed(base(now - 1)); await F.cascadeQueueInvites.run({}); assert.equal(await get(`queue/${d}_10:00/entries/r/status`), "offered");
   },
+  async "черга: порядок з адмінки, повторне запрошення тих, хто пропустив"() {
+    const d = D(3), now = Date.now(), k = `${d}_10:00`, st = async (u) => get(`queue/${k}/entries/${u}/status`);
+    await seed({ admin_settings: { queueAutoFifo: false }, timeslots: { [d]: { slot1000: slot() } }, queue: { [k]: { entries: { q: wait("q", 1, { order: 1 }), r: wait("r", 2, { order: 0 }) } } } });
+    await cancelBy(d); assert.equal(await st("r"), "offered"); assert.equal(await st("q"), "waiting");
+    await seed({ admin_settings: { queueAutoFifo: false }, timeslots: { [d]: { slot1000: slot({ available: true, offeredTo: { q: { until: now - 1 } } }) } }, queue: { [k]: { entries: { q: wait("q", 1, { status: "offered" }), r: wait("r", 2, { status: "offered" }) } } } });
+    await cancelBy(d); assert.equal(await st("q"), "offered"); assert.equal(await st("r"), "waiting"); assert.equal(await get(`timeslots/${d}/slot1000/offeredTo`), null);
+  },
+  async "черга: місце справді тримається для запрошеного, розсилка чекає"() {
+    const d = D(3), k = `${d}_10:00`, day = `timeslots/${d}`;
+    const free = (t) => ({ time: t, available: true });
+    await seed({ admin_settings: { queueAutoFifo: false }, timeslots: { [d]: { slot1000: free("10:00"), slot1100: free("11:00"), slot1200: free("12:00") } },
+      queue: { [k]: { entries: { q: wait("q", 1, { status: "offered", offerDurationHours: 2 }), r: wait("r", 2) } } },
+      slotFreedQueue: { [k]: { date: d, time: "10:00", sendAfter: 1 } }, studentTokens: { z: { dev: "tok" } }, users: { z: { fcmTokens: { dev: "tok" } } } });
+    await F.onQueueInvite.run(ev(wait("q", 1), wait("q", 1, { status: "offered", offerDurationHours: 2 }), { uid: "q", slotKey: k }));
+    const until = await get(`${day}/slot1000/hold/until`);
+    assert.ok(until > Date.now()); assert.equal(await get(`${day}/slot1100/hold/slot`), "slot1000"); assert.equal(await get(`${day}/slot1200/hold`), null);
+    const realStr = Date.prototype.toLocaleString; // тест не має залежати від тихих годин
+    Date.prototype.toLocaleString = function (l, o) { return o?.hour && !o?.minute ? "12" : realStr.call(this, l, o); };
+    try { await F.flushSlotFreedQueue.run({}); } finally { Date.prototype.toLocaleString = realStr; }
+    assert.ok(await get(`slotFreedQueue/${k}/sendAfter`) > until);
+    // запрошений відмовився — резерв знято, одразу кличемо наступного
+    await db.ref().update({ [`queue/${k}/entries/q`]: null, [`${day}/slot1000/offeredTo/q`]: null });
+    await F.syncQueueCount.run(ev(wait("q", 1, { status: "offered", offerDurationHours: 2 }), null, { uid: "q", slotKey: k }));
+    assert.equal(await get(`${day}/slot1100/hold`), null); assert.equal(await get(`queue/${k}/entries/r/status`), "offered");
+    // резерв скінчився — прибирається
+    await db.ref(`${day}/slot1200/hold`).set({ until: 1, slot: "slot1200" }); await F.cascadeQueueInvites.run({});
+    assert.equal(await get(`${day}/slot1200/hold`), null);
+  },
   async "перенесення учнем: старий час одразу дістається черзі"() {
     const d = D(3), b = { date: d, time: "10:00", durationHours: 1, status: "confirmed", studentName: "A" };
     await seed({ queue: { [`${d}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [d]: { slot1000: slot() } } });

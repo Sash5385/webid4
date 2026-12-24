@@ -64,6 +64,7 @@ function lunchFor(date, settings) {
 // Активний резерв слота (запрошення з черги / reservedFor)
 function isReserved(doc, nowMs) {
   if (doc.reservedFor && Number(doc.reservedUntil) > nowMs) return true;
+  if (Number(doc.hold?.until) > nowMs) return true;
   if (doc.offeredTo && typeof doc.offeredTo === "object") {
     return Object.values(doc.offeredTo).some((o) => o && Number(o.until) > nowMs);
   }

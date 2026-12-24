@@ -629,7 +629,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
       if (!snap.exists()) { setQueueEntries([]); return; }
       const entries = Object.values(snap.val())
         .filter(e => e.status === 'waiting')
-        .sort((a,b) => (a.addedAt||0) - (b.addedAt||0));
+        .sort((a,b) => (a.order ?? a.addedAt ?? 0) - (b.order ?? b.addedAt ?? 0));
       setQueueEntries(entries);
     });
     return () => unsub();
