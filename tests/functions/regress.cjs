@@ -67,6 +67,33 @@ const T = {
     await seed(base(now + 6e5)); await F.cascadeQueueInvites.run({}); assert.equal(await get(`queue/${d}_10:00/entries/r/status`), "waiting");
     await seed(base(now - 1)); await F.cascadeQueueInvites.run({}); assert.equal(await get(`queue/${d}_10:00/entries/r/status`), "offered");
   },
+  async "перенесення учнем: старий час одразу дістається черзі"() {
+    const d = D(3), b = { date: d, time: "10:00", durationHours: 1, status: "confirmed", studentName: "A" };
+    await seed({ queue: { [`${d}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [d]: { slot1000: slot() } } });
+    await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: "reschedule" }, { uid: "a", bookingId: "b1" }));
+    const [n] = Object.values(await get("bookings/q") || {});
+    assert.equal(n?.time, "10:00"); assert.equal(await get(`timeslots/${d}/slot1000/bookedBy`), "q");
+  },
+  async "перенесення адміном: черзі — за хвилину, повернули назад — нікому, частковий зсув — лише вільне"() {
+    const d = D(3), base = { date: d, time: "10:00", durationHours: 2, status: "confirmed", studentName: "A" };
+    const taken = (t) => slot({ time: t });
+    const init = () => seed({ queue: { [`${d}_10:00`]: { entries: { q: wait("q", 1) } } },
+      timeslots: { [d]: { slot1000: taken("10:00"), slot1100: taken("11:00"), slot1200: { time: "12:00", available: true }, slot1300: { time: "13:00", available: true } } } });
+    const move = (from, to) => F.onBookingChanged.run(ev({ ...base, time: from }, { ...base, time: to }, { uid: "a", bookingId: "b1" }));
+    const flush = async () => {
+      for (const k of Object.keys(await get("freedByMove") || {})) await db.ref(`freedByMove/${k}/sendAfter`).set(1);
+      await F.flushRescheduleQueue.run({});
+    };
+    const q = async () => Object.values(await get("bookings/q") || {});
+    await init(); await move("10:00", "12:00"); await F.flushRescheduleQueue.run({});
+    assert.equal((await q()).length, 0, "раніше хвилини"); await flush();
+    assert.equal((await q())[0]?.durationHours, 2); assert.equal(await get("freedByMove"), null);
+    await init(); await move("10:00", "12:00"); await move("12:00", "10:00"); await flush();
+    assert.equal((await q()).length, 0, "урок повернули");
+    await init(); await move("10:00", "11:00"); await flush();
+    assert.equal((await q())[0]?.durationHours, 1);
+    assert.equal(await get(`timeslots/${d}/slot1100/bookedBy`), "a");
+  },
   async "об'єднання картки: без сповіщень, скасований урок не займає час"() {
     const d = D(4);
     await seed({ timeslots: { [d]: { slot1200: { time: "12:00", available: true }, slot1400: { time: "14:00", available: true } } } });

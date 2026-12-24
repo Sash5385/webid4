@@ -467,6 +467,23 @@ async function buildRescheduleSlotUpdates(before, after, bookedBy = null) {
   return updates;
 }
 
+// Урок перенесено — старий час пропонуємо черзі. Скільки часу справді вільно, рахуємо за поточним станом
+// дня: новий час міг частково накрити старий, або урок уже повернули назад. Менше години — не пропонуємо.
+async function offerFreedTimeToQueue({ date, time, dur, uid }) {
+  const r = bookingRange({ date, time, durMin: dur });
+  if (!r) return;
+  const day = await readSlotDay(date);
+  let free = r.dur;
+  for (const [id, s] of Object.entries(day)) {
+    const m = /^slot(\d{2})(\d{2})$/.exec(id);
+    if (!m || !s || (s.available !== false && s.adminBlocked !== true)) continue;
+    const at = Number(m[1]) * 60 + Number(m[2]) - r.start;
+    if (at >= 0 && at < free) free = at;
+  }
+  if (free < 60) return;
+  await inviteNextInQueue(`${date}_${time}`, [uid], free / 60);
+}
+
 // uid власника слота для bookedBy: лише реальні акаунти (не особисті події адміна)
 const slotOwnerUid = (uid, b) => (uid && uid !== "personal" && uid !== "admin" && b?.status !== "personal") ? uid : null;
 
@@ -604,6 +621,8 @@ exports.onBookingChanged = onValueWritten(
         if (busy.some((r) => min >= r.start && min < r.start + r.dur)) delete slotUpd[key];
       }
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
+      const freed = bookingRange(before);
+      if (freed && before.time) await offerFreedTimeToQueue({ date: before.date, time: before.time, dur: freed.dur, uid }).catch((e) => console.error("offerFreedTimeToQueue:", e));
       return;
     }
 
@@ -680,6 +699,13 @@ exports.onBookingChanged = onValueWritten(
     if (rescheduled) {
       const blockUpd = await buildRescheduleSlotUpdates(before, after, slotOwnerUid(uid, after));
       if (Object.keys(blockUpd).length) await db.ref("/").update(blockUpd).catch(() => {});
+      // Старий час — черзі, але за хвилину (flushRescheduleQueue): адмін міг промахнутись і одразу повернути урок
+      const freed = bookingRange(before);
+      if (freed && before.time) {
+        await db.ref(`freedByMove/${before.date}_${before.time}`).set({
+          date: before.date, time: before.time, dur: freed.dur, uid, sendAfter: Date.now() + 60000,
+        }).catch(() => {});
+      }
       // Підтвердження присутності стосувалось старого часу — скидаємо (учень підтвердить новий)
       if (after.studentConfirmed) await db.ref(`bookings/${uid}/${bookingId}/studentConfirmed`).remove().catch(() => {});
       // Нагадування теж було про старий час — на новий мають прийти знову
@@ -1208,9 +1234,15 @@ exports.flushSlotFreedQueue = onSchedule(
 exports.flushRescheduleQueue = onSchedule(
   { schedule: "every 1 minutes", region: "europe-west1" },
   async () => {
+    const now = Date.now();
+    // Час, звільнений перенесенням адміном, — пропонуємо черзі
+    for (const [key, f] of Object.entries((await db.ref("freedByMove").get()).val() || {})) {
+      if (f && f.sendAfter > now) continue;
+      await db.ref(`freedByMove/${key}`).remove();
+      if (f) await offerFreedTimeToQueue(f).catch((e) => console.error("offerFreedTimeToQueue:", e));
+    }
     const snap = await db.ref("rescheduleQueue").get();
     if (!snap.exists()) return;
-    const now = Date.now();
     const tasks = [];
     snap.forEach(userSnap => {
       const uid = userSnap.key;
