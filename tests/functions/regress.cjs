@@ -72,6 +72,14 @@ const T = {
     await F.cleanupErrorLog.run({});
     assert.deepEqual(Object.keys(await get("push_tasks")), ["n"]); assert.deepEqual(Object.keys(await get("sentReminders/a")), ["now"]);
   },
+  async "черга: за 3 год до уроку — лише пропозиція, без автозапису"() {
+    const at = kyiv(Date.now() + 2 * 3600e3), key = `${at.date}_${at.time}`, id = `slot${at.time.replace(":", "")}`;
+    await seed({ queue: { [key]: { entries: { q: wait("q", 1), r: wait("r", 2) } } }, timeslots: { [at.date]: { [id]: slot({ time: at.time }) } } });
+    const b = { ...at, durationHours: 1, status: "confirmed", studentName: "A" };
+    await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: "admin" }, { uid: "a", bookingId: "b1" }));
+    assert.equal(await get("bookings/q"), null);
+    const e = await get(`queue/${key}/entries`); assert.deepEqual([e.q.status, e.r.status], ["offered", "waiting"]);
+  },
   async "черга: минулий урок нікого не записує"() {
     await seed({ queue: { [`${D(-1)}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [D(-1)]: { slot1000: slot() } } });
     await cancelBy(D(-1));

@@ -185,7 +185,7 @@ async function onOfferGone(slotKey, uid, entry) {
 
 // Хелпер: запросити наступного в черзі для слота.
 // Якщо в налаштуваннях увімкнено FIFO (admin_settings/queueAutoFifo, за
-// замовчуванням true) — записуємо студента одразу, без очікування, що він
+// замовчуванням true) — записуємо студента одразу (крім останніх 3 год до уроку — тоді пропозиція), без очікування, що він
 // сам підтвердить; інакше лишаємо стару поведінку "запропонувати" (onQueueInvite
 // відправить push і зарезервує слот на 30 хв, студент бронює сам).
 // freedDurationHours — тривалість щойно скасованого уроку: якщо відома, саме
@@ -238,6 +238,14 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
 
   const fifoSnap = await db.ref("admin_settings/queueAutoFifo").get();
   const autoFifo = fifoSnap.exists() ? fifoSnap.val() !== false : true;
+  // За 3 год і менше до уроку не записуємо мовчки — учень може не побачити й не прийти.
+  // Лише пропозиція наступному: підтвердить сам.
+  if (autoFifo && kyivLocalToMs(date, time) - Date.now() < 3 * 3600e3) {
+    const upd = { status: "offered" };
+    if (freedDurationHours || hoursFor(next) !== (next.durationHours || 1)) upd.offerDurationHours = hoursFor(next);
+    await db.ref(`queue/${slotKey}/entries/${next.uid}`).update(upd);
+    return;
+  }
 
   if (!autoFifo) {
     // «Пропозиція з черги» вимкнена в Налаштуваннях — автоматично нікого не запрошуємо

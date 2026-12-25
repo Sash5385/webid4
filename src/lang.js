@@ -211,7 +211,7 @@ const S = {
   'set.queue.require_h':{ uk:'Нові букінги отримують статус «Очікує»', en:'New bookings get "Pending" status' },
   'set.queue.mode':   { uk:'Режим черги',                    en:'Queue mode'             },
   'set.queue.fifo':   { uk:'Автоматично',                    en:'FIFO'                   },
-  'set.queue.fifo_h': { uk:'Перший хто записався — отримує місце автоматично', en:'First registered gets the spot automatically' },
+  'set.queue.fifo_h': { uk:'Перший у черзі отримує місце автоматично; за 3 год і менше до уроку — лише пропозиція', en:'First registered gets the spot automatically' },
   'set.queue.bc':     { uk:'Розсилка',                       en:'Broadcast'              },
   'set.queue.bc_h':   { uk:'Розсилка всім — хто перший підтвердить, той записаний', en:'Sent to all — first to confirm gets booked' },
   'set.queue.manual': { uk:'Вручну',                          en:'Manual'                 },
