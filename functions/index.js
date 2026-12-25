@@ -2199,6 +2199,12 @@ exports.cleanupErrorLog = onSchedule({ schedule: "every 24 hours", region: "euro
     const bks = (await db.ref(`bookings/${uid}`).get()).val() || {};
     for (const id of Object.keys(list || {})) if (!bks[id] || (bks[id].date || "") < old) upd[`sentReminders/${uid}/${id}`] = null;
   }
+  // Черги на дати, старші 30 діб: адмінка читає все дерево queue, тож воно не має рости вічно
+  const qOld = (k) => k.slice(0, 10) < old;
+  for (const k of Object.keys((await db.ref("queue").get()).val() || {})) if (qOld(k)) upd[`queue/${k}`] = null;
+  for (const k of Object.keys((await db.ref("queue_counts").get()).val() || {})) if (k < old) upd[`queue_counts/${k}`] = null;
+  for (const [uid, list] of Object.entries((await db.ref("userQueue").get()).val() || {}))
+    for (const k of Object.keys(list || {})) if (qOld(k)) upd[`userQueue/${uid}/${k}`] = null;
   if (Object.keys(upd).length) await db.ref().update(upd);
 });
 

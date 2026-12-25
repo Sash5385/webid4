@@ -68,9 +68,13 @@ const T = {
     const codes = []; for (let i = 0; i < 103; i++) codes.push(await send(i));
     assert.equal(codes[0], 200); assert.equal(codes.filter((c) => c === 429).length, 3);
     await seed({ push_tasks: { o: { createdAt: 1 }, n: { createdAt: Date.now() } }, sentReminders: { a: { old: { h: true }, gone: { h: true }, now: { h: true } } },
-      bookings: { a: { old: { date: D(-60) }, now: { date: D(1) } } } });
+      bookings: { a: { old: { date: D(-60) }, now: { date: D(1) } } },
+      queue: { [`${D(-40)}_10:00`]: { entries: { a: wait("a", 1) } }, [`${D(1)}_10:00`]: { entries: { a: wait("a", 1) } } },
+      userQueue: { a: { [`${D(-40)}_10:00`]: true, [`${D(1)}_10:00`]: true } }, queue_counts: { [D(-40)]: { "10:00": { n: 1 } }, [D(1)]: { "10:00": { n: 1 } } } });
     await F.cleanupErrorLog.run({});
     assert.deepEqual(Object.keys(await get("push_tasks")), ["n"]); assert.deepEqual(Object.keys(await get("sentReminders/a")), ["now"]);
+    assert.deepEqual(Object.keys(await get("queue")), [`${D(1)}_10:00`]); assert.deepEqual(Object.keys(await get("userQueue/a")), [`${D(1)}_10:00`]);
+    assert.deepEqual(Object.keys(await get("queue_counts")), [D(1)]);
   },
   async "черга: за 3 год до уроку — лише пропозиція, без автозапису"() {
     const at = kyiv(Date.now() + 2 * 3600e3), key = `${at.date}_${at.time}`, id = `slot${at.time.replace(":", "")}`;

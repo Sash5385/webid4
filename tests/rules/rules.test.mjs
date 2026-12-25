@@ -93,6 +93,8 @@ await t("review for nonexistent booking", X, () => set(R(S1, "reviews/stu1/r2"),
 await t("review rating 9", X, () => set(R(S1, "reviews/stu1/r3"), { studentName: "S1", bookingId: "n2", rating: 9, text: "", createdAt: NOW }));
 await t("review for other uid", X, () => set(R(S1, "reviews/stu2/r4"), { studentName: "S1", bookingId: "b0", rating: 5, text: "", createdAt: NOW }));
 await t("review status hidden by student", X, () => set(R(S1, "reviews/stu1/r5"), { studentName: "S1", bookingId: "n2", rating: 5, text: "", createdAt: NOW, status: "hidden" }));
+await t("review for cancelled lesson", X, () => set(R(S1, "reviews/stu1/r6"), { studentName: "S1", bookingId: "b1", rating: 5, text: "", createdAt: NOW }));
+await t("review under someone else's name", X, () => set(R(S1, "reviews/stu1/r7"), { studentName: "Інструктор", bookingId: "n2", rating: 5, text: "", createdAt: NOW }));
 await t("edit existing review", X, () => update(R(S1, "reviews/stu1/r1"), { rating: 1 }));
 await t("anon reads reviews", A, () => get(R(ANON, "reviews")));
 // профіль
