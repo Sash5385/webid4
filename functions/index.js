@@ -1138,7 +1138,7 @@ exports.onQueueInvite = onValueUpdated(
 
     const url = `https://id4drive.pro/cabinet?date=${date}&time=${encodeURIComponent(time)}`;
     const pushTitle = "🎉 Слот зарезервовано для вас!";
-    const pushBody = `${date} о ${time} — у вас 30 хвилин щоб записатись`;
+    const pushBody = `${new Date(date + "T12:00:00Z").toLocaleDateString("uk", { day: "numeric", month: "long", timeZone: "Europe/Kyiv" })} о ${time} — у вас 30 хвилин щоб записатись`;
     await pushStudent(uid, pushTitle, pushBody, { url, date, time, slotKey });
     await saveNotification(uid, pushTitle, pushBody, "queue_offer");
   }
@@ -1213,7 +1213,7 @@ exports.onAdminSlotOpened = onValueWritten(
 );
 
 // Runs every hour — unlocks VIP slots within 48h and sends push to all non-VIP students
-exports.unlockVipSlots = onSchedule("every 1 hours", async () => {
+exports.unlockVipSlots = onSchedule({ schedule: "every 1 hours", region: "europe-west1" }, async () => {
   const now = Date.now();
   const threshold = now + 48 * 60 * 60 * 1000;
 
@@ -1237,29 +1237,16 @@ exports.unlockVipSlots = onSchedule("every 1 hours", async () => {
   }
 
   if (!unlocked) return;
-  await db.ref().update(updates);
-
-  const tokenSnap = await db.ref("studentTokens").get();
-  const tokens = flattenStudentTokens(tokenSnap.val());
-  if (!tokens.length) return;
-
-  for (let i = 0; i < tokens.length; i += 500) {
-    const batch = tokens.slice(i, i + 500);
-    // Data-only push (title/body в data) — див. onPushTask/SW щодо дублів.
-    const res = await admin.messaging().sendEachForMulticast({
-      tokens: batch.map(t => t.token),
-      data: {
-        title: "🚗 З'явились нові слоти!",
-        body: "Відкрились нові години для запису. Поспішай!",
-        url: "https://id4drive.pro/cabinet",
-      },
-      webpush: {
-        headers: WEBPUSH_HEADERS,
-        fcmOptions: { link: "https://id4drive.pro/cabinet" },
-      },
-    }).catch((e) => { console.error(`unlockVipSlots send error: ${e.code} ${e.message}`); return null; });
-    await cleanupMulticast(res, batch, "unlockVipSlots");
+  // Сповіщення — через ту саму чергу, що й «Звільнився слот»: діє перемикач у Налаштуваннях,
+  // тиша 23:00–6:00, не частіше разу на 30 хв для учня і конкретні дата й час у тексті.
+  // Раніше кожне щогодинне розблокування окремо слало «З'явились нові слоти!» усім, включно із заблокованими.
+  const pushOff = (await db.ref("admin_settings/slotFreedPushEnabled").get()).val() === false;
+  for (const k of Object.keys(updates)) {
+    const [, date, slotId] = k.split("/");
+    const s = { ...slotsData[date][slotId], vipOnly: false };
+    if (!pushOff && openToAll(date, s)) updates[`slotFreedQueue/${date}_${s.time}`] = { date, time: s.time, sendAfter: now };
   }
+  await db.ref().update(updates);
 });
 
 // «Автовідкриття слотів» на сервері: щодня заповнює дні в межах slotGenDays за тижневим шаблоном,
@@ -1353,7 +1340,8 @@ exports.flushSlotFreedQueue = onSchedule(
 
     // Всі студенти з увімкненими push-сповіщеннями
     const tokenSnap = await db.ref("studentTokens").get();
-    const notifyUids = tokenSnap.exists() ? Object.keys(tokenSnap.val()) : [];
+    const users = (await db.ref("users").get()).val() || {};
+    const notifyUids = (tokenSnap.exists() ? Object.keys(tokenSnap.val()) : []).filter((uid) => users[uid]?.blocked !== true); // заблокованим — не шлемо
     if (!notifyUids.length) return;
 
     // Rate-limit: не слати одному студенту частіше ніж раз на 30 хвилин
@@ -2205,6 +2193,9 @@ exports.cleanupErrorLog = onSchedule({ schedule: "every 24 hours", region: "euro
   for (const k of Object.keys((await db.ref("queue_counts").get()).val() || {})) if (k < old) upd[`queue_counts/${k}`] = null;
   for (const [uid, list] of Object.entries((await db.ref("userQueue").get()).val() || {}))
     for (const k of Object.keys(list || {})) if (qOld(k)) upd[`userQueue/${uid}/${k}`] = null;
+  // Сповіщення учнів, старші 60 діб (кожна розсилка додає запис кожному учневі)
+  for (const [uid, list] of Object.entries((await db.ref("notifications").get()).val() || {}))
+    for (const [id, n] of Object.entries(list || {})) if (!n || (n.ts || 0) < now - 60 * 86400000) upd[`notifications/${uid}/${id}`] = null;
   if (Object.keys(upd).length) await db.ref().update(upd);
 });
 
