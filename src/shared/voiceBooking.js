@@ -57,9 +57,10 @@ function hourFromWord(w) {
 /**
  * @param {string} text  розпізнаний текст
  * @param {Date} now
+ * @param {number} dayStartMin  початок робочого дня: «о другій» при роботі з 9:00 — це 14:00
  * @returns {{ nameTokens:string[], dayOffset:number|null, startMin:number|null }}
  */
-export function parseVoiceBooking(text, now = new Date()) {
+export function parseVoiceBooking(text, now = new Date(), dayStartMin = 0) {
   const t = norm(text).replace(/[.,!?]/g, " ").replace(/\s+/g, " ").trim();
   let dayOffset = null, startMin = null;
   const used = new Set();
@@ -133,6 +134,8 @@ export function parseVoiceBooking(text, now = new Date()) {
   }
   // «вечора/дня» — після обіду
   if (startMin != null && startMin < 12 * 60 && has("вечора", "дня", "вечері")) startMin += 12 * 60;
+
+  else if (startMin != null && startMin < Math.min(dayStartMin, 12 * 60) && !has("ранку", "утра")) startMin += 12 * 60;
 
   // Ім'я: решта слів, крім службових, чисел і вже використаних
   const nameTokens = words.filter((w, i) => !used.has(i) && !STOP.has(w) && !/\d/.test(w)

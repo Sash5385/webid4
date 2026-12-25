@@ -25,6 +25,11 @@ test("вечора", () => {
   const r = parseVoiceBooking("запиши Іру сьогодні о шостій вечора", NOW);
   assert.equal(r.dayOffset, 0); assert.equal(r.startMin, 18 * 60);
 });
+test("«о другій» при роботі з 9:00 — це 14:00, а «ранку» не чіпаємо", () => {
+  assert.equal(parseVoiceBooking("запиши Іру на завтра о другій", NOW, 540).startMin, 14 * 60);
+  assert.equal(parseVoiceBooking("запиши Іру на завтра о восьмій ранку", NOW, 540).startMin, 8 * 60);
+  assert.equal(parseVoiceBooking("запиши Іру на завтра о десятій", NOW, 540).startMin, 600);
+});
 test("російською", () => {
   const r = parseVoiceBooking("запиши Иру на послезавтра в 11", NOW);
   assert.equal(r.dayOffset, 2); assert.equal(r.startMin, 660);

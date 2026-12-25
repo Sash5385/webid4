@@ -1703,7 +1703,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       const durMin = fd.durMin || 60;
       const newEnd = fd.newStart + durMin;
       const bks = bookingsRef.current || [];
-      const occupiedByBooking = bks.some(b => b.date === fd.dateStr && b.startMin < newEnd && b.startMin + b.durMin > fd.newStart);
+      const occupiedByBooking = bks.some(b => b.status !== "cancelled" && b.type !== "vip-slot" && b.date === fd.dateStr && b.startMin < newEnd && b.startMin + b.durMin > fd.newStart);
       if (occupiedByBooking) { navigator.vibrate?.([10,10,10]); return; }
       // Не даємо перетягнути вільний слот на/через обідню перерву того дня.
       const lunch = lunchForDate(fd.dateStr);
@@ -1798,6 +1798,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       // Не даємо розтягнути вільний слот через обідню перерву того дня.
       const lunch = lunchForDate(fr.dateStr);
       if (lunch.enabled && startMin < lunch.end && newEnd > lunch.start) { navigator.vibrate?.([10,10,10]); return; }
+      // І через урок чи особисту подію
+      if ((bookingsRef.current || []).some(b => b.status !== "cancelled" && b.type !== "vip-slot" && b.date === fr.dateStr && b.startMin < newEnd && b.startMin + b.durMin > startMin)) { navigator.vibrate?.([10,10,10]); return; }
       const slotId = `slot${fr.time.replace(":", "")}`;
       const updates = { [`timeslots/${fr.dateStr}/${slotId}/durMin`]: fr.newDur };
       // Ріст поглинає наступні вільні слоти, у які «в’їхав» новий розмір, —
@@ -2087,8 +2089,12 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     // щоб особиста подія не "підсвічувала" день як зайнятий учням.
     return blockSlotRange(dateStr, startMin, durMin, { bookingStart: true, extra: { personal: true } }).catch(dbFail("admin-v5:2018"));
   };
+  // Активний урок (не особиста подія), що перетинає цей час
+  const lessonsOn = (dateStr) => (bookingsRef.current || []).filter(x => x.status !== "cancelled" && !["personal","vip-slot","block"].includes(x.type)
+    && x.startMin != null && (x.date || absDayToDateStr(x.day)) === dateStr);
+  const lessonAt = (dateStr, startMin, durMin) => lessonsOn(dateStr).find(x => startMin < x.startMin + x.durMin && startMin + durMin > x.startMin);
   const unblockPersonalSlots = (dateStr, startMin, durMin) => {
-    return restoreSlotRange(dateStr, startMin, durMin, { personal: null }).catch(dbFail("admin-v5:2021"));
+    return restoreSlotRange(dateStr, startMin, durMin, { personal: null }, lessonsOn(dateStr).map(x => [x.startMin, x.startMin + x.durMin])).catch(dbFail("admin-v5:2021"));
   };
 
   // Відміна останньої дії: перенос (повертаємо на старе місце) або скасування запису (відновлюємо)
@@ -2107,12 +2113,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       const curStart = cur.startMin;
       (setBookingsRef.current || setBookings)(bs => bs.map(b => b.id === e.id ? { ...b, day: e.oldDay, startMin: e.oldStart } : b));
       if (e.personal) {
-        const rm = {};
-        for (let i = 0; i < cur.durMin; i += 30) {
-          const m = curStart + i;
-          rm[`timeslots/${curDate}/slot${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}`] = null;
-        }
-        Promise.resolve(update(ref(db, "/"), rm)).then(() => blockPersonalSlots(e.oldDate, e.oldStart, cur.durMin)).catch(dbFail("admin-v5:3234"));
+        unblockPersonalSlots(curDate, curStart, cur.durMin).then(() => blockPersonalSlots(e.oldDate, e.oldStart, cur.durMin)).catch(dbFail("admin-v5:3234"));
         update(ref(db, `bookings/personal/${e.key}`), { date: e.oldDate, time: fmtTime(e.oldStart), startMin: e.oldStart, reminderSent: false }).catch(dbFail("admin-v5:3235"));
       } else {
         // слоти перебудовує бекенд (onBookingChanged) — як при звичайному переносі
@@ -2139,6 +2140,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     if (!ev || !peEditTitle.trim()) return;
     const [nh, nm] = peEditTime.split(":").map(Number);
     const newStartMin = nh * 60 + nm;
+    if (lessonAt(peEditDate, newStartMin, peEditDur)) { showCopyToast("На цей час уже є урок — оберіть інший"); return; }
     const oldDate = ev.date || absDayToDateStr(ev.day);
     const timeChanged = peEditDate !== oldDate || newStartMin !== ev.startMin || peEditDur !== ev.durMin;
     // Звільнення старого часу має завершитись ДО блокування нового: обидва
@@ -4463,6 +4465,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     {createSlotData && <CreateSlotSheet data={createSlotData} settings={settings} onClose={()=>setCreateSlotData(null)}/>}
 
     <PersonalEventModal
+      lessonAt={lessonAt}
       data={personalEventData}
       onClose={()=>setPersonalEventData(null)}
       onConfirm={b=>{

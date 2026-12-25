@@ -9,9 +9,15 @@ import { ThemeContext, GREEN, BLUE, PURPLE, GOLD, RED, TEAL, ACCENT, ACC_HI, SUR
 // Єдині правила timeslots під запис (див. slotRules.js): блокування ставить
 // phantom на позиції без власного документа, звільнення видаляє phantom і
 // повертає справжні слоти такими, якими вони були ДО запису.
-const restoreSlotRange = async (dateStr, startMin, durMin, extra) => {
+const restoreSlotRange = async (dateStr, startMin, durMin, extra, keepRanges = []) => {
   const snap = await get(ref(db, `timeslots/${dateStr}`));
-  const upd = restoreRangeUpdates(snap.val() || {}, `timeslots/${dateStr}/`, startMin, durMin, { extra });
+  const prefix = `timeslots/${dateStr}/`;
+  const upd = restoreRangeUpdates(snap.val() || {}, prefix, startMin, durMin, { extra });
+  // keepRanges — час інших уроків (і новий час цього): його слоти не чіпаємо
+  for (const k of Object.keys(upd)) {
+    const id = k.slice(prefix.length), min = Number(id.slice(4, 6)) * 60 + Number(id.slice(6, 8));
+    if (keepRanges.some(([a, b]) => min >= a && min < b)) delete upd[k];
+  }
   if (Object.keys(upd).length) await update(ref(db, "/"), upd);
 };
 const blockSlotRange = async (dateStr, startMin, durMin, opts) => {

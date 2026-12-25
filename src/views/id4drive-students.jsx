@@ -1061,9 +1061,10 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   }, []);
 
   // Майбутні уроки учня скасовуємо; те, що вже почалось чи пройшло, не чіпаємо. Слоти звільняє сервер (onBookingChanged)
+  const guestOf = id => { const d = String(students.find(x=>x.id===id)?.phone||"").replace(/\D/g,""); return d ? `guest_${d}` : id; };
   const cancelFuture = id => (bookings||[])
-    .filter(b => b.userId === id && b.status !== "cancelled" && b.date && new Date(`${b.date}T${b.time || "23:59"}:00`) > new Date())
-    .forEach(b => [...new Set([b._fbKey, b.id].filter(Boolean))].forEach(k => update(ref(db, `bookings/${id}/${k}`),
+    .filter(b => (b.userId === id || b.userId === guestOf(id)) && b.status !== "cancelled" && b.date && new Date(`${b.date}T${b.time || "23:59"}:00`) > new Date())
+    .forEach(b => [...new Set([b._fbKey, b.id].filter(Boolean))].forEach(k => update(ref(db, `bookings/${b.userId}/${k}`),
       { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(dbFail("students:cancelFuture"))));
 
   const block = id => {

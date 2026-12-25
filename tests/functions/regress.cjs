@@ -165,6 +165,27 @@ const T = {
     assert.equal(await sent([{ enabled: true, hoursBefore: 3 }, { enabled: false, hoursBefore: 2 }]), '{"b3":{"r3":true}}');
     assert.equal(await sent([{ enabled: false, hoursBefore: 2 }]), "null");
   },
+  async "нагадування за 12 год: поріг уночі — надсилаємо о 22:00 напередодні"() {
+    const RD = Date, at = (date, time) => { for (let t = RD.now(); ; t += 6e4) { const k = kyiv(t); if (k.date === date && k.time === time) return t; } };
+    const run = async (date, time) => {
+      await seed({ admin_data: { services: SVC, templates: [{ id: "t", trigger: "auto_reminder", active: true, channel: "chat", reminderHours: 12, body: "{час}" }] },
+        admin_settings: { autoReminders: [{ enabled: true, hoursBefore: 12 }] }, activeStudents: { a: true },
+        bookings: { a: { b1: { date: D(2), time: "13:00", durationHours: 1, status: "confirmed", studentName: "A" } } } });
+      const off = at(date, time) - RD.now();
+      global.Date = class extends RD { constructor(...x) { x.length ? super(...x) : super(RD.now() + off); } static now() { return RD.now() + off; } };
+      try { await F.sendLessonReminders.run({}); } finally { global.Date = RD; }
+      return !!(await get("sentReminders/a/b1/r12"));
+    };
+    assert.equal(await run(D(1), "21:50"), false); assert.equal(await run(D(1), "22:10"), true); assert.equal(await run(D(2), "01:10"), false);
+  },
+  async "«Звільнився слот»: VIP, приватні й минулі — без розсилки"() {
+    const go = async (date, o = {}) => { await seed({}); const after = { time: "10:00", available: true, ...o };
+      await F.onSlotFreed.run({ params: { date, slotId: "slot1000" }, data: { before: { val: () => ({ ...after, available: false }) }, after: { val: () => after } } });
+      return !!(await get("slotFreedQueue")); };
+    assert.equal(await go(D(2)), true);
+    for (const o of [{ vipOnly: true }, { privateOnly: true }, { adminBlocked: true }]) assert.equal(await go(D(2), o), false);
+    assert.equal(await go(kyiv(Date.now()).date, { time: "00:00" }), false);
+  },
   async "скасування: сповіщення учню вимикається, час у сповіщенні — київський"() {
     await seed({ timeslots: {} }); await cancelBy(D(3));
     const [n] = Object.values(await get("notifications/a"));
@@ -296,6 +317,18 @@ const T = {
     },
   } : {}),
   ...(hasCal ? {
+    async "календар: тривалість змінює слоти, стара подія не скасовує повернутий урок"() {
+      const d = D(6), ev = (o) => ({ id: "g1", status: "confirmed", extendedProperties: { private: { appSource: "id4drive", bookingId: "bg", uid: "a" } }, ...o });
+      const L = { date: d, time: "14:00", durationHours: 1, status: "confirmed", studentName: "A", googleEventId: "g1", lastSyncedByApp: 1 };
+      const z = Number(kyiv(Date.parse(`${d}T12:00:00Z`)).time.slice(0, 2)) - 12, at = (t) => ({ dateTime: `${d}T${t}:00+0${z}:00` });
+      const base = (b = {}) => seed({ calendarSync: { nextSyncToken: "t1" }, bookings: { a: { bg: { ...L, ...b } } },
+        timeslots: { [d]: { slot1400: slot({ time: "14:00" }), slot1500: { time: "15:00", available: true } } } });
+      await base(); calItems = [ev({ start: at("14:00"), end: at("16:00") })]; await F.syncCalendarToApp.run({});
+      assert.equal(await get("bookings/a/bg/durationHours"), 2);
+      assert.equal(await get(`timeslots/${d}/slot1500/available`), false); assert.equal(await get(`timeslots/${d}/slot1500/bookedBy`), "a");
+      await base({ googleEventId: "g2" }); calItems = [ev({ status: "cancelled" })]; await F.syncCalendarToApp.run({});
+      assert.equal(await get("bookings/a/bg/status"), "confirmed");
+    },
     async "календар: зміни за час паузи не скасовують уроки"() {
       const gone = [{ id: "g1", status: "cancelled", extendedProperties: { private: { appSource: "id4drive", bookingId: "bg", uid: "a" } } }];
       await seed({ admin_settings: { gcalSync: false }, calendarSync: { nextSyncToken: "t1" },

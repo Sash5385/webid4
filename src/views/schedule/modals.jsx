@@ -1324,7 +1324,7 @@ function DrumRoll({ items, currentIdx, onChange, label, itemH=42, visible=4 }) {
 // ═══════════════════════════════════════════════════════════════
 // PERSONAL EVENT MODAL — bottom sheet для особистих подій
 // ═══════════════════════════════════════════════════════════════
-function PersonalEventModal({ data, onClose, onConfirm }) {
+function PersonalEventModal({ data, onClose, onConfirm, lessonAt }) {
   const { BG_DEEP, SURF_HI, SURF_LO, BORDER, TEXT, DIM, FAINT } = useContext(ThemeContext);
   const { shade, ink } = useFX();
 
@@ -1348,7 +1348,8 @@ function PersonalEventModal({ data, onClose, onConfirm }) {
   const today = new Date(); today.setHours(0,0,0,0);
   const slotDate = new Date(peDate + "T00:00:00");
   const day = Math.round((slotDate - today) / 86400000);
-  const canSave = title.trim().length > 0;
+  const busyLesson = lessonAt?.(peDate, startMin, durMin); // на цей час уже є урок
+  const canSave = title.trim().length > 0 && !busyLesson;
 
   const _close = () => setClosing(true);
 
@@ -1546,6 +1547,7 @@ function PersonalEventModal({ data, onClose, onConfirm }) {
               </div>
             </div>
 
+            {busyLesson && <div style={{fontSize:12,fontWeight:700,color:"#fca5a5",textAlign:"center"}}>На цей час уже є урок: {busyLesson.name || "учень"}. Оберіть інший час</div>}
             <button
               disabled={!canSave}
               onClick={()=>{
@@ -1781,7 +1783,7 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
       const d = new Date(today0); d.setDate(d.getDate() + dOff); setCalMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }
     if (intent.startMin != null) {
       const exact = timeItems.find(t => t.value === intent.startMin);
-      tVal = exact ? exact.value : (timeItems.find(t => t.value >= intent.startMin)?.value ?? null);
+      tVal = exact ? exact.value : null; // такого часу в сітці немає — питаємо, а не підставляємо сусідній
       setTimeVal(tVal);
     }
     const last = bookings
@@ -1793,10 +1795,10 @@ function NewBookingModal({ data, onClose, onConfirm, settings, bookings = [] }) 
     voiceAutoRef.current = !!auto && target === 4;
     setSkipDT(false);
     go(target);
-    if (target !== 4) setVoiceMsg(target === 1 ? "Не почув дату — оберіть її" : target === 2 ? "Не почув час — оберіть його" : "Оберіть послугу");
+    if (target !== 4) setVoiceMsg(target === 1 ? "Не почув дату — оберіть її" : target === 2 ? (intent.startMin != null ? `${fmtTime(intent.startMin)} немає в робочому дні — оберіть час` : "Не почув час — оберіть його") : "Оберіть послугу");
   };
   onVoiceTextRef.current = (text) => {
-    const intent = parseVoiceBooking(text, new Date());
+    const intent = parseVoiceBooking(text, new Date(), (settings.workStart ?? 9) * 60);
     const matches = matchStudents(intent.nameTokens, students);
     setVoiceIntent({ ...intent, heard: text });
     if (matches.length === 1) { setVoiceMsg(""); applyVoice(matches[0], intent, !!settings.voiceAutoBook); return; }
