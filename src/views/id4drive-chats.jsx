@@ -236,7 +236,7 @@ ${FOG?`
           return { id:uid, name:p.name||"", phone:p.phone||"", hue:hueForUid(uid), online:false, lastMsg:"", lastTime:"", lastTs:0 };
         })
         .filter(c => c.name || c.phone);
-      setContacts(list);
+      setContacts(prev => list.map(c => { const o = prev.find(x => x.id === c.id); return o ? { ...c, lastMsg:o.lastMsg, lastTime:o.lastTime, lastTs:o.lastTs } : c; }));
       const pu = pendingUidRef.current;
       if (pu && list.some(c => c.id === pu)) { pendingUidRef.current = null; setTimeout(() => toggleRef.current?.(pu), 0); }
       setLoading(false);

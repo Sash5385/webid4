@@ -332,7 +332,7 @@ function StudentCard({ s, onSelect, settings }) {
         <div style={{fontSize:10,color:"rgba(255,255,255,0.8)",fontWeight:700,marginTop:1}}>{typeLabel}</div>
       </div>
 
-      <button onClick={e=>{e.stopPropagation();navTo("chats");}} style={{position:"relative",zIndex:2,background:"rgba(0,0,0,0.25)",border:"none",borderRadius:RAD.sm,cursor:"pointer",width:26,height:26,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+      <button onClick={e=>{e.stopPropagation();window.__openChatUid=s.id;navTo("chats");}} style={{position:"relative",zIndex:2,background:"rgba(0,0,0,0.25)",border:"none",borderRadius:RAD.sm,cursor:"pointer",width:26,height:26,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
         {ICONS.chat}
       </button>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.6)" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:2,flexShrink:0}}>
@@ -617,7 +617,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
             ) : confirmDel ? (
               <div style={{background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.25)",borderRadius:RAD.md,padding:"14px 14px",display:"flex",flexDirection:"column",gap:9}}>
                 <div style={{fontSize:13,fontWeight:800,color:"#fca5a5"}}>Видалити учня назавжди?</div>
-                <div style={{fontSize:12,color:DIM}}>Цю дію не можна скасувати.</div>
+                <div style={{fontSize:12,color:DIM}}>Майбутні уроки учня буде скасовано. Цю дію не можна скасувати.</div>
                 <div style={{display:"flex",gap:7}}>
                   <button onClick={()=>{setPendingDelete(true);_close();}} style={{flex:1,padding:"10px",borderRadius:RAD.sm,border:"none",cursor:"pointer",background:"linear-gradient(145deg,rgba(239,68,68,.5),rgba(185,28,28,.4))",color:"#fff",fontSize:13,fontWeight:700,boxShadow:SO,fontFamily:"inherit"}}>Так, видалити</button>
                   <button onClick={()=>setConfirmDel(false)} style={{flex:1,padding:"10px",borderRadius:RAD.sm,border:"none",cursor:"pointer",background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,fontSize:13,fontWeight:700,boxShadow:SO,fontFamily:"inherit"}}>Скасувати</button>
@@ -784,7 +784,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   <ActBtn icon={ICONS.phone}    label="Дзвонити"   onClick={()=>{window.location.href=`tel:${s.phone}`;}}                    color={GREEN}/>
                   <ActBtn icon={ICONS.viber}    label="Вайбер"     onClick={()=>{window.open(`viber://chat?number=%2B${phone}`,"_blank");}}    color={BLUE}/>
                   <ActBtn icon={ICONS.telegram} label="Телеграм"   onClick={()=>{window.open(`https://t.me/+${phone}`,"_blank");}}            color="#5b9bff"/>
-                  <ActBtn icon={ICONS.chat}     label="Чат"        onClick={()=>{navTo("chats");_close();}}                                   color={BLUE}/>
+                  <ActBtn icon={ICONS.chat}     label="Чат"        onClick={()=>{window.__openChatUid=s.id;navTo("chats");_close();}}                                   color={BLUE}/>
                   <ActBtn icon={ICONS.bell}     label="Повідомлення" onClick={()=>{setPushOpen(true);setPushSent(false);setPushError(null);}} color={GOLD}/>
                   <ActBtn icon={ICONS.link}     label="Запросити"  onClick={generateInvite} color={GOLD}/>
                   <ActBtn icon={ICONS.history}  label="Історія"    onClick={toggleHistory} color={BLUE}/>
@@ -1040,8 +1040,8 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
         const p = u.profile || {};
         return {
           id:uid, name:p.name||u.name||"Учень", phone:p.phone||u.phone||"", email:p.email||u.email||"",
-          type:p.type||u.type||"private",
-          hours:u.hours||0, hoursOffset:u.hoursOffset||0,
+          type:p.studentType||p.type||u.type||"private",
+          registered:!!u.profile, hours:0, hoursOffset:u.hoursOffset||0,
           discount:u.discount||0, customPrice:u.customPrice??null, notes:u.notes||"", blocked:u.blocked||false, isVip:u.isVip||false, payRequired:u.payRequired===true,
           noIntervalLimit:u.noIntervalLimit||false,
           filmingConsent:p.filmingConsent,
@@ -1060,6 +1060,12 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     return unsub;
   }, []);
 
+  // Майбутні уроки учня скасовуємо; те, що вже почалось чи пройшло, не чіпаємо. Слоти звільняє сервер (onBookingChanged)
+  const cancelFuture = id => (bookings||[])
+    .filter(b => b.userId === id && b.status !== "cancelled" && b.date && new Date(`${b.date}T${b.time || "23:59"}:00`) > new Date())
+    .forEach(b => [...new Set([b._fbKey, b.id].filter(Boolean))].forEach(k => update(ref(db, `bookings/${id}/${k}`),
+      { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(dbFail("students:cancelFuture"))));
+
   const block = id => {
     const s=students.find(x=>x.id===id); if(!s) return;
     const next=!s.blocked;
@@ -1068,24 +1074,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     if (next) {
       // Блокування — скасовуємо всі майбутні незавершені записи учня і
       // прибираємо його з активних черг, щоб він не отримав слот в обхід.
-      const today = new Date(); today.setHours(0,0,0,0);
-      const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-      (bookings||[]).filter(b => b.userId === id && b.status !== "cancelled" && b.date >= todayStr).forEach(b => {
-        if (b.date && b.startMin !== undefined) {
-          const durMin = b.durMin || 60;
-          const upd = {};
-          for (let i = 0; i < durMin; i += 30) {
-            const sm = b.startMin + i;
-            const hh = String(Math.floor(sm/60)).padStart(2,'0'), mm = String(sm%60).padStart(2,'0');
-            const path = `timeslots/${b.date}/slot${hh}${mm}`;
-            upd[`${path}/available`] = true; upd[`${path}/time`] = `${hh}:${mm}`; upd[`${path}/phantom`] = null;
-          }
-          update(ref(db,'/'), upd).catch(dbFail("students:870"));
-        }
-        const ks = [...new Set([b._fbKey, b.id].filter(Boolean))];
-        ks.forEach(k => update(ref(db, `bookings/${id}/${k}`),
-          { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(dbFail("students:874")));
-      });
+      cancelFuture(id);
       get(ref(db,"queue")).then(snap=>{
         const q = snap.val() || {};
         Object.entries(q).forEach(([slotKey, sq]) => {
@@ -1096,9 +1085,13 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   };
   const updateStudent = (id,patch) => {
     setStudents(ss=>ss.map(x=>x.id===id?{...x,...patch}:x));
-    update(ref(db,`users/${id}`),patch).catch(dbFail("students:886"));
+    // Зареєстрований учень: імʼя, телефон, email і тип живуть у profile (звідти їх і читаємо)
+    const reg = students.find(x=>x.id===id)?.registered;
+    const upd = Object.fromEntries(Object.entries(patch).map(([k,v]) => [reg && ["name","phone","email","type"].includes(k) ? `profile/${k === "type" ? "studentType" : k}` : k, v]));
+    update(ref(db,`users/${id}`),upd).catch(dbFail("students:886"));
   };
   const deleteStudent = id => {
+    cancelFuture(id);
     setStudents(ss=>ss.filter(x=>x.id!==id));
     remove(ref(db,`users/${id}`)).catch(dbFail("students:890"));
   };
@@ -1130,8 +1123,12 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     const map = {};
     (bookings || []).forEach(b => {
       if (b.status === "cancelled" || !b.userId) return;
-      const cur = map[b.userId] || { lastKey: "", lessons: 0 };
+      const cur = map[b.userId] || { lastKey: "", lessons: 0, schoolHours: 0 };
       cur.lessons += 1;
+      // Проведені години автошколи — як у кабінеті учня (getConfirmedSchoolHours)
+      const h = b.durationHours || (b.durMin ? b.durMin / 60 : 1);
+      if ((b.serviceType || b.type) === "school" && (b.status === "confirmed" || b.status === "completed") && b.date
+        && new Date(`${b.date}T${b.time || "00:00"}:00`).getTime() + h * 3600000 < new Date().getTime()) cur.schoolHours += h;
       const key = `${b.date || ""} ${b.time || ""}`;
       if (key > cur.lastKey) cur.lastKey = key;
       map[b.userId] = cur;
@@ -1140,7 +1137,8 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   }, [bookings]);
 
   const q    = search.toLowerCase();
-  const list = students
+  const withHours = students.map(s => ({ ...s, hours: studentStats[s.id]?.schoolHours || 0 }));
+  const list = withHours
     .filter(s=>(!q||(s.name||"").toLowerCase().includes(q)||(s.phone||"").includes(q))&&(filterType==="all"||s.type===filterType))
     .sort((a,b)=>{
       if (sortMode === "lastBooking") {
@@ -1157,7 +1155,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
       return (a.name||"").localeCompare(b.name||"");
     });
 
-  const liveDetail = detailStudent ? students.find(x=>x.id===detailStudent.id) : null;
+  const liveDetail = detailStudent ? withHours.find(x=>x.id===detailStudent.id) : null;
 
   return (
     <>

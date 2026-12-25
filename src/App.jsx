@@ -930,6 +930,9 @@ export default function App() {
     });
   }, [adminUser]);
 
+  const settingsSyncTimer = React.useRef(null);
+  const settingsSynced = React.useRef(null); // ключ → JSON того, що вже є в базі
+
   // Load settings from Firebase on login
   useEffect(() => {
     if (!adminUser) { setSettingsLoaded(false); return; }
@@ -981,76 +984,94 @@ export default function App() {
       if (!done) cacheGet("admin_settings").then(c => { if (!done && !cancelled && c) applySettings(c); });
     }, 3000);
     const offConn = onDbConnected(() => { if (!done) load(); });
-    return () => { cancelled = true; clearTimeout(fallbackT); offConn(); };
+    // Зміни з іншого пристрою чи вкладки підхоплюємо одразу (крім моменту, коли тут є незбережена правка)
+    const offLive = onValue(ref(db, 'admin_settings'), snap => {
+      const d = snap.val(), base = settingsSynced.current;
+      if (!d || !done || cancelled || !base || settingsSyncTimer.current) return;
+      if (("payments" in d) === ("payments" in base) && Object.keys(base).every(k => !(k in d) || JSON.stringify(d[k]) === base[k])) return;
+      settingsSynced.current = null;
+      applySettings(d);
+    }, () => {});
+    return () => { cancelled = true; clearTimeout(fallbackT); offConn(); offLive(); settingsSynced.current = null; };
   }, [adminUser]);
 
   // Sync all settings to Firebase (guarded until load completes to avoid overwriting with defaults)
-  const settingsSyncTimer = React.useRef(null);
   useEffect(() => {
     if (!adminUser || !settingsLoaded) return;
+    const payload = {
+      lunchEnabled:    settings.lunchEnabled    ?? true,
+      lunchStart:      settings.lunchStart      ?? 12,
+      lunchEnd:        settings.lunchEnd        ?? 13,
+      workStart:       settings.workStart       ?? 9,
+      workEnd:         settings.workEnd         ?? 18,
+      interval:        settings.snapMin         ?? 30,
+      snapMin:         settings.snapMin         ?? 30,
+      slotCreateStep:  settings.slotCreateStep  ?? 30,
+      queueAutoFifo:   settings.queueAutoFifo   ?? true,
+      queueBroadcast:  settings.queueBroadcast  ?? false,
+      queueManual:     settings.queueManual     ?? false,
+      weekSchedule:    settings.weekSchedule    ?? null,
+      dateOverrides:   settings.dateOverrides   ?? [],
+      services:        settings.services        ?? [],
+      categories:      settings.categories      ?? [],
+      profile:         settings.profile,
+      weekends:        settings.weekends        ?? [],
+      daysShown:       settings.daysShown       ?? 6,
+      hourHeightPx:    settings.hourHeightPx    ?? 60,
+      autoHourHeight:  settings.autoHourHeight   ?? false,
+      pendingEnabled:  settings.pendingEnabled  ?? false,
+      studentCanReschedule: settings.studentCanReschedule ?? true,
+      studentCanCancel:     settings.studentCanCancel     ?? true,
+      bookCutoffHours:      settings.bookCutoffHours      ?? 2,
+      minChangeHours:       settings.minChangeHours       ?? 24,
+      calendarOpenDays:     settings.calendarOpenDays     ?? 30,
+      schoolCalendarOpenDays: settings.schoolCalendarOpenDays ?? 14,
+      stickyTime:      settings.stickyTime      ?? "both",
+      notifLocation:   settings.notifLocation   ?? "topbar",
+      navTabs:         settings.navTabs         ?? [],
+      autoReminders:   settings.autoReminders   ?? [],
+      autoWelcome:     settings.autoWelcome,
+      gcalSync:        settings.gcalSync        ?? true,
+      autoConfirm:     settings.autoConfirm,
+      autoCancel:      settings.autoCancel,
+      autoQueueOffer:  settings.autoQueueOffer,
+      language:        settings.language        ?? "uk",
+      theme:           settings.theme           ?? "dark",
+      customBlocks:    settings.customBlocks    ?? [],
+      showCompleteBtn:      settings.showCompleteBtn      ?? true,
+      showSlotTimes:        settings.showSlotTimes        ?? true,
+      autoStudentColors:    settings.autoStudentColors    ?? true,
+      stickyTimeEnabled:    settings.stickyTimeEnabled    ?? true,
+      minBookingIntervalDays: settings.minBookingIntervalDays ?? 0,
+      slotFreedPushEnabled: settings.slotFreedPushEnabled ?? true,
+      lockPastBookings: settings.lockPastBookings ?? false,
+      autoSlots:       settings.autoSlots       ?? false,
+      uiFog:           settings.uiFog           ?? true,
+      // Відгук у Google: посилання інструктора і після скількох проведених уроків показувати учню
+      googleReviewUrl:   settings.googleReviewUrl   ?? "",
+      googleReviewAfter: settings.googleReviewAfter ?? 5,
+      // Голосовий запис уроку: true — одразу, false — спершу картка підтвердження
+      voiceAutoBook:     settings.voiceAutoBook     ?? false,
+      // Онлайн-оплата уроків — пишемо лише якщо вже є (не затираємо, поки не завантажено)
+      ...(settings.payments ? { payments: settings.payments } : {}),
+      surcharges:      settings.surcharges      ?? [100, 200, 300],
+      slotGenDays:     settings.slotGenDays     ?? 30,
+    };
+    // Пишемо лише змінене: вкладка, відкрита давно, не затирає налаштування, змінені в іншому місці
+    const cur = Object.fromEntries(Object.entries(payload).map(([k, v]) => [k, JSON.stringify(v ?? null)]));
+    const card = settings.paymentCard ?? "";
+    cur.__card = card;
+    if (!settingsSynced.current) { settingsSynced.current = cur; return; }
     clearTimeout(settingsSyncTimer.current);
     settingsSyncTimer.current = setTimeout(() => {
-      update(ref(db, 'admin_settings'), {
-        lunchEnabled:    settings.lunchEnabled    ?? true,
-        lunchStart:      settings.lunchStart      ?? 12,
-        lunchEnd:        settings.lunchEnd        ?? 13,
-        workStart:       settings.workStart       ?? 9,
-        workEnd:         settings.workEnd         ?? 18,
-        interval:        settings.snapMin         ?? 30,
-        snapMin:         settings.snapMin         ?? 30,
-        slotCreateStep:  settings.slotCreateStep  ?? 30,
-        queueAutoFifo:   settings.queueAutoFifo   ?? true,
-        queueBroadcast:  settings.queueBroadcast  ?? false,
-        queueManual:     settings.queueManual     ?? false,
-        weekSchedule:    settings.weekSchedule    ?? null,
-        dateOverrides:   settings.dateOverrides   ?? [],
-        services:        settings.services        ?? [],
-        categories:      settings.categories      ?? [],
-        profile:         settings.profile,
-        weekends:        settings.weekends        ?? [],
-        daysShown:       settings.daysShown       ?? 6,
-        hourHeightPx:    settings.hourHeightPx    ?? 60,
-        autoHourHeight:  settings.autoHourHeight   ?? false,
-        pendingEnabled:  settings.pendingEnabled  ?? false,
-        studentCanReschedule: settings.studentCanReschedule ?? true,
-        studentCanCancel:     settings.studentCanCancel     ?? true,
-        bookCutoffHours:      settings.bookCutoffHours      ?? 2,
-        minChangeHours:       settings.minChangeHours       ?? 24,
-        calendarOpenDays:     settings.calendarOpenDays     ?? 30,
-        schoolCalendarOpenDays: settings.schoolCalendarOpenDays ?? 14,
-        stickyTime:      settings.stickyTime      ?? "both",
-        notifLocation:   settings.notifLocation   ?? "topbar",
-        navTabs:         settings.navTabs         ?? [],
-        autoReminders:   settings.autoReminders   ?? [],
-        autoWelcome:     settings.autoWelcome,
-        gcalSync:        settings.gcalSync        ?? true,
-        autoConfirm:     settings.autoConfirm,
-        autoCancel:      settings.autoCancel,
-        autoQueueOffer:  settings.autoQueueOffer,
-        language:        settings.language        ?? "uk",
-        theme:           settings.theme           ?? "dark",
-        customBlocks:    settings.customBlocks    ?? [],
-        showCompleteBtn:      settings.showCompleteBtn      ?? true,
-        showSlotTimes:        settings.showSlotTimes        ?? true,
-        autoStudentColors:    settings.autoStudentColors    ?? true,
-        stickyTimeEnabled:    settings.stickyTimeEnabled    ?? true,
-        minBookingIntervalDays: settings.minBookingIntervalDays ?? 0,
-        slotFreedPushEnabled: settings.slotFreedPushEnabled ?? true,
-        // ЕТАП 2 міграції картки: admin_settings читається публічно — картку звідси видаляємо,
-        // вона живе лише в закритому admin_data/paymentCard (запис нижче)
-        paymentCard:     null,
-        lockPastBookings: settings.lockPastBookings ?? false,
-        autoSlots:       settings.autoSlots       ?? false,
-        uiFog:           settings.uiFog           ?? true,
-        // Відгук у Google: посилання інструктора і після скількох проведених уроків показувати учню
-        googleReviewUrl:   settings.googleReviewUrl   ?? "",
-        googleReviewAfter: settings.googleReviewAfter ?? 5,
-        // Голосовий запис уроку: true — одразу, false — спершу картка підтвердження
-        voiceAutoBook:     settings.voiceAutoBook     ?? false,
-        // Онлайн-оплата уроків — пишемо лише якщо вже є (не затираємо, поки не завантажено)
-        ...(settings.payments ? { payments: settings.payments } : {}),
-      }).catch(dbFail("App:settingsSync"));
-      update(ref(db, 'admin_data'), { paymentCard: settings.paymentCard ?? "" }).catch(dbFail("App:paymentCard"));
+      settingsSyncTimer.current = null;
+      const was = settingsSynced.current || {};
+      const changed = Object.keys(payload).filter(k => cur[k] !== was[k]);
+      settingsSynced.current = cur;
+      const retry = keys => { if (settingsSynced.current) for (const k of keys) delete settingsSynced.current[k]; }; // не збереглось — спробуємо з наступною зміною
+      if (changed.length) update(ref(db, 'admin_settings'), Object.fromEntries(changed.map(k => [k, payload[k] ?? null])))
+        .catch(e => { retry(changed); dbFail("App:settingsSync")(e); });
+      if (card !== was.__card) update(ref(db, 'admin_data'), { paymentCard: card }).catch(e => { retry(["__card"]); dbFail("App:paymentCard")(e); });
     }, 800);
   }, [settings, adminUser, settingsLoaded]);
 

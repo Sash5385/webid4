@@ -110,19 +110,20 @@ function renderVars(body, vars={}) {
 
 // найближчий активний (не скасований, у майбутньому) запис учня — для
 // автопідстановки {дата}/{час}/{послуга}/{ціна} при ручній відправці шаблону
-async function nextBookingVars(uid) {
+async function nextBookingVars(uid, wantPast = false) {
   try {
     const snap = await get(ref(db, `bookings/${uid}`));
     const list = Object.values(snap.val() || {});
     const now = Date.now();
-    let next = null;
+    let next = null, past = null; // past — останній проведений (для прохання про відгук або коли майбутніх немає)
     for (const b of list) {
       if (!b || b.status === "cancelled" || b.cancelledBy || !b.date || !b.time) continue;
       const [h,m] = b.time.split(":").map(Number);
       const ms = new Date(`${b.date}T00:00:00`).getTime() + (h*60+m)*60000;
-      if (ms <= now) continue;
+      if (ms <= now) { if (!past || ms > past.ms) past = { ...b, ms }; continue; }
       if (!next || ms < next.ms) next = { ...b, ms };
     }
+    next = wantPast ? past : next || past;
     if (!next) return {};
     const vars = {
       "дата": new Date(`${next.date}T00:00:00`).toLocaleDateString("uk",{day:"numeric",month:"long",weekday:"short"}),
@@ -157,6 +158,7 @@ function SendModal({ tpl, onClose }) {
   const [preview,   setPreview]   = useState(tpl.body);
   const [sending,   setSending]   = useState(false);
   const [sent,      setSent]      = useState(false);
+  const [failed,    setFailed]    = useState(0);
   const ch = chOf(tpl.channel);
 
   useEffect(() => {
@@ -180,22 +182,26 @@ function SendModal({ tpl, onClose }) {
 
   const handleSend = async () => {
     if (!selected.length || sending) return;
-    setSending(true);
+    setSending(true); setFailed(0);
+    let bad = 0;
+    const fail = ctx => e => { bad++; dbFail(ctx)(e); };
     const time = new Date().toLocaleTimeString("uk",{hour:"2-digit",minute:"2-digit"});
     const ts   = Date.now();
+    const instructor = await get(ref(db, "admin_settings/profile/name")).then(s => s.val()).catch(() => null);
     await Promise.all(selected.map(async uid => {
       const student = students.find(s=>s.uid===uid);
-      const vars = { "ім'я": student?.name || "Учень", ...(await nextBookingVars(uid)) };
+      const vars = { "ім'я": student?.name || "Учень", "інструктор": instructor || "інструктор", "ТСЦ": "ТСЦ", ...(await nextBookingVars(uid, tpl.id === "t7")) };
       const text = renderVars(preview, vars);
       if (tpl.channel === "push") {
         // Лише push, без запису в чат — onTemplatePush на бекенді відправить
         // і одразу прибере тимчасовий вузол.
-        return push(ref(db,`templatePush/${uid}`),{title:tpl.title||"Повідомлення",body:text,ts}).catch(dbFail("templates:191"));
+        return push(ref(db,`templatePush/${uid}`),{title:tpl.title||"Повідомлення",body:text,ts}).catch(fail("templates:191"));
       }
-      return push(ref(db,`chats/${uid}`),{from:"admin",text,time,ts}).catch(dbFail("templates:193"))
+      return push(ref(db,`chats/${uid}`),{from:"admin",text,time,ts}).catch(fail("templates:193"))
         .then(() => update(ref(db,`chatMeta/${uid}`),{unreadForStudent:increment(1),lastMsg:text,lastTs:ts}).catch(dbFail("templates:194")));
     }));
     setSending(false);
+    if (bad) { setFailed(bad); return; }
     setSent(true);
     setTimeout(onClose, 1200);
   };
@@ -206,7 +212,7 @@ function SendModal({ tpl, onClose }) {
         <Btn variant="ghost" flex={1} onClick={onClose}>Скасувати</Btn>
         <Btn variant="primary" flex={1} disabled={selected.length===0||sending||sent}
           onClick={handleSend}>
-          {sent ? "✅ Надіслано!" : sending ? "Надсилаємо…" : `${ch.emoji} Надіслати${selected.length>0?` (${selected.length})`:""}`}
+          {failed ? `Не надіслано: ${failed}. Ще раз` : sent ? "✅ Надіслано!" : sending ? "Надсилаємо…" : `${ch.emoji} Надіслати${selected.length>0?` (${selected.length})`:""}`}
         </Btn>
       </>}>
       <div style={{fontSize:12,color:DIM,marginTop:-12,marginBottom:18}}>«{tpl.title}»</div>

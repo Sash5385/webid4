@@ -68,6 +68,40 @@ const scenarios = {
     check(await inDay(), 'після опівночі картка у своєму дні')
     await noErrors(errors, p); await p.close()
   },
+  async 'налаштування: зберігаються, стара вкладка не затирає чужі зміни'(browser) {
+    await L.seed(); const errs = []; const p = await newPage(browser, errs)
+    await login(p)
+    await L.put('admin_settings/minChangeHours', 48); await L.put('admin_settings/surcharges', [150])
+    await p.waitForTimeout(800)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'settings'))
+    await L.put('admin_settings/daysShown', 3)
+    await p.reload(); await p.waitForTimeout(2500)
+    await L.put('admin_settings/bookCutoffHours', 7); await p.waitForTimeout(500)
+    await p.locator('button[aria-label="Оплата"]').first().click(); await p.waitForTimeout(700)
+    await p.getByText('+ Додати надбавку').click({ timeout: 5000 }); await p.waitForTimeout(1800)
+    const s = await L.read('admin_settings')
+    check(JSON.stringify(s.surcharges) === '[150,100]', 'надбавку збережено: ' + JSON.stringify(s.surcharges))
+    check(s.minChangeHours === 48 && s.bookCutoffHours === 7 && s.daysShown === 3, 'зміни з іншого пристрою цілі')
+    await noErrors(errs, p); await p.close()
+  },
+  async 'учень: імʼя зберігається в анкеті, години автошколи рахуються'(browser) {
+    await L.seed(); const errs = []
+    await L.put(`users/${L.STUDENT}/profile/studentType`, 'school')
+    const old = L.dayPlus(-3)
+    await L.seedBooking(old, '10:00', 'old1'); await L.put(`bookings/${L.STUDENT}/old1/serviceType`, 'school'); await L.put(`bookings/${L.STUDENT}/old1/durationHours`, 2)
+    await L.put(`chatMeta/${L.STUDENT}`, { unreadForAdmin: 2 })
+    const p = await newPage(browser, errs)
+    await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'students')); await p.reload(); await p.waitForTimeout(2500)
+    await p.getByText('Петро Учень').first().click(); await p.waitForTimeout(900)
+    check(await p.getByText(/2\/40 год/).count() > 0, 'години автошколи: 2/40')
+    await p.getByText('Редагувати').first().click(); await p.waitForTimeout(500)
+    await p.locator('input[value="Петро Учень"]').first().fill('Петро Новий')
+    await p.getByRole('button', { name: 'Зберегти' }).first().click(); await p.waitForTimeout(1200)
+    check((await L.read(`users/${L.STUDENT}/profile/name`)) === 'Петро Новий', 'нове імʼя — в анкеті учня')
+    check(await L.readAs(L.ADMIN_UID, 'chatMeta') === 200, 'адмін читає лічильники чатів')
+    await noErrors(errs, p); await p.close()
+  },
   async 'правила БД діють для адміна'() {
     await L.seed()
     check(await L.readAs(L.ADMIN_UID, 'users') === 200, 'адмін читає список учнів')

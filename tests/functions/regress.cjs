@@ -34,6 +34,20 @@ const cancelBy = async (date, by = "admin") => {
 const titles = async (uid) => Object.values(await get(`notifications/${uid}`) || {}).map((n) => n.title);
 
 const T = {
+  async "шаблони: вимкнений мовчить, інструктор і ціна підставляються; push з картки учня"() {
+    const d = D(3), tpl = (o) => ({ id: "t", channel: "chat", active: true, body: "{ім'я}: {послуга} {ціна}, {інструктор}", ...o });
+    const run = async (active) => {
+      await seed({ admin_settings: { profile: { name: "Ольга" } }, admin_data: { services: SVC, templates: [tpl({ trigger: "auto_cancel", active })] } });
+      const b = { date: d, time: "10:00", durationHours: 1, status: "confirmed", studentName: "A", serviceName: "Місто", price: 700 };
+      await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: "admin" }, { uid: "a", bookingId: "b1" }));
+      return [Object.values(await get("chats/a") || {}).map((m) => m.text), await titles("a")];
+    };
+    assert.deepEqual(await run(true), [["A: Місто 700, Ольга"], []]);
+    assert.deepEqual(await run(false), [[], []]);
+    await db.ref("adminPush/p1").set({ uid: "a", title: "Привіт", body: "Текст" });
+    await F.onAdminPush.run({ params: { pushId: "p1" }, data: { val: () => ({ uid: "a", title: "Привіт", body: "Текст" }) } });
+    assert.deepEqual(await titles("a"), ["Привіт"]); assert.equal(await get("adminPush"), null);
+  },
   async "черга: минулий урок нікого не записує"() {
     await seed({ queue: { [`${D(-1)}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [D(-1)]: { slot1000: slot() } } });
     await cancelBy(D(-1));

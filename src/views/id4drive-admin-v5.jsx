@@ -2015,7 +2015,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     if (action === "noshow")  { setBookings(bs=>bs.map(x=>x.id===b.id?{...x,status:"noshow"}:x)); return; }
     if (action === "delete")  setBookings(bs=>bs.filter(x=>x.id!==b.id));
     if (action === "repeat")  setBookings(bs=>[...bs,{...b, id:`b-${Date.now()}`, day:b.day+7, status:"confirmed"}]);
-    if (action === "chat")     { navTo?.("chats"); return; }
+    if (action === "chat")     { window.__openChatUid = b.userId; navTo?.("chats"); return; }
     if (action === "call")     window.location.href=`tel:${b.phone}`;
     if (action === "sms")      window.location.href=`sms:${b.phone}`;
     if (action === "viber")    window.open(`viber://chat?number=%2B${b.phone.replace(/\D/g,"")}`,"_blank");

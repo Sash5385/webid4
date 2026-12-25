@@ -431,6 +431,15 @@ function renderTemplateBody(body, vars = {}) {
   });
 }
 
+// Послуга й ціна уроку для шаблонів
+const lessonVars = (b) => ({ "послуга": b.serviceName || b.service || "Урок водіння", "ціна": String(b.manualPrice ?? b.price ?? "") });
+
+// Спільні змінні шаблонів: інструктор — з профілю в налаштуваннях
+async function templateVars(vars = {}) {
+  const name = (await db.ref("admin_settings/profile/name").get().catch(() => null))?.val();
+  return { "інструктор": name || "інструктор", "ТСЦ": "ТСЦ", ...vars };
+}
+
 // Хелпер: для auto_reminder — 24г чи 2г "кошик" шаблону за полем reminderHours
 // (без поля — типово вважаємо шаблон "за 24 год", як і було раніше)
 function matchesReminderBucket(tpl, targetHours) {
@@ -453,11 +462,13 @@ async function sendActiveTemplates(uid, triggerId, vars = {}, filterFn = null, p
   if (!Array.isArray(list)) return false;
   let matches = list.filter(t => t && t.trigger === triggerId && t.active && (t.body || "").trim());
   if (filterFn) matches = matches.filter(filterFn);
-  if (!matches.length) return false;
+  // Шаблон події є, але вимкнений — інструктор не хоче цього повідомлення (стандартний текст теж не шлемо)
+  if (!matches.length) return list.some((t) => t && t.trigger === triggerId && !t.active && (!filterFn || filterFn(t))) ? "off" : false;
 
+  const all = await templateVars(vars);
   let delivered = false;
   for (const tpl of matches) {
-    const text = renderTemplateBody(tpl.body, vars);
+    const text = renderTemplateBody(tpl.body, all);
     const time = new Date().toLocaleTimeString("uk", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
     const ts = Date.now();
     // channel:"push" — шаблон налаштований як лише сповіщення, без запису в чат.
@@ -486,7 +497,7 @@ async function getActiveTemplateText(triggerId, vars = {}) {
   if (!Array.isArray(list)) return null;
   const tpl = list.find(t => t && t.trigger === triggerId && t.active && (t.body || "").trim());
   if (!tpl) return null;
-  return { title: tpl.title || "Повідомлення", body: renderTemplateBody(tpl.body, vars) };
+  return { title: tpl.title || "Повідомлення", body: renderTemplateBody(tpl.body, await templateVars(vars)) };
 }
 
 // Діапазон запису в хвилинах від півночі (або null, якщо даних замало)
@@ -775,7 +786,7 @@ exports.onBookingChanged = onValueWritten(
       console.log(`onBookingChanged: admin cancelled uid=${uid}`);
       const slotUpd = await dropForeignSlots(await buildSlotUpdates(before, true), uid);
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
-      const cancelVars = { "ім'я": name, "дата": date, "час": time };
+      const cancelVars = { "ім'я": name, "дата": date, "час": time, ...lessonVars(before) };
       // Бронь з FindDrive: клієнта сповіщає FindDrive (id4BookingEvent), а не чат/push гостя
       // «Повідомлення про скасування» вимкнено в Налаштуваннях — учню не пишемо
       const cancelNoticeOff = (await db.ref("admin_settings/autoCancel/enabled").get()).val() === false;
@@ -1436,6 +1447,19 @@ exports.onInstructorMessage = onValueCreated(
   }
 );
 
+// Повідомлення учню з його картки в адмінці (кнопка 📢): push + запис у «Сповіщеннях» учня
+exports.onAdminPush = onValueCreated(
+  { ref: "adminPush/{pushId}", region: "europe-west1" },
+  async (event) => {
+    const req = event.data.val() || {};
+    if (req.uid && req.body) {
+      await pushStudent(req.uid, req.title || "Повідомлення", req.body, {}).catch(() => false);
+      await saveNotification(req.uid, req.title || "Повідомлення", req.body, "template").catch(() => {});
+    }
+    await db.ref(`adminPush/${event.params.pushId}`).remove().catch(() => {});
+  }
+);
+
 // Ручна відправка шаблону з каналом "push" (вкладка "Шаблони") — учень
 // отримує лише push-сповіщення, без запису повідомлення в чат. Клієнт
 // пише в цей тимчасовий вузол, функція шле push і одразу прибирає запис.
@@ -1525,7 +1549,7 @@ exports.sendLessonReminders = onSchedule(
           day: "numeric", month: "long", weekday: "short",
         });
 
-        const reminderVars = { "ім'я": b.studentName || "Учень", "дата": dateFmt, "час": b.time };
+        const reminderVars = { "ім'я": b.studentName || "Учень", "дата": dateFmt, "час": b.time, ...lessonVars(b) };
         // Тап по нагадуванню відкриває запис із кнопкою «Підтверджую» (клієнт: BookingsTab, ?confirm=)
         const confirmUrl = `https://id4drive.pro/cabinet/bookings?confirm=${encodeURIComponent(bookingId)}`;
 
