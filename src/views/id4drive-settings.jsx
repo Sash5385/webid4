@@ -554,6 +554,21 @@ select{color-scheme:${isKava?"light":"dark"}}
     } catch (e) { showToast("Не вдалося завантажити: " + (e?.message || e), "err"); }
     setBackupBusy("");
   };
+  // ── зведення плавності тренажера: звіти «[Тренажер] Повільно: …» з журналу, згруповані за пристроєм ──
+  const trainerPerf = (() => {
+    const by = {};
+    for (const e of errorLog) {
+      const m = /^\[Тренажер\] Повільно: ~(\d+) кадрів\/с, довгих кадрів ~(\d+)%, якість ([^,]+), (.+?)(?: · фізика ([\d.]+) мс, малювання ([\d.]+) мс, решта ([\d.]+) мс(?:, відеокарта ([\d.]+|—)(?: мс)?)?)?(?: · авто: Низька)?$/.exec(e.message || "");
+      if (!m) continue;
+      const d = by[m[4]] || (by[m[4]] = { device: m[4], n: 0, fps: 0, long: 0, q: new Set(), gpu: [], cpu: [], last: 0 });
+      const k = e.count || 1;
+      d.n += k; d.fps += +m[1] * k; d.long += +m[2] * k; d.q.add(m[3]); d.last = Math.max(d.last, e.last || 0);
+      if (m[5]) d.cpu.push(+m[5] + +m[6] + +m[7]);
+      if (m[8] && m[8] !== "—") d.gpu.push(+m[8]);
+    }
+    const avg = a => a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : "—";
+    return Object.values(by).map(d => ({ ...d, fps: Math.round(d.fps / d.n), long: Math.round(d.long / d.n), q: [...d.q].join(", "), cpu: avg(d.cpu), gpu: avg(d.gpu) })).sort((a, b) => b.n - a.n);
+  })();
   const copyErrorsReport = async () => {
     const text = errorLog.slice(0, 20).map((e, i) =>
       `#${i + 1} [${e.app === "client" ? "учень" : "адмінка"}] ×${e.count || 1} ${e.message}\n  версія: ${e.version || "?"} · сторінка: ${e.url || "?"} · востаннє: ${new Date(e.last).toLocaleString("uk-UA")}\n  браузер: ${e.ua || "?"}${e.stack ? `\n  stack:\n${String(e.stack).split("\n").slice(0, 8).map(l => "    " + l).join("\n")}` : ""}`
@@ -1138,6 +1153,25 @@ select{color-scheme:${isKava?"light":"dark"}}
               </div>
             )}
           </div>
+          {trainerPerf.length > 0 && (
+            <>
+              <div style={{fontSize:12,fontWeight:800,color:DIM,margin:"14px 2px 6px"}}>Плавність тренажера</div>
+              <div data-testid="trainer-perf" style={{padding:"10px 12px",borderRadius:RAD.sm,marginBottom:6,background:SURF_LO,boxShadow:SI }}>
+                <div style={{fontSize:11,color:DIM,marginBottom:8}}>Пристрої, де тренажер працював повільно (менше 30 кадрів/с або багато довгих кадрів). Процесор — фізика + малювання + решта на кадр; відеокарта «—» — пристрій не дає заміру (iPhone).</div>
+                {trainerPerf.map(d => (
+                  <div key={d.device} style={{borderTop:`1px solid ${SURFACE}`,padding:"6px 0"}}>
+                    <div style={{display:"flex",justifyContent:"space-between",gap:8}}>
+                      <div style={{minWidth:0,fontSize:13,fontWeight:800,color:TEXT,wordBreak:"break-word"}}>{d.device}</div>
+                      <div style={{fontSize:11,fontWeight:800,color:DIM,flexShrink:0}}>×{d.n}</div>
+                    </div>
+                    <div style={{fontSize:11,color:DIM,marginTop:2}}>
+                      <b style={{color:d.fps < 20 ? RED : TEXT}}>~{d.fps} кадрів/с</b> · довгих {d.long}% · процесор {d.cpu} мс · відеокарта {d.gpu}{d.gpu !== "—" ? " мс" : ""} · {d.q}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
           <div style={{fontSize:12,fontWeight:800,color:DIM,margin:"14px 2px 6px"}}>Журнал помилок</div>
           {showHint && <Info color={RED} title="Помилки" text="Необроблені помилки з адмінки та застосунку учня. Однакові помилки групуються (×N). Журнал зберігається 14 днів."/>}
           {errorLog.length === 0 ? (
