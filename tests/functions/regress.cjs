@@ -84,6 +84,27 @@ const T = {
     assert.equal(await get("bookings/q"), null);
     const e = await get(`queue/${key}/entries`); assert.deepEqual([e.q.status, e.r.status], ["offered", "waiting"]);
   },
+  async "VIP за 48 год: розблоковано, сповіщення — через чергу «Звільнився слот»; заблокованим не шлемо; старі сповіщення прибираються"() {
+    const at = kyiv(Date.now() + 24 * 3600e3), id = `slot${at.time.replace(":", "")}`;
+    const run = async (o = {}) => { await seed({ timeslots: { [at.date]: { [id]: { time: at.time, available: true, vipOnly: true } } }, ...o }); await F.unlockVipSlots.run({}); };
+    await run(); assert.equal(await get(`timeslots/${at.date}/${id}/vipOnly`), false);
+    assert.equal((await get(`slotFreedQueue/${at.date}_${at.time}`)).time, at.time);
+    await run({ admin_settings: { slotFreedPushEnabled: false } });
+    assert.equal(await get(`timeslots/${at.date}/${id}/vipOnly`), false); assert.equal(await get("slotFreedQueue"), null);
+    // Розсилка: заблокованому учню — нічого
+    const h = Number(new Date().toLocaleString("uk", { timeZone: "Europe/Kyiv", hour: "2-digit", hour12: false }));
+    if (h >= 6 && h < 23) {
+      const m = admin.messaging(), real = m.send; m.send = async () => "ok"; // без справжнього FCM
+      try {
+        await seed({ timeslots: { [at.date]: { [id]: { time: at.time, available: true } } }, slotFreedQueue: { k: { date: at.date, time: at.time, sendAfter: 1 } },
+          studentTokens: { a: { d: "t" }, b: { d: "t" } }, users: { a: { fcmTokens: { d: "t" } }, b: { blocked: true, fcmTokens: { d: "t" } } } });
+        await F.flushSlotFreedQueue.run({});
+        assert.equal((await titles("a")).length, 1); assert.deepEqual(await titles("b"), []);
+      } finally { m.send = real; }
+    }
+    await seed({ notifications: { a: { o: { ts: Date.now() - 61 * 864e5 }, n: { ts: Date.now() } } } }); await F.cleanupErrorLog.run({});
+    assert.deepEqual(Object.keys(await get("notifications/a")), ["n"]);
+  },
   async "черга: минулий урок нікого не записує"() {
     await seed({ queue: { [`${D(-1)}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [D(-1)]: { slot1000: slot() } } });
     await cancelBy(D(-1));
