@@ -215,7 +215,7 @@ const S = {
   'set.queue.bc':     { uk:'Розсилка',                       en:'Broadcast'              },
   'set.queue.bc_h':   { uk:'Розсилка всім — хто перший підтвердить, той записаний', en:'Sent to all — first to confirm gets booked' },
   'set.queue.manual': { uk:'Вручну',                          en:'Manual'                 },
-  'set.queue.manual_h':{ uk:'Інструктор сам обирає кого запросити', en:'Instructor chooses who to invite' },
+  'set.queue.manual_h':{ uk:'Ви самі обираєте, кого запросити. Якщо увімкнено «Пропозицію з черги», звільнений час усе одно пропонується наступному', en:'You choose who to invite. If queue offers are on, freed time is still offered to the next person' },
 
   'set.sticky.title': { uk:'Вільні слоти поряд із записом', en:'Free slots near booking' },
   'set.sticky.info_t':{ uk:'Як це працює', en:'How it works' },

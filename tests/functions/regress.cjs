@@ -48,6 +48,30 @@ const T = {
     await F.onAdminPush.run({ params: { pushId: "p1" }, data: { val: () => ({ uid: "a", title: "Привіт", body: "Текст" }) } });
     assert.deepEqual(await titles("a"), ["Привіт"]); assert.equal(await get("adminPush"), null);
   },
+  async "перенесення: скасували за хвилину — «перенесено» не шлемо; «перенесення» без нового запису не звільняє мовчки"() {
+    const d = D(3), b = { date: d, time: "10:00", durationHours: 1, status: "confirmed", studentName: "A" };
+    const e = (x, y) => F.onBookingChanged.run(ev(x, y, { uid: "a", bookingId: "b" }));
+    const flush = async () => { if (await get("rescheduleQueue/a/b")) await db.ref("rescheduleQueue/a/b/sendAfter").set(1); await F.flushRescheduleQueue.run({}); };
+    await seed({ bookings: { a: { b: { ...b, status: "cancelled" } } }, timeslots: { [d]: { slot1000: slot(), slot1200: { time: "12:00", available: true } } } });
+    await e(b, { ...b, time: "12:00" }); await flush();
+    assert.equal((await titles("a")).some((t) => /перенесено/.test(t)), false); assert.equal(await get("rescheduleQueue"), null);
+    // два переноси поспіль: «було» — з першого; повернули назад — тиша
+    await seed({ bookings: { a: { b: { ...b, time: "14:00" } } }, timeslots: { [d]: { slot1000: slot() } } });
+    await e(b, { ...b, time: "12:00" }); await e({ ...b, time: "12:00" }, { ...b, time: "14:00" });
+    assert.match((await get("rescheduleQueue/a/b")).body, /о 14:00 \(було .* о 10:00\)/);
+    await e({ ...b, time: "14:00" }, b); assert.equal(await get("rescheduleQueue"), null);
+  },
+  async "журнал помилок: загальний ліміт; прибирання службових позначок"() {
+    await seed({});
+    const send = (i) => new Promise((ok) => { const res = { status(c) { res.c = c; return res; }, json() { ok(res.c); }, setHeader() {}, getHeader() {}, on() {}, end() { ok(res.c); } };
+      F.reportError({ method: "POST", body: { message: "m" + i }, headers: { "x-forwarded-for": `10.0.${i}.1` }, get: () => "", ip: "1" }, res); });
+    const codes = []; for (let i = 0; i < 103; i++) codes.push(await send(i));
+    assert.equal(codes[0], 200); assert.equal(codes.filter((c) => c === 429).length, 3);
+    await seed({ push_tasks: { o: { createdAt: 1 }, n: { createdAt: Date.now() } }, sentReminders: { a: { old: { h: true }, gone: { h: true }, now: { h: true } } },
+      bookings: { a: { old: { date: D(-60) }, now: { date: D(1) } } } });
+    await F.cleanupErrorLog.run({});
+    assert.deepEqual(Object.keys(await get("push_tasks")), ["n"]); assert.deepEqual(Object.keys(await get("sentReminders/a")), ["now"]);
+  },
   async "черга: минулий урок нікого не записує"() {
     await seed({ queue: { [`${D(-1)}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [D(-1)]: { slot1000: slot() } } });
     await cancelBy(D(-1));
@@ -314,6 +338,19 @@ const T = {
         assert.equal(await hook("i9"), 200); assert.equal(await get("bookings/a/n/payment/status"), "refund_requested"); // чужа (подвійна) оплата
         assert.equal(await hook("i1"), 200); assert.equal(await get("bookings/a/n/payment/status"), "refunded");
       } finally { global.fetch = realFetch; }
+    },
+  } : {}),
+  ...(F.processLessonPayments ? {
+    async "оплата: банк ще обробляє — урок не скасовуємо; пакет уже повернуто — повідомляємо, а не «повернуто в пакет»"() {
+      const at = kyiv(Date.now() + 10 * 3600e3), old = Date.now() - 5 * 864e5;
+      const b = { ...at, durationHours: 1, price: 700, status: "confirmed", createdAt: old, studentName: "A" };
+      const run = async (o) => { await seed({ activeStudents: { a: true }, admin_settings: { payments: { mode: "required", enabledAt: 1 } }, ...o }); await F.processLessonPayments.run({}); return get("bookings/a/b"); };
+      const pay = (o) => ({ status: "awaiting", invoiceId: "i", notifiedAt: old, remindedAt: old, bankStatus: "processing", ...o });
+      assert.equal((await run({ bookings: { a: { b: { ...b, payment: pay({ bankModifiedAt: Date.now() }) } } } })).status, "confirmed");
+      assert.equal((await run({ bookings: { a: { b: { ...b, payment: pay({ bankModifiedAt: old }) } } } })).status, "cancelled");
+      const r = await run({ lessonPackages: { a: { p: { hours: 10, hoursLeft: 0, status: "refunded", uses: { b: 1 }, useValues: { b: 700 } } } },
+        bookings: { a: { b: { ...b, status: "cancelled", cancelledBy: "admin", payment: { status: "paid", method: "package", packageId: "p", packageHours: 1 } } } } });
+      assert.equal(r.payment.status, "paid"); assert.equal(r.payment.packageClosed, true); assert.equal(r.payment.packageOwed, 700);
     },
   } : {}),
   ...(hasCal ? {

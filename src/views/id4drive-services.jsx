@@ -217,7 +217,7 @@ function DeleteConfirm({ svc, onConfirm, onArchive, onClose }) {
       <div style={{textAlign:"center",marginBottom:20}}>
         <div style={{fontSize:32,marginBottom:8}}>⚠️</div>
         <div style={{fontSize:16,fontWeight:800,color:TEXT,marginBottom:6}}>Видалити «{svc.name}»?</div>
-        <div style={{fontSize:13,color:DIM}}>Послуга має {svc.lessons} проведених уроків. Вибери дію:</div>
+        <div style={{fontSize:13,color:DIM}}>Вибери дію:</div>
       </div>
       <div style={{display:"flex",flexDirection:"column",gap:10}}>
         <button onClick={()=>{onArchive(svc.id);onClose();}} style={{
@@ -352,7 +352,7 @@ function ServiceRow({ svc, onEdit, onToggle, onDelete, dragHandleProps, isDraggi
       </div>
 
       <div style={{position:"relative",zIndex:2,display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:6}}>
-        <div style={{fontSize:10.5,color:"rgba(255,255,255,0.85)",fontWeight:700}}>{fmtDur(svc.duration)} · {svc.lessons} уроків</div>
+        <div style={{fontSize:10.5,color:"rgba(255,255,255,0.85)",fontWeight:700}}>{fmtDur(svc.duration)}</div>
         <div onClick={stop}><Toggle on={svc.active&&!svc.archived} onChange={v=>onToggle(svc.id,v)}/></div>
       </div>
 
@@ -370,7 +370,7 @@ function ServiceRow({ svc, onEdit, onToggle, onDelete, dragHandleProps, isDraggi
 }
 
 // ─── DRAG REORDER ────────────────────────────────────────────────
-function useDragReorder(items, setItems) {
+function useDragReorder(onMove) {
   const dragIdx = useRef(null);
   const overIdx = useRef(null);
   const getHandlers = idx => ({
@@ -385,7 +385,7 @@ function useDragReorder(items, setItems) {
           const fromIdx = dragIdx.current;
           overIdx.current = newIdx;
           dragIdx.current = newIdx;
-          setItems(prev=>{const arr=[...prev];const[moved]=arr.splice(fromIdx,1);arr.splice(newIdx,0,moved);return arr;});
+          onMove(fromIdx,newIdx);
         }
       }
     },
@@ -415,7 +415,6 @@ export default function ServicesView() {
   const [deleteSvc,    setDeleteSvc]    = useState(null);
   const saveTimer = useRef(null);
   const dirtyRef = useRef(false); // true щойно юзер щось поміняв — щоб пізній get() не затер це старими даними
-  const { getHandlers } = useDragReorder(services, setServices);
 
   useEffect(() => {
     get(ref(db,'admin_data/services')).then(snap=>{const d=snap.val();if(!dirtyRef.current && Array.isArray(d))setServices(d);setLoaded(true);}).catch(()=>setLoaded(true));
@@ -430,6 +429,13 @@ export default function ServicesView() {
   const active   = services.filter(s=>!s.archived);
   const archived = services.filter(s=>s.archived);
   const shown    = showArchived ? services : active;
+  // Індекси — зі списку на екрані: архівні приховані, тож у повному списку місця інші
+  const { getHandlers } = useDragReorder((from,to) => {
+    const a = shown[from]?.id, b = shown[to]?.id;
+    if (!a || !b || a === b) return;
+    dirtyRef.current = true;
+    setServices(ss=>{const arr=[...ss];const i=arr.findIndex(s=>s.id===a),j=arr.findIndex(s=>s.id===b);if(i<0||j<0)return ss;const[m]=arr.splice(i,1);arr.splice(j,0,m);return arr;});
+  });
 
   const onToggle  = (id,val) => { dirtyRef.current = true; setServices(ss=>ss.map(s=>s.id===id?{...s,active:val,archived:false}:s)); };
   const onSave    = form => { dirtyRef.current = true; setServices(ss=>{const idx=ss.findIndex(s=>s.id===form.id);if(idx>=0){const n=[...ss];n[idx]=form;return n;}return[...ss,form];}); setEditSvc(null); };

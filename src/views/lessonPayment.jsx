@@ -15,6 +15,7 @@ const STATUS = {
   refund_requested: { label: "Повернення в обробці", tone: "BLUE"  },
   refunded:         { label: "Кошти повернено",     tone: "BLUE"  },
   transferred:      { label: "Оплату перенесено",   tone: "BLUE"  },
+  settled: { label: "Розраховано з учнем", tone: "BLUE" },
   returned_to_package: { label: "Години повернено в пакет", tone: "BLUE" },
 };
 
@@ -50,6 +51,18 @@ function RefundButton({ uid, bookingId, amount }) {
       }}>{stage === 1 ? `Так, повернути ${amount || ""} ₴` : stage === 2 ? "Надсилаю…" : "Повернути кошти"}</button>
       {stage === 1 && <button onClick={() => setStage(0)} style={{ fontSize: 11, padding: "6px 8px", border: "none", background: "none", color: DIM, cursor: "pointer", fontFamily: "inherit" }}>Ні</button>}
       {err && <span style={{ fontSize: 11, color: RED }}>{err}</span>}
+    </div>
+  );
+}
+
+// Пакет уже повернуто грошима, а урок з нього скасовано пізніше: гроші за урок інструктор віддає сам
+function SettledButton({ uid, bookingId, owed }) {
+  const { GREEN, DIM } = useContext(ThemeContext);
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div style={{ color: DIM, marginBottom: 6 }}>Пакет уже повернуто грошима — віддайте учню вартість цього уроку{owed ? `: ${owed} ₴` : ""}</div>
+      <button onClick={() => update(ref(db, `bookings/${uid}/${bookingId}/payment`), { status: "settled", settledAt: Date.now() }).catch(dbFail("lessonPayment:settled"))}
+        style={{ fontSize: 11, fontWeight: 800, padding: "6px 10px", borderRadius: RAD.xs, border: "none", cursor: "pointer", fontFamily: "inherit", color: GREEN, background: `${GREEN}1f` }}>Розраховано</button>
     </div>
   );
 }
@@ -152,7 +165,9 @@ export function PaidCancelledList() {
           {b.cancelledBy === "student" && b.payment.status === "paid" && <div style={{ color: DIM }}>Учень скасував пізно — повернення лише після твого підтвердження</div>}
           {b.payment.status === "refund_requested"
             ? <div style={{ color: DIM }}>Повернення в обробці</div>
-            : b.payment.method === "package"
+            : b.payment.packageClosed
+              ? <SettledButton uid={uid} bookingId={id} owed={b.payment.packageOwed}/>
+              : b.payment.method === "package"
               ? <ReturnHoursButton uid={uid} bookingId={id} b={b}/>
               : <RefundButton uid={uid} bookingId={id} amount={b.payment.paidAmount}/>}
         </div>

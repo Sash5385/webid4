@@ -2094,7 +2094,26 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
     && x.startMin != null && (x.date || absDayToDateStr(x.day)) === dateStr);
   const lessonAt = (dateStr, startMin, durMin) => lessonsOn(dateStr).find(x => startMin < x.startMin + x.durMin && startMin + durMin > x.startMin);
   const unblockPersonalSlots = (dateStr, startMin, durMin) => {
-    return restoreSlotRange(dateStr, startMin, durMin, { personal: null }, lessonsOn(dateStr).map(x => [x.startMin, x.startMin + x.durMin])).catch(dbFail("admin-v5:2021"));
+    const free = async () => {
+      await restoreSlotRange(dateStr, startMin, durMin, { personal: null }, lessonsOn(dateStr).map(x => [x.startMin, x.startMin + x.durMin]));
+      // Подія не на :00/:30 (напр. 14:15) закривала і слот, що почався раніше (14:00), — відкриваємо і його,
+      // якщо він не закритий вручну, не чийсь і його не накриває інший запис чи подія
+      const step = settings.snapMin || 30;
+      const day = (await get(ref(db, `timeslots/${dateStr}`))).val() || {};
+      const others = (bookingsRef.current || []).filter(x => x.status !== "cancelled" && x.type !== "vip-slot" && x.startMin != null
+        && (x.date || absDayToDateStr(x.day)) === dateStr && !(x.type === "personal" && x.startMin === startMin && x.durMin === durMin));
+      const upd = {};
+      for (const [id, s] of Object.entries(day)) {
+        const m = /^slot(\d{2})(\d{2})$/.exec(id);
+        if (!m || !s || s.available !== false || s.phantom || s.adminBlocked || s.bookedBy) continue;
+        const at = Number(m[1]) * 60 + Number(m[2]);
+        if (at >= startMin || at + step <= startMin) continue;
+        if (others.some(x => x.startMin < at + step && x.startMin + x.durMin > at)) continue;
+        upd[`timeslots/${dateStr}/${id}/available`] = true;
+      }
+      if (Object.keys(upd).length) await update(ref(db, "/"), upd);
+    };
+    return free().catch(dbFail("admin-v5:2021"));
   };
 
   // Відміна останньої дії: перенос (повертаємо на старе місце) або скасування запису (відновлюємо)
@@ -3016,9 +3035,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                             // ефект, що й тап деінде на вільному слоті. РАНІШЕ закривало слот
                             // (червоний) від БУДЬ-ЯКОГО відпускання пальця — навіть після свайпу,
                             // що почався на цій ручці (а вона займає майже всю ширину слота).
-                            // Тепер: лише чистий тап (без руху/скролу) і лише подвійний.
+                            // Тепер: лише чистий тап (без руху/скролу) і лише подвійний — «приватний», як і по тілу слота.
                             if (rp && !slotGestureMoved(e) && isDoubleTapOnSlot(`${dateStrCol}_${time}`)) {
-                              toggleSlotFree(dateStrCol, time, slot);
+                              navigator.vibrate?.(15);
+                              applySlotOption(dateStrCol, time, "private");
                             }
                           }
                         }}
@@ -4131,6 +4151,9 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 {[-60,-30,0,30,60].map(delta=>{
                   const _cm = _soStartMin + delta;
                   if (_cm < 0 || _cm > 23*60+59) return null;
+                  // Час, зайнятий уроком чи подією, — не «вільний слот»: дії нижче зачепили б чужий запис
+                  if (delta !== 0 && (bookingsRef.current || []).some(x => x.status !== "cancelled" && x.type !== "vip-slot" && x.startMin != null
+                    && (x.date || absDayToDateStr(x.day)) === _so.dateStr && x.startMin <= _cm && x.startMin + x.durMin > _cm)) return null;
                   const _isActive = _cm === _soSelMin;
                   return (
                     <button key={delta} onClick={()=>setSlotOptions(prev=>({...prev, selectedMin:_cm}))} style={{

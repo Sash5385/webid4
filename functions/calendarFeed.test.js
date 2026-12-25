@@ -51,3 +51,7 @@ test("токен і шлях", () => {
   assert.equal(tokenFromPath("/cal/../x.ics"), null);
   assert.equal(tokenFromPath("/cal/short.ics"), null);
 });
+
+test("тривалість у хвилинах (durMin) важливіша за години", () => {
+  assert.match(build([bk({ date: "2099-01-01", time: "10:00", durationHours: undefined, durMin: 120 })], { now: NOW }), /DTEND;[^\r]*T120000/);
+});

@@ -732,6 +732,10 @@ exports.onBookingChanged = onValueWritten(
       const busy = Object.entries(mine)
         .filter(([id, x]) => id !== bookingId && x && x.status !== "cancelled" && x.date === before.date)
         .map(([, x]) => bookingRange(x)).filter(Boolean);
+      // «Перенесення» без нового запису — насправді скасування: адмін має про нього знати
+      if (!Object.values(mine).some((x) => x && [bookingId, `${before.date} ${before.time}`].includes(x.rescheduledFrom))) {
+        await pushAdmin("❌ Урок скасовано", `${name} · ${date} о ${time}`, { url: adminLink() }).catch(() => {});
+      }
       for (const key of Object.keys(slotUpd)) {
         const m = /\/slot(\d{2})(\d{2})(\/|$)/.exec(key);
         if (!m) continue;
@@ -833,12 +837,21 @@ exports.onBookingChanged = onValueWritten(
       if (after.studentConfirmed) await db.ref(`bookings/${uid}/${bookingId}/studentConfirmed`).remove().catch(() => {});
       // Нагадування теж було про старий час — на новий мають прийти знову
       await db.ref(`sentReminders/${uid}/${bookingId}`).remove().catch(() => {});
-      const oldDate = before.date || "—";
-      const oldTime = before.time || "—";
+      // Кілька переносів поспіль до відправки пуша: «було» — з ПЕРШОГО (учень знає саме той час),
+      // а якщо урок повернули на початковий час — пуш скасовуємо.
+      const qRef = db.ref(`rescheduleQueue/${uid}/${bookingId}`);
+      const queued = (await qRef.get().catch(() => null))?.val() || null;
+      const oldDate = queued?.fromDate || before.date || "—";
+      const oldTime = queued?.fromTime || before.time || "—";
+      if (oldDate === date && oldTime === time) {
+        console.log(`onBookingChanged: reschedule reverted uid=${uid} bookingId=${bookingId} — notif dropped`);
+        await qRef.remove().catch(() => {});
+        return;
+      }
       const body = `Новий час: ${date} о ${time} (було ${oldDate} о ${oldTime})`;
       console.log(`onBookingChanged: rescheduled uid=${uid} bookingId=${bookingId} — queuing notif`);
-      await db.ref(`rescheduleQueue/${uid}/${bookingId}`).set({
-        uid, body, sendAfter: Date.now() + 60000,
+      await qRef.set({
+        uid, body, fromDate: oldDate, fromTime: oldTime, sendAfter: Date.now() + 60000,
       }).catch(() => {});
       return;
     }
@@ -1046,7 +1059,7 @@ async function mergeStubInto(uid, oldKey) {
   [
     "discount", "customPrice", "notes", "hours", "hoursOffset",
     "isVip", "noIntervalLimit", "blocked", "badges",
-    "maneuverCounts", "maneuverSuccessCounts", "createdAt",
+    "maneuverCounts", "maneuverSuccessCounts", "createdAt", "slotColor", "payRequired", "payRequiredAt",
   ].forEach((f) => { if (old[f] !== undefined) patch[`users/${uid}/${f}`] = old[f]; });
   patch[`users/${oldKey}`] = null;
   patch[`users/${uid}/profile/inviteToken`] = null;
@@ -1399,6 +1412,9 @@ exports.flushRescheduleQueue = onSchedule(
       });
     });
     await Promise.all(tasks.map(async ({ uid, bookingId, body }) => {
+      // Перенесли й одразу скасували — учень уже отримав «скасовано», «перенесено» лише заплутає
+      const st = (await db.ref(`bookings/${uid}/${bookingId}/status`).get()).val();
+      if (!st || st === "cancelled") { await db.ref(`rescheduleQueue/${uid}/${bookingId}`).remove(); return; }
       await pushStudent(uid, "🔄 Урок перенесено", body, { url: "https://id4drive.pro/cabinet/bookings" });
       await saveNotification(uid, "🔄 Урок перенесено", body, "booking_rescheduled");
       await db.ref(`rescheduleQueue/${uid}/${bookingId}`).remove();
@@ -2039,6 +2055,15 @@ exports.reportError = onRequest({ region: "europe-west1", cors: true }, async (r
       return c;
     });
     if (!rate.committed) { res.status(429).json({ ok: false }); return; }
+    // Адресу в X-Forwarded-For можна підробити — тому ще й загальна межа на всіх
+    const total = await db.ref("system/errorRate/_all").transaction(cur => {
+      const c = cur || { w: now, n: 0 };
+      if (now - c.w > 60000) { c.w = now; c.n = 0; }
+      if (c.n >= 100) return;
+      c.n += 1;
+      return c;
+    });
+    if (!total.committed) { res.status(429).json({ ok: false }); return; }
     const fp = crypto.createHash("sha1").update(`${app}|${message}|${stack.split("\n").slice(0, 2).join("|")}`).digest("hex").slice(0, 16);
     await db.ref(`system/errorLog/${fp}`).transaction(cur => (
       cur
@@ -2158,6 +2183,14 @@ exports.cleanupErrorLog = onSchedule({ schedule: "every 24 hours", region: "euro
   for (const [k, v] of Object.entries(log)) if (!v || (v.last || 0) < now - 14 * 86400000) upd[`system/errorLog/${k}`] = null;
   const rate = (await db.ref("system/errorRate").get()).val() || {};
   for (const [k, v] of Object.entries(rate)) if (!v || (v.w || 0) < now - 3600000) upd[`system/errorRate/${k}`] = null;
+  // Службові позначки: виконані розсилки старші 30 діб і «нагадування надіслано» для давно минулих або видалених уроків
+  const tasks = (await db.ref("push_tasks").get()).val() || {};
+  for (const [k, v] of Object.entries(tasks)) if (!v || (v.createdAt || 0) < now - 30 * 86400000) upd[`push_tasks/${k}`] = null;
+  const old = new Date(now - 30 * 86400000).toISOString().slice(0, 10);
+  for (const [uid, list] of Object.entries((await db.ref("sentReminders").get()).val() || {})) {
+    const bks = (await db.ref(`bookings/${uid}`).get()).val() || {};
+    for (const id of Object.keys(list || {})) if (!bks[id] || (bks[id].date || "") < old) upd[`sentReminders/${uid}/${id}`] = null;
+  }
   if (Object.keys(upd).length) await db.ref().update(upd);
 });
 
@@ -2384,7 +2417,16 @@ async function payFromPackage(uid, bookingId, b) {
 // Повернути години в пакет (урок, оплачений пакетом, скасовано)
 async function returnPackageHours(uid, bookingId, b) {
   const pkgId = b.payment?.packageId;
-  if (!pkgId) return;
+  if (!pkgId || b.payment.packageClosed) return;
+  // Пакет уже повернуто грошима: вартість цього уроку тоді утримано, а години повертати нікуди — вирішує інструктор
+  const closed = (await db.ref(`lessonPackages/${uid}/${pkgId}`).get()).val();
+  if (closed && closed.status !== "active") {
+    const useId = [bookingId, b.payment.transferredFrom].find((id) => id && closed.uses?.[id] != null);
+    const owed = Math.round(Number(closed.useValues?.[useId]) || 0);
+    await db.ref(`bookings/${uid}/${bookingId}/payment`).update({ packageClosed: true, packageOwed: owed });
+    await pushAdmin("⚠️ Урок скасовано після повернення пакета", `${b.studentName || "Учень"} · ${fmtLessonDate(b.date)} о ${b.time}\nПоверніть учню вартість уроку${owed ? `: ${owed} ₴` : ""}`, {}).catch(() => {});
+    return;
+  }
   await db.ref(`lessonPackages/${uid}/${pkgId}`).transaction((pkg) => {
     // Урок, перенесений раніше, міг лишитись у пакеті під старим записом
     const useId = [bookingId, b.payment.transferredFrom].find((id) => id && pkg?.uses?.[id] != null);
@@ -2458,7 +2500,9 @@ exports.createLessonInvoice = onRequest(
 
       // Діючий рахунок — віддаємо той самий (повторний тап, оновлення сторінки)
       const p = b.payment || {};
-      if (p.status === "awaiting" && p.pageUrl && p.invoiceId && (p.invoiceExpiresAt || 0) > now + 2 * 60 * 1000) {
+      // (якщо ціна не змінилась — інакше потрібен новий рахунок на нову суму)
+      const dueNow = settings.testAmount ? 1 : LP.bookingTotal(b);
+      if (p.status === "awaiting" && Number(p.amount) === dueNow && p.pageUrl && p.invoiceId && (p.invoiceExpiresAt || 0) > now + 2 * 60 * 1000) {
         res.json({ ok: true, pageUrl: p.pageUrl });
         return;
       }
@@ -2748,6 +2792,8 @@ exports.processLessonPayments = onSchedule(
             upd[`${base}/payment/${action === "notify" ? "notifiedAt" : "remindedAt"}`] = now;
             await db.ref().update(upd);
           } else if (action === "cancel") {
+            // Банк ще обробляє платіж — чекаємо відповідь (не довше 3 год), а не скасовуємо оплачений урок
+            if (["processing", "hold"].includes(b.payment?.bankStatus) && now - (Number(b.payment.bankModifiedAt) || 0) < 3 * 3600e3) continue;
             // Слоти звільняє onBookingChanged (гілка payment_timeout), там же push адміну і черга
             await db.ref().update({
               [`${base}/status`]: "cancelled",

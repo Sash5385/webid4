@@ -434,6 +434,25 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  async 'особиста подія о 14:15: після видалення слот 14:00 знову вільний'(browser) {
+    await L.seed(); const d = L.dayPlus(1); const errs = []
+    await L.put('admin_settings/lunchEnabled', false)
+    for (const t of ['14:00', '15:00']) await L.put(`timeslots/${d}/slot${t.replace(':', '')}`, { time: t, available: true })
+    await L.put('bookings/personal/pe1', { id: 'pe1', type: 'personal', status: 'personal', date: d, time: '14:15', startMin: 855, durMin: 60, studentName: 'Лікар', name: 'Лікар' })
+    const p = await newPage(browser, errs)
+    await login(p)
+    const pe = p.locator('.slot-base', { hasText: 'Лікар' }).first(); await pe.waitFor({ timeout: 10000 })
+    for (let i = 0; i < 20 && (await L.read(`timeslots/${d}/slot1400/available`)) !== false; i++) await p.waitForTimeout(300)
+    check((await L.read(`timeslots/${d}/slot1400/available`)) === false, 'подія закрила слот 14:00')
+    const bb = await pe.boundingBox()
+    await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.waitForTimeout(800)
+    await p.getByRole('button', { name: 'Видалити подію' }).click({ timeout: 5000 })
+    await p.waitForTimeout(2500)
+    check((await L.read(`timeslots/${d}/slot1400/available`)) === true, 'слот 14:00 знову вільний')
+    check((await L.read(`timeslots/${d}/slot1500/available`)) === true, 'слот 15:00 знову вільний')
+    await noErrors(errs, p); await p.close()
+  },
+
   async 'особиста подія'(browser) {
     await L.seed(); const d = L.dayPlus(2); const errs = []
     const p = await newPage(browser, errs)

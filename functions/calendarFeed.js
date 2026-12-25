@@ -41,7 +41,7 @@ function local(date, time, addMin = 0) {
 }
 const utcStamp = (ms) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
-// bookings: [{ id, date, time, durationHours, status, serviceName }]
+// bookings: [{ id, date, time, durMin, durationHours, status, serviceName }]
 function buildIcs(bookings, { calName, location, domain, now = Date.now() } = {}) {
   const minDate = new Date(now - PAST_DAYS * 864e5).toISOString().slice(0, 10);
   const stamp = utcStamp(now);
@@ -58,7 +58,7 @@ function buildIcs(bookings, { calName, location, domain, now = Date.now() } = {}
     if (typeof b.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || typeof b.time !== "string" || !/^\d{1,2}:\d{2}$/.test(b.time)) continue;
     if (b.date < minDate) continue;
     seen.add(b.id);
-    const mins = Math.round((Number(b.durationHours) > 0 ? Number(b.durationHours) : 1) * 60);
+    const mins = Number(b.durMin) > 0 ? Math.round(Number(b.durMin)) : Math.round((Number(b.durationHours) > 0 ? Number(b.durationHours) : 1) * 60);
     const pending = b.status === "pending";
     const title = `🚗 Урок водіння${b.serviceName ? " · " + b.serviceName : ""}${pending ? " (очікує)" : ""}`;
     lines.push(

@@ -236,7 +236,14 @@ textarea{color-scheme:dark}
   const [now, setNow] = useState(() => Date.now()); // для «очікує N год» у картках черги
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t); }, []);
 
-  const filteredBookings = (bookings || [])
+  // Лише записи учнів: особисті події тут не рахуємо. «Завершено» окремо в базі не пишеться —
+  // це підтверджений урок, що вже закінчився
+  const lessons = (bookings || []).filter(b => b.type !== "personal" && b.status !== "personal").map(b => {
+    if (b.status !== "confirmed" || !b.date || !b.time) return b;
+    const end = new Date(`${b.date}T${b.time}:00`).getTime() + (b.durMin || (b.durationHours || 1) * 60) * 60000;
+    return end < now ? { ...b, status: "completed" } : b;
+  });
+  const filteredBookings = lessons
     .filter(b => statusFilter === "all" || (b.status || "pending") === statusFilter)
     .filter(b => {
       const q = search.trim().toLowerCase();
@@ -287,7 +294,9 @@ textarea{color-scheme:dark}
   const queueMode = settings?.queueAutoFifo?"fifo":settings?.queueBroadcast?"broadcast":"manual";
 
   const activeQueue = queue.filter(q=>q.status!=="archived");
-  const cnt = st => activeQueue.filter(q=>q.status===st).length;
+  // Час уже минув — людина більше не «очікує» (як у розділі «Черга»)
+  const past = q => { const m = /^(\d{4}-\d{2}-\d{2})_(\d{1,2}):(\d{2})$/.exec(q.slotKey || ""); return !!m && new Date(`${m[1]}T${m[2].padStart(2,"0")}:${m[3]}:00`).getTime() < now; };
+  const cnt = st => activeQueue.filter(q=>q.status===st && !(st==="waiting" && past(q))).length;
   const waitingCount = cnt("waiting");
 
   return (
@@ -301,7 +310,7 @@ textarea{color-scheme:dark}
           <div onClick={()=>setBookingsOpen(v=>!v)} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 14px",cursor:"pointer",userSelect:"none"}}>
             <div style={{width:32,height:32,borderRadius:RAD.sm,flexShrink:0,background:"linear-gradient(165deg,#5b9bff,#2563eb)",boxShadow:SO,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15}}>📋</div>
             <span style={{flex:1,fontSize:13,fontWeight:800,color:TEXT}}>Записи</span>
-            <span style={{fontSize:11,color:DIM,fontWeight:700}}>{(bookings||[]).length}</span>
+            <span style={{fontSize:11,color:DIM,fontWeight:700}}>{lessons.length}</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={FAINT} strokeWidth="2.2" strokeLinecap="round" style={{transform:bookingsOpen?"rotate(180deg)":"none",transition:"transform .2s",flexShrink:0}}>
               <polyline points="6 9 12 15 18 9"/>
             </svg>
@@ -322,7 +331,7 @@ textarea{color-scheme:dark}
               <div style={{display:"flex",flexDirection:"column",gap:8,maxHeight:420,overflowY:"auto",padding:"2px 1px 6px"}}>
                 {filteredBookings.length===0 ? (
                   <div style={{textAlign:"center",padding:"18px 0",color:FAINT,fontSize:12}}>
-                    {(bookings||[]).length===0 ? "Немає записів" : "Нічого не знайдено"}
+                    {lessons.length===0 ? "Немає записів" : "Нічого не знайдено"}
                   </div>
                 ) : filteredBookings.map(b=>(
                   <BkCard key={b.id} b={b} st={statusInfo(b.status, {GREEN,GOLD,DIM})}/>

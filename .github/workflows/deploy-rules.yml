@@ -1,11 +1,17 @@
 name: Deploy Database Rules
 
-# ЛИШЕ вручну: Actions → «Deploy Database Rules» → Run workflow.
+# Автоматично: викликається з deploy.yml після деплою хостингу й функцій, якщо в пуші
+# змінився database.rules.json (з паузою wait_minutes). Вручну: Actions → Run workflow.
 # Правила виходять ОСТАННІМИ: спершу функції й хостинг адмінки (deploy.yml), хостинг клієнта
 # (webID4client), ~10 хв на заповнення queue_counts і оновлення PWA учнів — і лише тоді правила.
 # Інакше старі клієнти без bookedBy/queue_counts не зможуть записатись.
 on:
   workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      wait_minutes:
+        type: number
+        default: 0
 
 jobs:
   tests:
@@ -20,6 +26,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Wait for clients to update
+        if: ${{ inputs.wait_minutes > 0 }}
+        run: sleep $(( ${{ inputs.wait_minutes }} * 60 ))
 
       - name: Deploy Database Rules
         run: npx --yes firebase-tools deploy --only database --token "${{ secrets.FIREBASE_TOKEN }}"
