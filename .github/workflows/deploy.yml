@@ -78,7 +78,7 @@ jobs:
           if git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -qx 'database.rules.json'; then echo "changed=true"; else echo "changed=false"; fi >> "$GITHUB_OUTPUT"
 
   deploy-rules:
-    needs: [deploy, rules-changed]
+    needs: [build-and-deploy, rules-changed]
     if: needs.rules-changed.outputs.changed == 'true'
     uses: ./.github/workflows/deploy-rules.yml
     secrets: inherit
