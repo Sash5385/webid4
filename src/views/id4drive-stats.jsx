@@ -280,7 +280,11 @@ export default function StatsView() {
   }, []);
 
   useEffect(() => {
-    get(ref(db, "admin_settings/incomeGoal")).then(s => { if (s.exists()) setIncomeGoal(s.val() || 0); }).catch(() => {});
+    // Ціль доходу — у закритому admin_data (admin_settings читається без входу). Старе значення переносимо.
+    Promise.all([get(ref(db, "admin_data/incomeGoal")), get(ref(db, "admin_settings/incomeGoal"))]).then(([n, o]) => {
+      if (n.exists()) { setIncomeGoal(n.val() || 0); if (o.exists()) update(ref(db), { "admin_settings/incomeGoal": null }).catch(() => {}); }
+      else if (o.exists()) { setIncomeGoal(o.val() || 0); update(ref(db), { "admin_data/incomeGoal": o.val(), "admin_settings/incomeGoal": null }).catch(() => {}); }
+    }).catch(() => {});
   }, []);
 
   const data     = period === "week"   ? computeWeekData(bookings, 0, services)
@@ -577,7 +581,7 @@ export default function StatsView() {
               <button onClick={()=>{
                 const val=Math.max(0,parseInt(goalInput,10)||0);
                 setIncomeGoal(val);
-                update(ref(db, "admin_settings"),{incomeGoal:val}).catch(dbFail("stats:575"));
+                update(ref(db),{"admin_data/incomeGoal":val,"admin_settings/incomeGoal":null}).catch(dbFail("stats:575"));
                 setEditingGoal(false);
               }} style={{
                 padding:"8px 14px",borderRadius:RAD.sm,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:700,

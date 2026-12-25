@@ -1,6 +1,6 @@
 import { RAD } from "../radius.js";
 import { useState, useRef, useEffect, useCallback, useContext } from "react";
-import { ref, onValue, push, update, set, increment, remove } from "firebase/database";
+import { ref, onValue, push, update, set, increment, remove, query, orderByKey, limitToLast } from "firebase/database";
 import { db } from "../firebase";
 import { dbFail } from "../errorReporter.js";
 
@@ -273,7 +273,8 @@ ${FOG?`
 
   // ── General chat ──────────────────────────────────────────────
   useEffect(() => {
-    const unsub = onValue(ref(db, "chats/general"), snap => {
+    // Лише останні 200 повідомлень (ключі push — за часом): чат не вантажиться весь за всі роки
+    const unsub = onValue(query(ref(db, "chats/general"), orderByKey(), limitToLast(200)), snap => {
       const msgs = Object.entries(snap.val()||{}).map(([id,m])=>({...m,id})).sort((a,b)=>(a.ts||0)-(b.ts||0)||(a.id>b.id?1:-1));
       setGeneralMsgs(msgs);
     });

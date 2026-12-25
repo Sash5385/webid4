@@ -453,6 +453,17 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  async 'статистика: ціль доходу переїжджає із загальнодоступних налаштувань'(browser) {
+    await L.seed(); await L.put('admin_settings/incomeGoal', 50000); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    await p.getByRole('button', { name: 'Ще' }).first().click(); await p.getByRole('button', { name: /Статист/ }).first().click()
+    for (let i = 0; i < 30 && (await L.read('admin_data/incomeGoal')) !== 50000; i++) await p.waitForTimeout(200)
+    check((await L.read('admin_data/incomeGoal')) === 50000, 'ціль у закритому admin_data')
+    check((await L.read('admin_settings/incomeGoal')) == null, 'із публічних налаштувань прибрано')
+    await noErrors(errs, p); await p.close()
+  },
+
   async 'особиста подія'(browser) {
     await L.seed(); const d = L.dayPlus(2); const errs = []
     const p = await newPage(browser, errs)
