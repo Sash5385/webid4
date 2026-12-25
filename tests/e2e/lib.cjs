@@ -10,7 +10,7 @@ async function put(path, val) { const r = await fetch(`${DB}/${path}.json?ns=${N
 const read = async p => (await fetch(`${DB}/${p}.json?ns=${NS}`, OWNER)).json()
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url')
 const now = () => Math.floor(Date.now() / 1e3)
-const idToken = () => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ iss: 'https://securetoken.google.com/demo-e2e', aud: 'demo-e2e', auth_time: now(), user_id: ADMIN_UID, sub: ADMIN_UID, iat: now(), exp: now() + 3600, email: EMAIL, email_verified: true, firebase: { identities: { email: [EMAIL] }, sign_in_provider: 'password' } })}.`
+const idToken = () => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ iss: 'https://securetoken.google.com/demo-e2e', aud: 'demo-e2e', auth_time: now(), user_id: ADMIN_UID, sub: ADMIN_UID, iat: now(), exp: now() + 172800, email: EMAIL, email_verified: true, firebase: { identities: { email: [EMAIL] }, sign_in_provider: 'password' } })}.`
 async function mockAuth(page) {
   const user = { localId: ADMIN_UID, email: EMAIL, emailVerified: true, providerUserInfo: [{ providerId: 'password', email: EMAIL, federatedId: EMAIL, rawId: EMAIL }], lastLoginAt: String(Date.now()), createdAt: String(Date.now() - 1e6) }
   await page.route(/identitytoolkit\.googleapis\.com/, r => {
@@ -34,7 +34,7 @@ async function seedBooking(date, time, id = 'bk-1') {
   return id
 }
 // Запит від імені довільного uid (непідписаний JWT через ?auth=) — для перевірки правил
-const tokenFor = uid => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ iss: 'https://securetoken.google.com/demo-e2e', aud: 'demo-e2e', user_id: uid, sub: uid, iat: now(), exp: now() + 3600, auth_time: now() })}.`
+const tokenFor = uid => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ iss: 'https://securetoken.google.com/demo-e2e', aud: 'demo-e2e', user_id: uid, sub: uid, iat: now(), exp: now() + 172800, auth_time: now() })}.`
 const readAs = async (uid, p) => (await fetch(`${DB}/${p}.json?ns=${NS}&auth=${tokenFor(uid)}`)).status
 const launch = () => chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
 module.exports = { readAs, launch, devices, DB, NS, ADMIN_UID, EMAIL, STUDENT, ymd, dayPlus, put, read, seed, seedBooking, mockAuth }

@@ -142,8 +142,24 @@ await t("claimReservedSlot multipath (own reservation + offeredTo)", A, () => up
   [`queue/${D}_19:00/entries/stu1/status`]: "booked", [`${slotPath("slot1900")}/offeredTo/stu1`]: null, [`${slotPath("slot1900")}/reservedFor`]: null, [`${slotPath("slot1900")}/reservedUntil`]: null,
   [`${slotPath("slot1900")}/available`]: false, [`${slotPath("slot1900")}/bookedBy`]: "stu1" }));
 await t("declineQueueOffer: remove own offeredTo", A, () => update(R(S1, "/"), { [`queue/${D}_13:00/entries/stu1`]: null, "userQueue/stu1/k": null, [`${slotPath("slot1300")}/offeredTo/stu1`]: null, "users/stu1/queueOffers/k": null }));
-await t("[residual] student adds own offeredTo", A, () => set(R(S1, `${slotPath("slot1000")}/offeredTo/stu1`), { until: NOW }));
+await t("student adds own offeredTo", X, () => set(R(S1, `${slotPath("slot1000")}/offeredTo/stu1`), { until: NOW }));
 await t("[residual] student removes other's offeredTo", A, () => remove(R(S1, `${slotPath("slot1300")}/offeredTo/stu2`)));
+// ---- Підробки прямим записом у базу
+await t("student prolongs own offeredTo through the slot", X, () => update(R(S1, slotPath("slot0700")), { "offeredTo/stu1/until": NOW + 99 * DAY }));
+for (const f of ["surcharge", "vipOnly", "durMin"]) await t(`student wipes ${f} of a free slot`, X, () => update(R(S1, slotPath("slot1300")), { [f]: null }));
+await t("student changes cancelledAt of a cancelled lesson", X, () => update(R(S1, "bookings/stu1/b1"), { cancelledAt: 1 }));
+await t("student changes cancelledBy of a cancelled lesson", X, () => update(R(S1, "bookings/stu1/b1"), { cancelledBy: "reschedule" }));
+await t("student writes server cancel time", X, () => update(R(S1, "bookings/stu1/n2"), { cancelledSrvAt: 1 }));
+const Q = (o) => ({ uid: "stu1", status: "waiting", name: "S1", phone: "+38", addedAt: Date.now(), durationHours: 1, studentType: "school", ...o });
+const qp = `queue/${D}_15:00/entries/stu1`;
+await t("joinQueue", A, () => set(R(S1, qp), Q()));
+await t("joinQueue with own order", X, () => set(R(S1, qp), Q({ order: -1 })));
+await t("joinQueue backdated", X, () => set(R(S1, qp), Q({ addedAt: 1 })));
+await t("joinQueue without addedAt", X, () => set(R(S1, qp), Q({ addedAt: null })));
+await t("admin reads chat counters", A, () => get(R(ADM, "chatMeta")));
+await t("student reads all chat counters", X, () => get(R(S1, "chatMeta")));
+await t("admin sends template push", A, () => push(R(ADM, "templatePush/stu1"), { title: "t", body: "b", ts: NOW }));
+await t("student sends template push", X, () => push(R(S1, "templatePush/stu1"), { title: "t", body: "b", ts: NOW }));
 // ---- Власність слотів (bookedBy)
 await t("claim without bookedBy", X, () => update(R(S2, slotPath("slot1030")), { available: false, bookingStart: true }));
 await t("claim with bookedBy of someone else", X, () => runTransaction(R(S2, slotPath("slot0830")), c => ({ ...(c || {}), available: false, time: "08:30", bookingStart: true, bookedBy: "stu1" })));

@@ -1054,6 +1054,22 @@ export default function App() {
     }, 800);
   }, [settings, adminUser, settingsLoaded]);
 
+  // Нова доба: day — номер дня відносно «сьогодні», тож після опівночі його треба перерахувати з дати,
+  // інакше уроки стоять у колонці наступного дня і перетягування пише чужу дату.
+  useEffect(() => {
+    let today = new Date().toDateString();
+    const check = () => {
+      const now = new Date().toDateString();
+      if (now === today || activeDragIds.current.size || Object.keys(moveSaveTimers.current).length) return;
+      today = now;
+      setBookings(bs => bs.map(b => b.date ? { ...b, day: dateToDayIdx(b.date) } : b));
+    };
+    const id = setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", check); window.removeEventListener("focus", check); };
+  }, []);
+
   // Load bookings from Firebase
   const processBookingsSnap = React.useCallback((data) => {
     if (!data) return;

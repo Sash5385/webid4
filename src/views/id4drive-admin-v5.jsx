@@ -2125,7 +2125,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       delete cancelTimers.current[e.mainId];
       setCancellingSet(st => { const ns = new Set(st); ids.forEach(i => ns.delete(i)); return ns; });
       e.items.forEach(it => {
-        update(ref(db, `bookings/${it.userId}/${it.key}`), { status: it.prev, cancelledAt: null, cancelledBy: null }).catch(dbFail("admin-v5:3247"));
+        update(ref(db, `bookings/${it.userId}/${it.key}`), { status: it.prev, cancelledAt: null, cancelledBy: null, cancelledSrvAt: null }).catch(dbFail("admin-v5:3247"));
         blockSlotRange(it.date, it.startMin, it.durMin, { bookingStart: true }).catch(dbFail("admin-v5:2059"));
       });
     }

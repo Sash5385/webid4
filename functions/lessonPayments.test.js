@@ -129,8 +129,8 @@ test("пакети: списуємо з найстарішого, де вист�
 test("пакети: години назад при скасуванні", () => {
   const paid = { method: "package", status: "paid" };
   assert.strictEqual(P.packageHoursBack({ cancelledBy: "admin", payment: paid }, LESSON, {}), true);
-  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledAt: LESSON - 30 * H, payment: paid }, LESSON, {}), true);
-  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledAt: LESSON - 10 * H, payment: paid }, LESSON, {}), false);
+  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledSrvAt: LESSON - 30 * H, payment: paid }, LESSON, {}), true);
+  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledSrvAt: LESSON - 10 * H, payment: paid }, LESSON, {}), false);
   assert.strictEqual(P.packageHoursBack({ cancelledBy: "reschedule", payment: paid }, LESSON, {}), false);
   assert.strictEqual(P.packageHoursBack({ cancelledBy: "admin", payment: { method: "monobank", status: "paid" } }, LESSON, {}), false);
 });

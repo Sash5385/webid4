@@ -113,7 +113,7 @@ function paymentDeadlineMs(b, lessonMs, s, mode = "required") {
   if (mode === "optional") return lessonMs;
   const normal = lessonMs - s.deadlineHours * HOUR;
   const created = numOr(b.createdAt, 0);
-  const late = created + s.lateBookingPayMinutes * MIN;
+  const late = Math.max(created, numOr(b.movedAt, 0)) + s.lateBookingPayMinutes * MIN; // movedAt — адмін переніс урок
   return Math.min(lessonMs, Math.max(normal, late));
 }
 
@@ -226,7 +226,7 @@ const bookingHours = (b) => Number(b?.durationHours) || (b?.durMin ? b.durMin / 
 function packageHoursBack(b, lessonMs, rawSettings) {
   if (!b || b.payment?.method !== "package" || b.payment?.status !== "paid") return false;
   if (b.cancelledBy === "admin") return true;
-  if (b.cancelledBy === "student") return refundDueOnStudentCancel(lessonMs, Number(b.cancelledAt) || Date.now(), rawSettings);
+  if (b.cancelledBy === "student") return refundDueOnStudentCancel(lessonMs, Number(b.cancelledSrvAt) || Date.now(), rawSettings);
   return false;
 }
 

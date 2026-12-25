@@ -41,6 +41,32 @@ function sumSurcharge(day, startMin, hours, stepHours) {
   return sum;
 }
 
+// Власна тривалість слота (хв): розтягнутий слот закінчується там, де починається наступний справжній слот дня.
+function ownDurMin(day, startMin) {
+  const dur = num(day?.[slotKeyAt(startMin)]?.durMin) || 60;
+  let next = Infinity;
+  for (const [id, s] of Object.entries(day || {})) {
+    const m = /^slot(\d{2})(\d{2})$/.exec(id);
+    if (!m || !s?.time || s.phantom) continue;
+    const at = Number(m[1]) * 60 + Number(m[2]);
+    if (at > startMin && at < next) next = at;
+  }
+  return Math.min(dur, next - startMin);
+}
+
+// Фіксована ціна часу запису. Один слот на весь час — його ціна; кілька годинних слотів — сума по годинах,
+// години без фіксованої ціни рахує hourPrice(надбавка). null — фіксованих цін тут немає.
+function fixedTotal(day, startMin, hours, hourPrice) {
+  const at = (min) => day?.[slotKeyAt(min)];
+  if (hours * 60 <= ownDurMin(day, startMin) || !Number.isInteger(hours)) return num(at(startMin)?.fixedPrice) || null;
+  let sum = 0, any = false;
+  for (let i = 0; i < hours; i++) {
+    const s = at(startMin + i * 60);
+    if (num(s?.fixedPrice)) { any = true; sum += s.fixedPrice; } else sum += hourPrice(num(s?.surcharge) || 0);
+  }
+  return any ? Math.round(sum) : null;
+}
+
 // Обчислення очікуваних полів. Повертає:
 //  { ok:true, expected:{price,manualPrice,surcharge,discountAmt}, acceptedPrices:[...], flags:[...] }
 //  { ok:false, reason }  — коли ціну надійно перевірити неможливо (позначаємо для адміна, не чіпаємо).
@@ -77,7 +103,10 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
     // Послуги вже немає — стара ціна + різниця надбавки (як у клієнта)
     const delta = oldPrice != null ? Math.max(0, oldPrice + (newSurcharge - (num(old.surcharge) || 0))) : null;
     // Ціна слота: у нового часу своя фіксована; інакше зберігаємо погоджену вручну (або фіксовану) ціну уроку
-    const manual = num(day?.[slotKeyAt(startMin)]?.fixedPrice) || num(old.manualPrice);
+    const hourPrice = (sur) => customPrice != null ? customPrice + sur
+      : svcAny ? Math.max(0, effectivePrice(svcAny, b.date) + sur - (num(old.discountAmt) || 0))
+        : ((oldPrice || 0) - (num(old.surcharge) || 0)) / hours + sur;
+    const manual = fixedTotal(day, startMin, hours, hourPrice) || num(old.manualPrice);
     if (manual != null) {
       return { ok: true, expected: { price: manual, manualPrice: manual, surcharge: null, discountAmt: null }, acceptedPrices: [manual], flags };
     }
@@ -103,13 +132,13 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
   if (!svc) return { ok: false, reason: "unknown-service" };
   if (b.serviceType && svc.type !== b.serviceType) return { ok: false, reason: "service-type-mismatch" };
 
-  const startSlot = day?.[slotKeyAt(startMin)];
-  const slotDurH = (num(startSlot?.durMin) || 60) / 60;
+  const slotDurH = ownDurMin(day, startMin) / 60;
   // дозволена тривалість: власна тривалість слота, або 2 год при злитті двох сусідніх годинних слотів
   if (!(Math.abs(hours - slotDurH) < 1e-9 || (slotDurH === 1 && hours === 2))) flags.push("duration-mismatch");
 
   const surcharge = sumSurcharge(day, startMin, hours, false);
-  const fixedPrice = num(startSlot?.fixedPrice) || null;
+  const fixedPrice = fixedTotal(day, startMin, hours, (sur) => customPrice != null
+    ? customPrice + sur : Math.max(0, effectivePrice(svc, b.date) + sur - Math.max(0, discount)));
   let total;
   let manualPrice = null;
   let surchargeField = surcharge || null;

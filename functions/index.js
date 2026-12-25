@@ -208,11 +208,23 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
     .sort((a, b) => orderOf(a) - orderOf(b));
   if (!entries.length) return;
 
+  // Скільки часу від початку справді вільно (місце могли вже зайняти, далі може стояти чужий урок)
+  const [sh, sm] = time.split(":").map(Number);
+  let room = Infinity;
+  for (const [id, s] of Object.entries(await readSlotDay(date))) {
+    const m = /^slot(\d{2})(\d{2})$/.exec(id);
+    if (!m || !s || (s.available !== false && s.adminBlocked !== true)) continue;
+    const at = Number(m[1]) * 60 + Number(m[2]) - (sh * 60 + sm);
+    if (at >= 0 && at < room) room = at;
+  }
+  if (room < 30) return;
+  const hoursFor = (e) => Math.min(freedDurationHours || e.durationHours || 1, room / 60);
+
   // Кого справді можна записати: не заблокований і не зайнятий іншим своїм уроком у цей час
   const eligible = [];
   for (const e of entries) {
     if ((await db.ref(`users/${e.uid}/blocked`).get()).val() === true) continue;
-    const want = bookingRange({ date, time, durationHours: freedDurationHours || e.durationHours || 1 });
+    const want = bookingRange({ date, time, durationHours: hoursFor(e) });
     const own = (await db.ref(`bookings/${e.uid}`).get()).val() || {};
     const busy = Object.values(own).some((b) => {
       if (!b || b.status === "cancelled" || b.date !== date) return false;
@@ -234,7 +246,7 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
     const broadcast = (await db.ref("admin_settings/queueBroadcast").get()).val() === true;
     for (const e of broadcast ? eligible : [next]) {
       const upd = { status: "offered" };
-      if (freedDurationHours) upd.offerDurationHours = freedDurationHours;
+      if (freedDurationHours || hoursFor(e) !== (e.durationHours || 1)) upd.offerDurationHours = hoursFor(e);
       await db.ref(`queue/${slotKey}/entries/${e.uid}`).update(upd);
     }
     // onQueueInvite спрацює автоматично
@@ -242,7 +254,7 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
   }
 
   try {
-    await autoBookFromQueue(next, date, time, slotKey, freedDurationHours);
+    await autoBookFromQueue(next, date, time, slotKey, hoursFor(next));
   } catch (e) {
     console.error(`inviteNextInQueue: auto-book failed for uid=${next.uid} slotKey=${slotKey}`, e);
     // Фолбек — принаймні запропонувати слот звичайним способом.
@@ -306,22 +318,32 @@ async function autoBookFromQueue(next, date, time, slotKey, freedDurationHours =
     createdBy: "queue_auto",
   };
   const clean = Object.fromEntries(Object.entries(bookingData).filter(([, v]) => v !== undefined));
-  await bookingRef.set(clean);
-
-  // Позначаємо слоти зайнятими (як markSlotsUnavailable на клієнті) + чергу — booked.
-  const slotUpd = {};
-  for (let min = bookStartMin; min < bookStartMin + durationHours * 60; min += 30) {
-    const slotH = String(Math.floor(min / 60)).padStart(2, "0");
-    const slotM = String(min % 60).padStart(2, "0");
-    const sid = `slot${slotH}${slotM}`;
-    if (!day[sid]) slotUpd[`timeslots/${date}/${sid}/phantom`] = true;
-    slotUpd[`timeslots/${date}/${sid}/available`] = false;
-    slotUpd[`timeslots/${date}/${sid}/time`] = `${slotH}:${slotM}`;
-    slotUpd[`timeslots/${date}/${sid}/bookingStart`] = min === bookStartMin;
-    slotUpd[`timeslots/${date}/${sid}/bookedBy`] = next.uid; // власник слота (правила БД)
+  // Займаємо час атомарно: якщо його щойно забрали (або подію доставлено вдруге) — нікого не записуємо
+  let claimed = false;
+  await db.ref(`timeslots/${date}`).transaction((cur) => {
+    claimed = false;
+    if (!cur) return cur;
+    for (let min = bookStartMin; min < bookStartMin + durationHours * 60; min += 30) {
+      const sid = slotIdOf(`${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`);
+      if (cur[sid]?.available === false) return undefined;
+    }
+    const next_ = { ...cur };
+    for (const [p, v] of Object.entries(blockRangeUpdates(cur, "", bookStartMin, durationHours * 60, { bookingStart: true, extra: { bookedBy: next.uid } }))) {
+      const [sid, field] = p.split("/");
+      next_[sid] = { ...next_[sid], [field]: v };
+    }
+    claimed = true;
+    return next_;
+  });
+  if (!claimed && Object.keys(day).length) { console.log(`autoBookFromQueue: ${slotKey} already taken`); return; }
+  try {
+    await bookingRef.set(clean);
+  } catch (e) {
+    await db.ref().update(restoreRangeUpdates((await readSlotDay(date)), `timeslots/${date}/`, bookStartMin, durationHours * 60)).catch(() => {});
+    throw e;
   }
-  slotUpd[`queue/${slotKey}/entries/${next.uid}/status`] = "booked";
-  await db.ref("/").update(slotUpd);
+
+  await db.ref(`queue/${slotKey}/entries/${next.uid}/status`).set("booked");
 
   const pushTitle = "🎉 Вас записано з черги!";
   const pushBody = `${date} о ${time} — місце звільнилось, бронювання оформлено автоматично`;
@@ -540,6 +562,28 @@ async function offerFreedTimeToQueue({ date, time, dur, uid }) {
   await inviteNextInQueue(`${date}_${time}`, [uid], free / 60);
 }
 
+// Прибирає з updates позиції, які тримає активний урок ІНШОГО учня: поки спрацював тригер, місце вже могли
+// зайняти — звільнити чи переписати на себе чужий слот не можна.
+async function dropForeignSlots(updates, uid) {
+  const days = {}, owners = {};
+  for (const path of Object.keys(updates)) {
+    const m = /^timeslots\/([^/]+)\/(slot(\d{2})(\d{2}))(?:\/|$)/.exec(path);
+    if (!m) continue;
+    const [, date, id, h, mm] = m, min = Number(h) * 60 + Number(mm);
+    days[date] ||= await readSlotDay(date);
+    const owner = days[date][id]?.available === false ? days[date][id].bookedBy : null;
+    if (!owner || owner === uid) continue;
+    owners[owner] ||= Object.values((await db.ref(`bookings/${owner}`).get()).val() || {});
+    const busy = owners[owner].some((b) => {
+      if (!b || b.status === "cancelled" || b.date !== date) return false;
+      const r = bookingRange(b);
+      return r && min >= r.start && min < r.start + r.dur;
+    });
+    if (busy) delete updates[path];
+  }
+  return updates;
+}
+
 // uid власника слота для bookedBy: лише реальні акаунти (не особисті події адміна)
 const slotOwnerUid = (uid, b) => (uid && uid !== "personal" && uid !== "admin" && b?.status !== "personal") ? uid : null;
 
@@ -572,7 +616,11 @@ exports.onBookingChanged = onValueWritten(
       const fromFinddrive = after.createdBy === "finddrive";
       // Бронь з FindDrive: слоти вже заблоковано атомарно в fdClaimSlot — вдруге не блокуємо
       if (!fromFinddrive) {
-        const slotUpd = await buildSlotUpdates(after, false, slotOwnerUid(uid, after));
+        const all = await buildSlotUpdates(after, false, slotOwnerUid(uid, after)), total = Object.keys(all).length;
+        const slotUpd = await dropForeignSlots(all, uid);
+        if (Object.keys(slotUpd).length < total && after.createdBy !== "admin" && after.status !== "personal") {
+          await pushAdmin("⚠️ Накладка уроків", `${name} · ${date} о ${time} — цей час уже зайнятий іншим учнем`, { url: adminLink() }).catch(() => {});
+        }
         if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
       }
       await db.ref(`activeStudents/${uid}`).set(true).catch(() => {});
@@ -624,14 +672,17 @@ exports.onBookingChanged = onValueWritten(
     // Учень скасував — звільняємо слоти
     if (after.cancelledBy === "student" && before.cancelledBy !== "student") {
       console.log(`onBookingChanged: student cancel uid=${uid}`);
-      const slotUpd = await buildSlotUpdates(before, true);
+      // Коли скасовано — за годинником сервера: cancelledAt пише телефон учня, повернення грошей рахуємо не за ним
+      const cancelMs = Date.parse(event.time) || Date.now();
+      await db.ref(`bookings/${uid}/${bookingId}/cancelledSrvAt`).set(cancelMs);
+      const slotUpd = await dropForeignSlots(await buildSlotUpdates(before, true), uid);
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
       // Оплачений урок: завчасно (≥ refundCutoffHours) — гроші/години назад автоматично (processLessonPayments);
       // пізніше — інструктор сам підтверджує повернення кнопкою (Налаштування → Оплата → «Скасовані, але оплачені»)
       let paidNote = "";
       if (before.payment?.status === "paid") {
         const ps = await readPaymentSettings();
-        const early = date !== "—" && time !== "—" && LP.refundDueOnStudentCancel(kyivLocalToMs(date, time), Number(after.cancelledAt) || Date.now(), ps);
+        const early = date !== "—" && time !== "—" && LP.refundDueOnStudentCancel(kyivLocalToMs(date, time), cancelMs, ps);
         const isPkg = before.payment.method === "package";
         const what = isPkg ? `${before.payment.packageHours || ""} год з пакета` : `${before.payment.paidAmount || ""} ₴`;
         paidNote = early && (isPkg || ps.autoRefundStudentCancel)
@@ -650,7 +701,7 @@ exports.onBookingChanged = onValueWritten(
     // Учню push уже надіслав processLessonPayments.
     if (after.cancelledBy === "payment_timeout" && before.cancelledBy !== "payment_timeout") {
       console.log(`onBookingChanged: payment timeout cancel uid=${uid} bookingId=${bookingId}`);
-      const slotUpd = await buildSlotUpdates(before, true);
+      const slotUpd = await dropForeignSlots(await buildSlotUpdates(before, true), uid);
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
       await pushAdmin("⌛ Урок скасовано: не оплачено", `${name} · ${date} о ${time}`, { url: adminLink() });
       if (date !== "—" && time !== "—") {
@@ -665,7 +716,7 @@ exports.onBookingChanged = onValueWritten(
     // запис. Звільняємо тут, пропускаючи позиції, зайняті іншими активними записами цього учня того ж дня
     // (нове місце перенесення). Ідемпотентно з клієнтським звільненням.
     if (after.status === "cancelled" && after.cancelledBy === "reschedule" && before.cancelledBy !== "reschedule") {
-      const slotUpd = await buildSlotUpdates(before, true);
+      const slotUpd = await dropForeignSlots(await buildSlotUpdates(before, true), uid);
       const mine = (await db.ref(`bookings/${uid}`).get().catch(() => null))?.val() || {};
       const busy = Object.entries(mine)
         .filter(([id, x]) => id !== bookingId && x && x.status !== "cancelled" && x.date === before.date)
@@ -722,7 +773,7 @@ exports.onBookingChanged = onValueWritten(
     // слоти — це й розбивало злитий годинний слот на 30-хв фрагменти.
     if (after.status === "cancelled" && before.status !== "cancelled" && after.cancelledBy === "admin") {
       console.log(`onBookingChanged: admin cancelled uid=${uid}`);
-      const slotUpd = await buildSlotUpdates(before, true);
+      const slotUpd = await dropForeignSlots(await buildSlotUpdates(before, true), uid);
       if (Object.keys(slotUpd).length) await db.ref("/").update(slotUpd).catch(() => {});
       const cancelVars = { "ім'я": name, "дата": date, "час": time };
       // Бронь з FindDrive: клієнта сповіщає FindDrive (id4BookingEvent), а не чат/push гостя
@@ -753,7 +804,7 @@ exports.onBookingChanged = onValueWritten(
     const rescheduled = after.status !== "cancelled" &&
       (after.date !== before.date || after.time !== before.time);
     if (rescheduled) {
-      const blockUpd = await buildRescheduleSlotUpdates(before, after, slotOwnerUid(uid, after));
+      const blockUpd = await dropForeignSlots(await buildRescheduleSlotUpdates(before, after, slotOwnerUid(uid, after)), uid);
       if (Object.keys(blockUpd).length) await db.ref("/").update(blockUpd).catch(() => {});
       // Старий час — черзі, але за хвилину (flushRescheduleQueue): адмін міг промахнутись і одразу повернути урок
       // Особисті події — ні: їхній старий час адмінка прибирає з розкладу зовсім.
@@ -762,6 +813,10 @@ exports.onBookingChanged = onValueWritten(
         await db.ref(`freedByMove/${before.date}_${before.time}`).set({
           date: before.date, time: before.time, dur: freed.dur, uid, sendAfter: Date.now() + 60000,
         }).catch(() => {});
+      }
+      // Строк оплати відлічується від перенесення: нове сповіщення, нагадування і час на оплату
+      if (after.payment?.status === "awaiting" || !after.payment) {
+        await db.ref(`bookings/${uid}/${bookingId}`).update({ movedAt: Date.now(), ...(after.payment ? { "payment/notifiedAt": null, "payment/remindedAt": null } : {}) }).catch(() => {});
       }
       // Підтвердження присутності стосувалось старого часу — скидаємо (учень підтвердить новий)
       if (after.studentConfirmed) await db.ref(`bookings/${uid}/${bookingId}/studentConfirmed`).remove().catch(() => {});
@@ -803,6 +858,9 @@ exports.enforceBookingPrice = onValueCreated(
     if (!b || b.createdBy || b.movedFrom || b.status !== "pending") return;
     if (uid === "personal" || uid === "admin" || uid.startsWith("guest_")) return;
     const ref = db.ref(`bookings/${uid}/${bookingId}`);
+    // Час створення пише телефон учня — неправдоподібний замінюємо часом сервера (на ньому тримається строк оплати)
+    const createdMs = Date.parse(event.time) || Date.now();
+    if (!(Math.abs(Number(b.createdAt) - createdMs) < 10 * 60000)) await ref.update({ createdAt: createdMs }).catch(() => {});
     try {
       const [userSnap, svcSnap, daySnap, ubSnap] = await Promise.all([
         db.ref(`users/${uid}`).get(),
@@ -2576,7 +2634,8 @@ exports.processLessonPayments = onSchedule(
           // (ще не сплачений рахунок нового запису переносу не заважає)
           if (b.rescheduledFrom && (!b.payment?.status || b.payment.status === "awaiting") && b.status !== "cancelled") {
             const oldId = LP.findPaidAncestor(all, bookingId);
-            if (oldId) {
+            // Уже проведений урок «перенести» разом з оплатою не можна
+            if (oldId && kyivLocalToMs(all[oldId].date, all[oldId].time) > (Number(b.createdAt) || now)) {
               const old = all[oldId];
               const upd = {
                 [`${base}/payment`]: { ...old.payment, transferredFrom: oldId },
@@ -2608,7 +2667,7 @@ exports.processLessonPayments = onSchedule(
 
           if (settings.autoRefundStudentCancel && b.cancelledBy === "student" && b.payment?.status === "paid" && b.payment.method !== "package" && !b.payment.refundError) {
             const lessonMs = kyivLocalToMs(b.date, b.time);
-            const cancelledAt = Number(b.cancelledAt) || now;
+            const cancelledAt = Number(b.cancelledSrvAt) || now;
             if (LP.refundDueOnStudentCancel(lessonMs, cancelledAt, settings)) {
               await requestMonoRefund(MONOBANK_TOKEN.value(), `${base}/payment`, b.payment.invoiceId, `refund-${bookingId}`);
             }

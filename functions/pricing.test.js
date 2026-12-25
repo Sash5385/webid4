@@ -36,4 +36,15 @@ assert.deepEqual(p(rb(600), r), { price: 1200 });       // стара форму
 assert.deepEqual(p(rb(1), r), { price: 1200 });
 // rescheduledFrom без реального старого запису -> як новий запис
 r = c({ booking: mk({ price: 1, rescheduledFrom: "x y" }), user: {}, services: svcs, day, userBookings: ub }); assert.deepEqual(p(mk({ price: 1, rescheduledFrom: "x y" }), r), { price: 600 });
+// Кілька годинних слотів: фіксована ціна діє лише на свою годину
+{
+  const S1 = [{ id: "s", type: "school", duration: 60, price: 600, active: true }], sl = (time, o) => ({ time, available: true, ...o });
+  const price = (day, user = {}, hours = 2) => c({ booking: { date: "2026-01-05", time: "09:00", durationHours: hours, serviceId: "s" }, user, services: S1, day }).expected;
+  const A = require("assert");
+  A.deepStrictEqual(price({ slot0900: sl("09:00", { fixedPrice: 500 }), slot1000: sl("10:00") }), { price: 1100, manualPrice: 1100, surcharge: null, discountAmt: null });
+  A.strictEqual(price({ slot0900: sl("09:00"), slot1000: sl("10:00", { fixedPrice: 500 }) }, { discount: 50 }).price, 1050);
+  A.strictEqual(price({ slot0900: sl("09:00", { fixedPrice: 900, durMin: 120 }), slot0930: { time: "09:30", phantom: true }, slot1000: { time: "10:00", phantom: true } }).price, 900);
+  A.strictEqual(price({ slot0900: sl("09:00", { fixedPrice: 500 }), slot1000: sl("10:00") }, {}, 1).price, 500);
+  A.strictEqual(price({ slot0900: sl("09:00"), slot1000: sl("10:00", { surcharge: 100 }) }).price, 1300);
+}
 console.log("pricing tests OK");
