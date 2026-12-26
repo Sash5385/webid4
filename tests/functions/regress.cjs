@@ -54,6 +54,17 @@ const T = {
       assert.equal(u.notes, undefined); assert.equal(await get("admin_data/studentNotes/u"), "важливо\nз картки"); assert.equal(u.maneuverCounts.parking90, 3); assert.ok(u.badges.m1);
     } finally { auth.getUser = orig; }
   },
+  async "журнал змін: перенесення пишеться один раз, повернення назад прибирає рядок"() {
+    const d = D(3), a = { date: d, time: "10:00", durationHours: 1, price: 600, status: "confirmed", studentName: "A", createdAt: 1 }, z = { ...a, time: "12:00" };
+    const at = Date.now(), run = (x, y, id, ms) => F.onBookingChanged.run({ ...ev(x, y, { uid: "a", bookingId: "b1" }), id, time: new Date(at + ms).toISOString() });
+    await seed({ admin_data: { services: SVC } });
+    await run(a, z, "x/1", 0); await run(a, z, "x/1", 0);
+    assert.deepEqual(Object.values(await get("admin_data/bookingLog/b1")), [{ ts: at, from: { when: `${d} 10:00` }, to: { when: `${d} 12:00` } }]);
+    await run(z, a, "x2", 5000);
+    assert.equal(Object.values(await get("admin_data/bookingLog/b1"))[0].to, undefined);
+    await F.onBookingChanged.run(ev(a, z, { uid: "personal", bookingId: "p1" }));
+    assert.equal(await get("admin_data/bookingLog/p1"), null);
+  },
   async "нотатки: після бекапу переїжджають у закриту частину; повторний прогін нічого не дублює"() {
     const file = { save: async () => {} }, bucket = { exists: async () => [true], file: () => file, getFiles: async () => [[]] };
     const st = admin.storage(), orig = st.bucket; st.bucket = () => bucket;

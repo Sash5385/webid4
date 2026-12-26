@@ -6,6 +6,7 @@ import { ref, onValue } from "firebase/database";
 import { db } from "../firebase";
 import { ThemeContext } from "../theme.js";
 import { useBackClose } from "../ui";
+import { dbFail } from "../errorReporter.js";
 import { MonthCalendarSheet } from "./schedule/monthCalendar.jsx";
 
 export const JOURNAL_READ_KEY = "journal_read_at";
@@ -77,7 +78,7 @@ function buildDayGroups(events) {
 }
 
 const noun = n => plural(n, "подія", "події", "подій");
-const TYPE_PREFIX = { new: "✓", cancel: "✕", reschedule: "↻", new_student: "🆕" };
+const TYPE_PREFIX = { new: "✓", cancel: "✕", reschedule: "↻", change: "✎", new_student: "🆕" };
 
 // Нові реєстрації — окреме джерело даних (users), а не bookings: подія
 // "людина вперше з'явилась у застосунку", а не щось про її запис.
@@ -192,7 +193,14 @@ function LoginsSheet({ events, prevReadAt, onClose, theme }) {
   );
 }
 
-function buildEvents(data) {
+// Зміна запису словами: { when:"2026-12-28 10:00", hours, price, debt } → «28.12 10:00 · 1 год · 600 ₴»
+const fmtWhen = w => { const [d, t] = String(w).split(" "); const [, m, day] = d.split("-"); return `${day}.${m} ${t || ""}`.trim(); };
+const FIELD = { when: fmtWhen, hours: v => `${String(v).replace(".", ",")} год`, price: v => `${v} ₴`, debt: v => v ? `борг ${v} ₴` : "без боргу" };
+const describe = o => Object.keys(FIELD).filter(k => o?.[k] != null).map(k => FIELD[k](o[k])).join(" · ");
+const pairs = (from, to) => Object.keys(FIELD).filter(k => from?.[k] != null && to?.[k] != null).map(k => `${FIELD[k](from[k])} → ${FIELD[k](to[k])}`).join(", ");
+
+// log — admin_data/bookingLog/{bookingId}: що саме змінювали у записі (пише сервер, functions/bookingLog.js)
+function buildEvents(data, log) {
   const evs = [];
   if (!data) return evs;
   Object.values(data).forEach(userBkgs => {
@@ -206,9 +214,23 @@ function buildEvents(data) {
       const durH = b.durationHours ?? (b.durMin ? b.durMin / 60 : null);
       const durStr = durH ? ` · ${durH} год` : "";
       const slot = [dateStr, b.time].filter(Boolean).join(" ") + durStr;
-      if (b.createdAt)     evs.push({ id: `${key}_new`,        type: "new",        ts: b.createdAt,     name, slot, by: b.createdBy   || "" });
+      const edits = Object.entries(log?.[key] || {}).filter(([, e]) => e?.ts && e.to && e.from).sort((x, y) => x[1].ts - y[1].ts);
+      edits.forEach(([id, e]) => evs.push({ id: `${key}_${id}`, type: e.to.when ? "reschedule" : "change", ts: e.ts, name, slot,
+        was: describe(e.from), now: describe(e.to), diff: pairs(e.from, e.to), by: "admin" }));
+      // Учень переносить урок новим записом: звідки — з rescheduledFrom («дата час» або id старого запису)
+      const src = b.rescheduledFrom && userBkgs[b.rescheduledFrom];
+      const fromWhen = src?.date ? `${src.date} ${src.time || ""}` : /^\d{4}-\d\d-\d\d /.test(b.rescheduledFrom || "") ? b.rescheduledFrom : null;
+      // «Новий запис» — з часом, на який записували спочатку
+      const first = k => edits.find(([, e]) => e.from[k] != null)?.[1].from[k];
+      const [d0, t0] = (first("when") || `${b.date || ""} ${b.time || ""}`).split(" "), h0 = first("hours") ?? durH;
+      const slot0 = [d0.split("-").reverse().join("."), t0].filter(Boolean).join(" ") + (h0 ? ` · ${h0} год` : "");
+      const moved = fromWhen && d0 ? { was: fmtWhen(fromWhen), now: fmtWhen(`${d0} ${t0}`) } : null;
+      if (b.createdAt)     evs.push({ id: `${key}_new`,        type: "new",        ts: b.createdAt,     name, slot: slot0, by: b.createdBy   || "", ...(moved && { ...moved, diff: `${moved.was} → ${moved.now}${h0 ? ` · ${h0} год` : ""}` }) });
       if (b.cancelledAt)   evs.push({ id: `${key}_cancel`,     type: "cancel",     ts: b.cancelledAt,   name, slot, by: b.cancelledBy  || "" });
-      if (b.rescheduledAt) evs.push({ id: `${key}_reschedule`, type: "reschedule", ts: b.rescheduledAt, name, slot, by: "admin" });
+      // Старі перенесення (до появи журналу змін) — без «було»; нові вже показано вище
+      if (b.rescheduledAt && !edits.some(([, e]) => e.from.when && Math.abs(e.ts - b.rescheduledAt) < 120000)) {
+        evs.push({ id: `${key}_reschedule`, type: "reschedule", ts: b.rescheduledAt, name, slot, by: "admin" });
+      }
     });
   });
   return evs.sort((a, b) => b.ts - a.ts);
@@ -287,6 +309,8 @@ function EventDetailSheet({ ev, meta, onClose, theme }) {
           <div style={{padding:"14px 20px 28px",display:"flex",flexDirection:"column",gap:8}}>
             <InfoRow label="УЧЕНЬ" value={ev.name} valueStyle={{fontSize:16,fontWeight:800,color:theme.TEXT}} theme={theme} />
             {ev.slot && <InfoRow label={ev.type === "new_student" ? "ТЕЛЕФОН" : "ЗАНЯТТЯ"} value={ev.slot} theme={theme} />}
+            {ev.was && <InfoRow label="БУЛО" value={ev.was} theme={theme} />}
+            {ev.now && <InfoRow label="СТАЛО" value={ev.now} valueStyle={{color:theme.TEXT}} theme={theme} />}
             {byLabel && <InfoRow label="ДІЯ ВІД" value={byLabel} theme={theme} />}
           </div>
         </div>
@@ -320,10 +344,13 @@ export default function JournalView() {
     new:         { label: "Новий запис", color: theme.GREEN, icon: "📅" },
     cancel:      { label: "Скасовано",   color: theme.RED,   icon: "✗"  },
     reschedule:  { label: "Перенос",     color: theme.GOLD,  icon: "↔"  },
+    change:      { label: "Змінено",     color: theme.PURPLE, icon: "✎" },
     new_student: { label: "Новий учень", color: theme.BLUE,  icon: "🆕" },
   };
 
-  const [bookingEvents, setBookingEvents] = useState([]);
+  const [bookings,   setBookings]   = useState(null);
+  const [bookingLog, setBookingLog] = useState(null);
+  const bookingEvents = React.useMemo(() => buildEvents(bookings, bookingLog), [bookings, bookingLog]);
   const [studentEvents, setStudentEvents] = useState([]);
   const events = React.useMemo(
     () => [...bookingEvents, ...studentEvents].sort((a, b) => b.ts - a.ts),
@@ -354,10 +381,11 @@ export default function JournalView() {
   useEffect(() => {
     setJournalReadAt();
     const unsub = onValue(ref(db, "bookings"), snap => {
-      setBookingEvents(buildEvents(snap.val()));
+      setBookings(snap.val());
     });
+    const unLog = onValue(ref(db, "admin_data/bookingLog"), snap => setBookingLog(snap.val()), dbFail("journal:log"));
     // Події, що прийшли, поки журнал відкритий, уже переглянуто — бейдж після виходу не потрібен
-    return () => { unsub(); setJournalReadAt(); window.dispatchEvent(new Event("journal-read")); };
+    return () => { unsub(); unLog(); setJournalReadAt(); window.dispatchEvent(new Event("journal-read")); };
   }, []);
 
   useEffect(() => {
@@ -515,7 +543,7 @@ export default function JournalView() {
                   </div>
                   <div style={{fontSize:10.5,marginTop:2,fontWeight:700,color:"rgba(255,255,255,0.8)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                     {prefix} {meta.label}
-                    {ev.slot && <span> · {ev.slot}</span>}
+                    {(ev.diff || ev.slot) && <span> · {ev.diff || ev.slot}</span>}
                     {byLabel && <span> · {byLabel}</span>}
                   </div>
                 </div>
