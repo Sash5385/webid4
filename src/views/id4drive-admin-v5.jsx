@@ -4493,7 +4493,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                 } else {
                   update(studentRef, {
                     name: b.name, phone: phoneUA, type: b.type || "private",
-                    discount: 0, notes: "", blocked: false, isVip: false, hours: 0,
+                    discount: 0, blocked: false, isVip: false, hours: 0,
                     createdAt: Date.now(),
                   }).catch(dbFail("admin-v5:4219"));
                 }

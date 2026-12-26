@@ -116,12 +116,12 @@ function tooSoon(date, startMin, settings, nowMs) {
   return kyivLocalToMs(date, minToTime(startMin)) <= nowMs + hrs * 3600 * 1000;
 }
 
-// Список відкритих стартів дня: ["HH:MM", ...] (відсортований, унікальний).
+// Відкриті слоти дня: { "HH:MM": тривалість у хв }.
 // day — знімок timeslots/{date}; settings — admin_settings; nowMs — поточний момент.
-function computeOpenSlots({ day, date, settings, nowMs = Date.now() }) {
+function openSlotDurations({ day, date, settings, nowMs = Date.now() }) {
   const s = settings || {};
   const ctx = dayContext(day, date, s);
-  if (ctx.emptyOffDay) return [];
+  if (ctx.emptyOffDay) return {};
   const { docs } = ctx;
 
   const stickyEnabled = !!s.stickyTimeEnabled;
@@ -131,7 +131,7 @@ function computeOpenSlots({ day, date, settings, nowMs = Date.now() }) {
   const lunchEndMin = ctx.lunch.lunchEnabled ? ctx.lunch.lunchEnd * 60 : null;
   const lunchStartMin = ctx.lunch.lunchEnabled ? ctx.lunch.lunchStart * 60 : null;
 
-  const out = new Set();
+  const out = {};
   for (const entry of docs) {
     if (!isPubliclyFree(entry.doc, nowMs)) continue;
     const dur = effectiveDur(entry, docs);
@@ -156,10 +156,16 @@ function computeOpenSlots({ day, date, settings, nowMs = Date.now() }) {
         (stickyMode !== "before" && entry.start === iv.end));
       if (!nearLunch && !nearTaken) continue;
     }
-    out.add(minToTime(entry.start));
+    out[minToTime(entry.start)] = dur;
   }
-  return [...out].sort();
+  return out;
 }
+
+// Список відкритих стартів дня: ["HH:MM", ...] (відсортований, унікальний)
+const computeOpenSlots = (args) => Object.keys(openSlotDurations(args)).sort();
+
+// Лише розтягнуті слоти (не 60 хв): { "HH:MM": хв } — FindDrive показує й бронює їх цілим блоком
+const stretchedSlots = (args) => Object.fromEntries(Object.entries(openSlotDurations(args)).filter(([, d]) => d !== 60));
 
 // Чи можна зайняти [time, time+durMin) на дату. Повертає { ok:true, startMin } або { ok:false, reason }.
 function checkClaimRange({ day, date, time, durMin, settings, nowMs = Date.now() }) {
@@ -224,7 +230,17 @@ function buildDatesPayload({ dates, daysByDate, settings, nowMs = Date.now(), su
   return out;
 }
 
+// Тривалості розтягнутих слотів по датах: { "YYYY-MM-DD": { "HH:MM": 120 } } — лише дати, де вони є
+function buildDurationsPayload({ dates, daysByDate, settings, nowMs = Date.now() }) {
+  const out = {};
+  for (const date of dates) {
+    const d = stretchedSlots({ day: daysByDate[date] || {}, date, settings, nowMs });
+    if (Object.keys(d).length) out[date] = d;
+  }
+  return out;
+}
+
 module.exports = {
   timeToMin, minToTime, kyivLocalToMs, kyivToday, addDays,
-  isPubliclyFree, computeOpenSlots, checkClaimRange, applyFlatUpdates, claimBlockUpdates, buildDatesPayload,
+  isPubliclyFree, computeOpenSlots, checkClaimRange, applyFlatUpdates, claimBlockUpdates, buildDatesPayload, openSlotDurations, stretchedSlots, buildDurationsPayload,
 };

@@ -199,7 +199,7 @@ export function PackagesEditor({ pay, updPay }) {
   return (
     <div style={{ marginTop: 12 }} data-testid="lp-packages">
       <div style={{ fontSize: 12, fontWeight: 800, color: GOLD }}>Пакети уроків</div>
-      <div style={{ fontSize: 11, color: DIM, margin: "2px 0 8px" }}>Учень купує години наперед, уроки списуються з пакета замість оплати кожного. Ціна 0 — пакет не продається.</div>
+      <div style={{ fontSize: 11, color: DIM, margin: "2px 0 8px" }}>Учень купує години наперед, уроки (і ті, що записуєте ви) самі списуються з пакета замість оплати кожного. Ціна 0 — пакет не продається.</div>
       {sizes.map(h => (
         <div key={h} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 5 }}>
           <span style={{ fontSize: 13, fontWeight: 800, color: TEXT, minWidth: 54 }}>{h} год</span>

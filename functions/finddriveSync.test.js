@@ -61,6 +61,12 @@ test("розтягнутий слот (durMin 90) лишається відкр�
   assert.deepStrictEqual(open(day), ["09:00", "12:00"]);
 });
 
+test("тривалості: лише розтягнуті слоти; без них дати немає", () => {
+  const args = { dates: [DATE, "2026-11-11"], daysByDate: { [DATE]: { slot0900: free("09:00", { durMin: 120 }), slot1400: free("14:00") }, "2026-11-11": mkDay([9]) }, settings, nowMs: NOW };
+  assert.deepStrictEqual(core.buildDurationsPayload(args), { [DATE]: { "09:00": 120 } });
+  assert.deepStrictEqual(core.buildDatesPayload(args)[DATE], ["09:00", "14:00"]);
+});
+
 test("вихідний за шаблоном без слотів — порожньо; закритий день не показує зайняте", () => {
   const ws = weekAll.map((d, i) => (i === 1 ? { ...d, enabled: false } : d)); // вівторок вимкнено
   assert.deepStrictEqual(open({}, { ...settings, weekSchedule: ws }), []);

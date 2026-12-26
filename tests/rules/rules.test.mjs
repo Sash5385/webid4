@@ -194,6 +194,17 @@ await t("DELETE other student's phantom", X, () => remove(R(S1, slotPath("slot15
 await t("free LEGACY booked slot (no bookedBy)", X, () => update(R(S1, slotPath("slot1600")), { available: true, bookingStart: null }));
 await t("delete own phantom", A, () => remove(R(S2, slotPath("slot1530"))));
 await t("free admin-blocked slot", X, () => update(R(S1, slotPath("slot1100")), { available: true }));
+// VIP і «лише приватні» — діють і в правилах бази, не лише в застосунку
+const book = (s, o = {}) => update(R(s, slotPath(o.id || "slot2100")), { available: false, bookingStart: true, bookedBy: o.uid || "stu1" });
+const spec = (o) => env.withSecurityRulesDisabled((c) => update(ref(c.database(), "/"), { [slotPath("slot2100")]: { time: "21:00", available: true, ...o, isVip: null, type: null }, "users/stu1/isVip": o.isVip || null, "users/stu1/profile/studentType": o.type || "school" }));
+await spec({ vipOnly: true }); await t("non-VIP books VIP slot", X, () => book(S1));
+await spec({ vipOnly: true, isVip: true }); await t("VIP books VIP slot", A, () => book(S1));
+await spec({ vipOnly: true, offeredTo: { stu1: { until: NOW + DAY } } }); await t("invited non-VIP books VIP slot", A, () => book(S1));
+await spec({ privateOnly: true }); await t("school student books private-only slot", X, () => book(S1));
+await spec({ privateOnly: true, type: "private" }); await t("private student books private-only slot", A, () => book(S1));
+await spec({}); await t("ordinary slot control", A, () => book(S1));
+await t("student reads instructor notes", X, () => get(R(S1, "admin_data/studentNotes/stu1")));
+await t("admin writes instructor notes", A, () => set(R(ADM, "admin_data/studentNotes/stu1"), "x"));
 await t("free own slot (clears bookedBy)", A, () => update(R(S2, slotPath("slot1500")), { available: true, bookingStart: null, bookedBy: null }));
 await t("free slot but leave bookedBy behind", X, () => update(R(S1, slotPath("slot1000")), { bookedBy: "stu1", available: true }));
 await t("free slot sets bookedBy while available:true", X, () => update(R(S1, slotPath("slot2000")), { available: true, bookedBy: "stu1" }));

@@ -3,7 +3,7 @@ import { normalizePhoneUA } from "../phone.js";
 import { lessonDone, mergedContinuations } from "../lessonMerge.js";
 import { useState, useEffect, useContext, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { ref, onValue, update, push, remove, get } from "firebase/database";
+import { ref, onValue, update, push, remove, get, set } from "firebase/database";
 import { db, auth } from "../firebase";
 import { dbFail } from "../errorReporter.js";
 
@@ -1000,6 +1000,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
 `;
 
   const [students,     setStudents]     = useState([]);
+  const [privNotes, setPrivNotes] = useState({});
   const [detailStudent,setDetailStudent] = useState(null);
   const [search,       setSearch]       = useState("");
   const [filterType,   setFilterType]   = useState("all");
@@ -1032,6 +1033,8 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   }, [studentJump, students]);
 
   useEffect(() => {
+    // Нотатки інструктора — у закритій частині бази (admin_data): вузол users/{uid} учень може прочитати
+    const unNotes = onValue(ref(db, "admin_data/studentNotes"), s => setPrivNotes(s.val() || {}), dbFail("students:notes"));
     const unsub = onValue(ref(db, "users"), snap => {
       const data = snap.val() || {};
       // Вузол без анкети, імені й телефону — не учень (людина лише відкрила застосунок або картку щойно видалено)
@@ -1059,7 +1062,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
       }));
       setLoading(false);
     });
-    return unsub;
+    return () => { unNotes(); unsub(); };
   }, []);
 
   // Майбутні уроки учня скасовуємо; те, що вже почалось чи пройшло, не чіпаємо. Слоти звільняє сервер (onBookingChanged)
@@ -1097,15 +1100,19 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     setStudents(ss=>ss.map(x=>x.id===id?{...x,...patch}:x));
     // Зареєстрований учень: імʼя, телефон, email і тип живуть у profile (звідти їх і читаємо)
     const reg = students.find(x=>x.id===id)?.registered;
-    const upd = Object.fromEntries(Object.entries(patch).map(([k,v]) => [reg && ["name","phone","email","type"].includes(k) ? `profile/${k === "type" ? "studentType" : k}` : k, v]));
-    update(ref(db,`users/${id}`),upd).catch(dbFail("students:886"));
+    if ("notes" in patch) {
+      const was = withHours.find(x=>x.id===id)?.notes || "", txt = String(patch.notes || "").trim();
+      if (txt !== was) update(ref(db), { [`admin_data/studentNotes/${id}`]: txt || null, [`users/${id}/notes`]: null }).catch(dbFail("students:notes-save"));
+    }
+    const upd = Object.fromEntries(Object.entries(patch).filter(([k]) => k !== "notes").map(([k,v]) => [reg && ["name","phone","email","type"].includes(k) ? `profile/${k === "type" ? "studentType" : k}` : k, v]));
+    if (Object.keys(upd).length) update(ref(db,`users/${id}`),upd).catch(dbFail("students:886"));
   };
   const deleteStudent = async id => {
     const had = futureOf(id).length > 0;
     cancelFuture(id);
     setStudents(ss=>ss.filter(x=>x.id!==id));
     await leaveQueues(id);
-    update(ref(db), { [`chatMeta/${id}`]: null }).catch(dbFail("students:chatMeta"));
+    update(ref(db), { [`chatMeta/${id}`]: null, [`admin_data/studentNotes/${id}`]: null }).catch(dbFail("students:chatMeta"));
     const fail = dbFail("students:delete");
     if (!had) { remove(ref(db,`users/${id}`)).catch(fail); return; }
     // Сервер ще шле учню «урок скасовано» — адреси пушів лишаємо на пів хвилини, решту картки стираємо одразу
@@ -1129,11 +1136,12 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     const newRef = await push(ref(db,"users"),{
       name:data.name.trim(), phone:data.phone.trim(), type:data.type,
       ...(data.email ? {email:data.email} : {}),
-      discount:Number(data.discount)||0, notes:data.notes.trim(), blocked:false,
+      discount:Number(data.discount)||0, blocked:false,
       isVip:data.isVip||false, noIntervalLimit:data.noIntervalLimit||false, hours:0,
       ...(data.customPrice ? {customPrice:Number(data.customPrice)} : {}),
       createdAt:Date.now(),
     });
+    if (data.notes?.trim()) set(ref(db, `admin_data/studentNotes/${newRef.key}`), data.notes.trim()).catch(dbFail("students:notes-save"));
     setShowNew(false);
   };
 
@@ -1157,7 +1165,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   const qDigits = /^[\d\s()+-]+$/.test(q) ? q.replace(/\D/g,"") : "";
   // Записи, зроблені до реєстрації (guest_<телефон>), — теж години учня, як і в «Історії»
   const guestKey = s => { const d = String(s.phone || "").replace(/\D/g, ""), k = `guest_${d}`; return d.length >= 9 && k !== s.id ? k : null; };
-  const withHours = students.map(s => ({ ...s, hours: (studentStats[s.id]?.schoolHours || 0) + (studentStats[guestKey(s)]?.schoolHours || 0) }));
+  const withHours = students.map(s => ({ ...s, notes: s.notes || privNotes[s.id] || "", hours: (studentStats[s.id]?.schoolHours || 0) + (studentStats[guestKey(s)]?.schoolHours || 0) }));
   const list = withHours
     .filter(s=>(!q||(s.name||"").toLowerCase().includes(q)||(s.phone||"").includes(q)||(qDigits && String(s.phone||"").replace(/\D/g,"").includes(qDigits)))&&(filterType==="all"||s.type===filterType))
     .sort((a,b)=>{

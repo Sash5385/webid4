@@ -102,6 +102,20 @@ const scenarios = {
     check(await L.readAs(L.ADMIN_UID, 'chatMeta') === 200, 'адмін читає лічильники чатів')
     await noErrors(errs, p); await p.close()
   },
+  async 'нотатки про учня: читаються зі старого й нового місця, пишуться лише в закриту частину'(browser) {
+    await L.seed(); const errs = []
+    await L.put(`users/${L.STUDENT}/notes`, 'стара нотатка')
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'students')); await p.reload(); await p.waitForTimeout(2500)
+    await p.getByText('Петро Учень').first().click(); await p.waitForTimeout(900)
+    check(await p.getByText('стара нотатка').count() > 0, 'нотатку зі старого місця видно')
+    await p.getByText('Редагувати', { exact: true }).first().click(); await p.waitForTimeout(400)
+    await p.getByPlaceholder('Нотатки…').first().fill('боїться траси'); await p.getByRole('button', { name: /Зберегти/ }).first().click(); await p.waitForTimeout(900)
+    check((await L.read(`admin_data/studentNotes/${L.STUDENT}`)) === 'боїться траси', 'записано в закриту частину')
+    check((await L.read(`users/${L.STUDENT}/notes`)) == null, 'у вузлі учня нотатки немає')
+    check(await p.getByText('боїться траси').count() > 0, 'нову нотатку видно в картці')
+    await noErrors(errs, p); await p.close()
+  },
   async 'учні: двійник, блокування з підтвердженням, видалення прибирає чергу і чат'(browser) {
     await L.seed(); const errs = [], d = L.dayPlus(3)
     // Гість із власною карткою і уроком; «Олена» — зайва картка з тим самим номером

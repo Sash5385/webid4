@@ -106,6 +106,13 @@ function requiresPayment(uid, b, s, user = null) {
   return true;
 }
 
+// Урок, який записав сам інструктор: рахунок не виставляємо, але куплений пакет списуємо (за notifyHours до уроку)
+function packageOnlyDue(uid, b, lessonMs, now, rawSettings, user = null) {
+  const s = normalizeSettings(rawSettings);
+  if (requiresPayment(uid, b, s, user) || !requiresPayment(uid, b, { ...s, requireForAdminBookings: true }, user)) return false;
+  return !b.payment?.status && lessonMs > now && now >= lessonMs - s.notifyHours * HOUR;
+}
+
 const isPaid = (b) => b?.payment?.status === "paid";
 
 // Час, до якого треба оплатити (мс).
@@ -283,7 +290,7 @@ module.exports = {
   DEFAULT_SETTINGS,
   normalizeSettings,
   bookingTotal,
-  requiresPayment,
+  requiresPayment, packageOnlyDue,
   paymentDeadlineMs,
   planPaymentAction,
   canStartPayment,

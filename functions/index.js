@@ -4,7 +4,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onValueCreated, onValueUpdated, onValueWritten } = require("firebase-functions/v2/database");
 const admin = require("firebase-admin");
 const { blockRangeUpdates, restoreRangeUpdates } = require("./slotRules");
-const { computeExpectedBookingPrice, buildPricePatch } = require("./pricing");
+const { computeExpectedBookingPrice, buildPricePatch, findBaseService } = require("./pricing");
 const { buildIcs, newCalToken, tokenFromPath, TOKEN_RE } = require("./calendarFeed");
 const {
   CALENDAR_SECRETS, getCalendarClient, buildEvent, getBookingSchedule, fromCalendarEvent, isIgnorableCalendarError,
@@ -250,7 +250,8 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
   const autoFifo = fifoSnap.exists() ? fifoSnap.val() !== false : true;
   // За 3 год і менше до уроку не записуємо мовчки — учень може не побачити й не прийти.
   // Лише пропозиція наступному: підтвердить сам.
-  if (autoFifo && kyivLocalToMs(date, time) - Date.now() < 3 * 3600e3) {
+  // Так само, коли звільнилось не стільки, скільки просив учень: ціна інша — вирішує він сам
+  if (autoFifo && (hoursFor(next) !== (next.durationHours || 1) || kyivLocalToMs(date, time) - Date.now() < 3 * 3600e3)) {
     if ((await db.ref("admin_settings/autoQueueOffer/enabled").get()).val() === false) return; // «Пропозиція з черги» вимкнена
     const upd = { status: "offered" };
     if (freedDurationHours || hoursFor(next) !== (next.durationHours || 1)) upd.offerDurationHours = hoursFor(next);
@@ -296,15 +297,9 @@ async function autoBookFromQueue(next, date, time, slotKey, freedDurationHours =
   const services = Array.isArray(servicesVal) ? servicesVal : Object.values(servicesVal || {});
   const durationHours = freedDurationHours || next.durationHours || 1;
   const svcType = next.studentType || "school";
-  const baseService =
-    services.find(s => s && s.active !== false && s.type === svcType && Number(s.duration) === 60) ||
-    services.find(s => s && s.type === svcType && Number(s.duration) === 60);
-
-  if (!baseService) {
-    // Немає підхожої послуги — не можемо коректно порахувати ціну, лишаємо звичайне запрошення.
-    await db.ref(`queue/${slotKey}/entries/${next.uid}`).update({ status: "offered" });
-    return;
-  }
+  const baseService = findBaseService(services.filter(Boolean), svcType);
+  // Послугу вимкнено — запис цього типу закрито: нікого не записуємо й не запрошуємо
+  if (!baseService) { console.log(`autoBookFromQueue: немає діючої послуги ${svcType}`); return; }
 
   const day = daySnap.val() || {};
   const [bh, bm] = time.split(":").map(Number);
@@ -1164,6 +1159,25 @@ async function mergeInvitedStudentRecord(uid, profile) {
   }
 }
 
+const joinNotes = (...list) => [...new Set(list.map((x) => String(x || "").trim()).filter(Boolean))].join("\n");
+
+// Нотатки інструктора зі старого місця (users/{uid}/notes, його бачить сам учень) — у закриту частину бази.
+// Лише після вдалого бекапу. Повторюється щодня: стара відкрита вкладка адмінки ще може писати по-старому.
+async function moveStudentNotes() {
+  const [users, priv] = await Promise.all(["users", "admin_data/studentNotes"].map(async (p) => (await db.ref(p).get()).val() || {}));
+  const upd = {};
+  let moved = 0;
+  for (const [uid, u] of Object.entries(users)) {
+    if (u?.notes === undefined) continue;
+    upd[`users/${uid}/notes`] = null;
+    const all = joinNotes(priv[uid], u.notes);
+    if (all && all !== priv[uid]) { upd[`admin_data/studentNotes/${uid}`] = all; moved++; }
+  }
+  if (Object.keys(upd).length) await db.ref().update(upd);
+  if (moved) await pushAdmin("🔒 Нотатки про учнів перенесено", `У закриту частину бази: ${moved}. Учні їх більше не бачать.`).catch(() => {});
+  return moved;
+}
+
 // Переносить «заглушку» адміна (users/{oldKey} без profile) у зареєстрований акаунт uid
 async function mergeStubInto(uid, oldKey) {
   const old = (await db.ref(`users/${oldKey}`).get()).val();
@@ -1178,7 +1192,12 @@ async function mergeStubInto(uid, oldKey) {
   ["discount", "customPrice", "hours", "hoursOffset", "slotColor"].forEach((f) => { if (!cur[f]) put(f, old[f]); });
   ["isVip", "noIntervalLimit", "blocked"].forEach((f) => { if (cur[f] !== undefined || old[f] !== undefined) put(f, !!(cur[f] || old[f])); });
   if (!cur.payRequired) { put("payRequired", old.payRequired); put("payRequiredAt", old.payRequiredAt); }
-  put("notes", [...new Set([cur.notes, old.notes].map((x) => String(x || "").trim()).filter(Boolean))].join("\n") || undefined);
+  // Нотатки інструктора — у закритій частині бази (users/{uid} учень може прочитати)
+  const priv = (await db.ref("admin_data/studentNotes").get()).val() || {};
+  const notes = joinNotes(priv[uid], cur.notes, priv[oldKey], old.notes);
+  if (notes) patch[`admin_data/studentNotes/${uid}`] = notes;
+  patch[`admin_data/studentNotes/${oldKey}`] = null;
+  patch[`users/${uid}/notes`] = null;
   put("createdAt", Math.min(...[cur.createdAt, old.createdAt].map(Number).filter((x) => x > 0)) || undefined);
   if (patch[`users/${uid}/createdAt`] === Infinity) delete patch[`users/${uid}/createdAt`];
   if (old.badges) put("badges", { ...old.badges, ...(cur.badges || {}) });
@@ -2484,7 +2503,7 @@ async function isAdminRequest(req) {
 exports.backupNow = onRequest({ region: "europe-west1", cors: true, memory: "1GiB", timeoutSeconds: 300 }, async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
   if (!(await isAdminRequest(req))) { res.status(403).json({ ok: false }); return; }
-  try { res.json(await runBackup("manual")); }
+  try { const done = await runBackup("manual"); await moveStudentNotes().catch((e) => console.error("moveStudentNotes:", e)); res.json(done); }
   catch (e) { res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 300) }); }
 });
 
@@ -2523,7 +2542,7 @@ exports.mergeStudent = onRequest({ region: "europe-west1", cors: true }, async (
 
 exports.backupDatabase = onSchedule(
   { schedule: "17 3 * * *", timeZone: "Europe/Kyiv", region: "europe-west1", memory: "1GiB", timeoutSeconds: 540 },
-  async () => { await runBackup("schedule"); }
+  async () => { await runBackup("schedule"); await moveStudentNotes(); }
 );
 
 // ─── Онлайн-оплата уроків: інтернет-еквайринг Monobank (plata by mono) ───────────
@@ -3087,6 +3106,7 @@ exports.processLessonPayments = onSchedule(
           // Настав час оплати (або учень уже отримав рахунок і потім купив пакет) — спершу пробуємо пакет
           const awaitingOpen = !action && b.payment?.status === "awaiting" && deadlineMs && now < deadlineMs;
           if ((action || awaitingOpen) && await payFromPackage(uid, bookingId, b)) continue;
+          if (LP.packageOnlyDue(uid, b, lessonMs, now, settings, payUser)) await payFromPackage(uid, bookingId, b);
           if (!action) continue;
           const total = settings.testAmount ? 1 : LP.bookingTotal(b);
           const when = `${fmtLessonDate(b.date)} о ${b.time}`;

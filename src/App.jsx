@@ -538,7 +538,7 @@ export function TopBar({ tab, onChange, settings, setSettings }) {
                 color:settings.autoHourHeight?"#fff":btnInactiveColor,
                 ...neu(theme, settings.autoHourHeight?`0 3px 8px rgba(91,155,255,0.5)`:null),
               }} className="neu">
-                <span style={{fontSize:11,fontWeight:800}}>Авто</span>
+                <span style={{fontSize:"clamp(9.5px,3vw,11px)",fontWeight:800}}>Авто</span>
                 <span style={{fontSize:8,fontWeight:600,opacity:0.8}}>год</span>
               </button>
               {[8,10,12,14].map(n=>{

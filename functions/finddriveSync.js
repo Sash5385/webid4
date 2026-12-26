@@ -149,7 +149,7 @@ async function handleClaim(body) {
   if (!hasStudent) {
     await studentRef.update({
       name: clientName, phone: String(body.clientPhone).trim(), type: "private",
-      discount: 0, notes: "", blocked: false, isVip: false, hours: 0, createdAt: Date.now(),
+      discount: 0, blocked: false, isVip: false, hours: 0, createdAt: Date.now(),
     }).catch(() => {});
   }
 
@@ -206,9 +206,9 @@ async function readSyncContext() {
   return { settings: (await readVal("admin_settings")) || {} };
 }
 
-async function postSlots(dates) {
+async function postSlots(dates, durations = {}) {
   try {
-    const res = await postSigned(`${FD_BASE}/id4SlotsSync`, { dates }, FD_ID4_SECRET.value());
+    const res = await postSigned(`${FD_BASE}/id4SlotsSync`, { dates, durations }, FD_ID4_SECRET.value());
     if (!res || res.ok !== true) console.warn(`id4SlotsSync відхилено: ${JSON.stringify(res)}`);
     return !!(res && res.ok);
   } catch (e) {
@@ -227,10 +227,11 @@ exports.syncFdSlots = onValueWritten(
     const today = core.kyivToday(nowMs);
     if (!DATE_RE.test(date) || date < today || date > core.addDays(today, WINDOW_DAYS)) return;
     const { settings } = await readSyncContext();
-    const after = core.computeOpenSlots({ day: event.data.after.val() || {}, date, settings, nowMs });
-    const before = core.computeOpenSlots({ day: event.data.before.val() || {}, date, settings, nowMs });
-    if (JSON.stringify(after) === JSON.stringify(before)) return;
-    await postSlots({ [date]: after });
+    const [before, after] = [event.data.before, event.data.after].map((s) => core.openSlotDurations({ day: s.val() || {}, date, settings, nowMs }));
+    const sig = (o) => JSON.stringify(Object.entries(o).sort());
+    if (sig(after) === sig(before)) return;
+    const args = { dates: [date], daysByDate: { [date]: event.data.after.val() || {} }, settings, nowMs };
+    await postSlots(core.buildDatesPayload(args), core.buildDurationsPayload(args));
   }
 );
 
@@ -245,8 +246,8 @@ exports.syncFdSlotsFull = onSchedule(
       readSyncContext(),
       db().ref("timeslots").orderByKey().startAt(dates[0]).endAt(dates[dates.length - 1]).get().then((s) => s.val() || {}),
     ]);
-    const payload = core.buildDatesPayload({ dates, daysByDate, settings: ctx.settings, nowMs });
-    await postSlots(payload);
+    const args = { dates, daysByDate, settings: ctx.settings, nowMs };
+    await postSlots(core.buildDatesPayload(args), core.buildDurationsPayload(args));
     await flushBookingEventQueue();
   }
 );

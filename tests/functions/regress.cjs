@@ -51,9 +51,44 @@ const T = {
       assert.deepEqual(Object.keys(await get("bookings/u")).sort(), ["b1", "b2"]);
       assert.equal(await get("users/card2"), null); assert.equal(await get("users/guest_380501112233"), null);
       assert.equal(u.discount, 100); assert.equal(u.customPrice, 600); assert.equal(u.isVip, true);
-      assert.equal(u.notes, "важливо\nз картки"); assert.equal(u.maneuverCounts.parking90, 3); assert.ok(u.badges.m1);
+      assert.equal(u.notes, undefined); assert.equal(await get("admin_data/studentNotes/u"), "важливо\nз картки"); assert.equal(u.maneuverCounts.parking90, 3); assert.ok(u.badges.m1);
     } finally { auth.getUser = orig; }
   },
+  async "нотатки: після бекапу переїжджають у закриту частину; повторний прогін нічого не дублює"() {
+    const file = { save: async () => {} }, bucket = { exists: async () => [true], file: () => file, getFiles: async () => [[]] };
+    const st = admin.storage(), orig = st.bucket; st.bucket = () => bucket;
+    try {
+      await seed({ users: { a: { name: "A", notes: "боїться траси" }, b: { name: "B", notes: "" }, c: { name: "C", notes: "нове" } }, admin_data: { services: SVC, studentNotes: { c: "старе" } } });
+      for (let i = 0; i < 2; i++) await F.backupDatabase.run({});
+      assert.deepEqual(await get("admin_data/studentNotes"), { a: "боїться траси", c: "старе\nнове" });
+      assert.deepEqual(await get("users"), { a: { name: "A" }, b: { name: "B" }, c: { name: "C" } });
+    } finally { st.bucket = orig; }
+  },
+  async "черга: звільнилось 2 год, а просив 1 — лише пропозиція; рівно стільки — запис; послугу вимкнено — нічого"() {
+    const d = D(3), k = `${d}_10:00`;
+    const run = async (hours, services = SVC) => {
+      await seed({ admin_data: { services }, timeslots: { [d]: { slot1000: slot(), slot1100: slot({ time: "11:00" }) } }, queue: { [k]: { entries: { q: wait("q", 1) } } } });
+      const b = { date: d, time: "10:00", durationHours: hours, status: "confirmed", studentName: "A" };
+      await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: "admin" }, { uid: "a", bookingId: "b1" }));
+      return [await get(`queue/${k}/entries/q`), Object.values(await get("bookings/q") || {})];
+    };
+    let [e, b] = await run(2); assert.equal(e.status, "offered"); assert.equal(e.offerDurationHours, 2); assert.equal(b.length, 0);
+    [e, b] = await run(1); assert.equal(e.status, "booked"); assert.equal(b[0].durationHours, 1);
+    [e, b] = await run(1, [{ ...SVC[0], active: false }]); assert.equal(e.status, "waiting"); assert.equal(b.length, 0);
+  },
+  ...(F.processLessonPayments ? { async "пакет: урок, записаний інструктором, списується сам, але рахунок не виставляється"() {
+    const run = async (o, pk = { p: { status: "active", hours: 5, hoursLeft: 5, amount: 3000, usedValue: 0 } }) => {
+      const k = kyiv(Date.now() + 10 * 36e5);
+      await seed({ activeStudents: { a: true }, admin_settings: { payments: { mode: "required", enabledAt: 1 } }, users: { a: { name: "A" } }, lessonPackages: { a: pk },
+        bookings: { a: { b: { ...k, durationHours: 1, price: 700, status: "confirmed", createdBy: "admin", createdAt: Date.now() - 864e5, ...o } } } });
+      await F.processLessonPayments.run({}); await F.processLessonPayments.run({});
+      return [await get("bookings/a/b"), await get("lessonPackages/a/p/hoursLeft")];
+    };
+    let [b, left] = await run({}); assert.equal(b.payment.method, "package"); assert.equal(left, 4);
+    [b, left] = await run({ noPayment: true }); assert.equal(b.payment, undefined); assert.equal(left, 5);
+    [b] = await run({}, null); assert.equal(b.payment, undefined); assert.equal(b.status, "confirmed");
+    [b, left] = await run({ date: D(6) }); assert.equal(b.payment, undefined); assert.equal(left, 5);
+  } } : {}),
   async "реєстрація: номер не підтверджено — лише підказка адміну, навіть коли карток дві"() {
     const auth = admin.auth(), orig = auth.getUser; auth.getUser = async () => ({});
     try {
@@ -246,7 +281,7 @@ const T = {
   async "перенесення адміном: черзі — за хвилину, повернули назад — нікому, частковий зсув — лише вільне"() {
     const d = D(3), base = { date: d, time: "10:00", durationHours: 2, status: "confirmed", studentName: "A" };
     const taken = (t) => slot({ time: t });
-    const init = () => seed({ queue: { [`${d}_10:00`]: { entries: { q: wait("q", 1) } } },
+    const init = () => seed({ queue: { [`${d}_10:00`]: { entries: { q: wait("q", 1, { durationHours: 2 }) } } },
       timeslots: { [d]: { slot1000: taken("10:00"), slot1100: taken("11:00"), slot1200: { time: "12:00", available: true }, slot1300: { time: "13:00", available: true } } } });
     const move = (from, to) => F.onBookingChanged.run(ev({ ...base, time: from }, { ...base, time: to }, { uid: "a", bookingId: "b1" }));
     const flush = async () => {
@@ -262,7 +297,8 @@ const T = {
     await init(); await F.onBookingChanged.run(ev({ ...base, status: "personal" }, { ...base, status: "personal", time: "12:00" }, { uid: "personal", bookingId: "p1" }));
     assert.equal(await get("freedByMove"), null, "особиста подія");
     await init(); await move("10:00", "11:00"); await flush();
-    assert.equal((await q())[0]?.durationHours, 1);
+    assert.equal((await q()).length, 0); // просив 2 год, а вільна лише одна — пропозиція, не запис
+    assert.equal(await get(`queue/${d}_10:00/entries/q/offerDurationHours`), 1);
     assert.equal(await get(`timeslots/${d}/slot1100/bookedBy`), "a");
   },
   async "об'єднання картки: без сповіщень, скасований урок не займає час"() {
@@ -414,7 +450,7 @@ const T = {
     const open = () => F.onAdminSlotOpened.run(ev({ time: "10:00", adminBlocked: true }, { time: "10:00", adminBlocked: false, available: true }, { date: d, slotId: "slot1000" }));
     const base = { timeslots: { [d]: day }, queue: { [`${d}_10:00`]: { entries: { q: wait("q", 1, { durationHours: 2 }) } } } };
     await seed(base); await open();
-    assert.equal(Object.values(await get("bookings/q"))[0].durationHours, 1); assert.equal(await get(`timeslots/${d}/slot1100/bookedBy`), "B");
+    assert.equal(await get("bookings/q"), null); assert.equal(await get(`queue/${d}_10:00/entries/q/offerDurationHours`), 1); assert.equal(await get(`timeslots/${d}/slot1100/bookedBy`), "B");
     await seed({ ...base, admin_settings: { queueAutoFifo: false } }); await open();
     assert.equal(await get(`queue/${d}_10:00/entries/q/offerDurationHours`), 1);
   },

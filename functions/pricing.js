@@ -31,8 +31,8 @@ const servicesList = (val) => (Array.isArray(val) ? val : Object.values(val || {
 
 // Базова погодинна послуга цього типу (60 хв) — як baseService у BookTab.jsx.
 function findBaseService(services, type) {
-  return services.find((s) => s.active !== false && !s.archived && s.type === type && Number(s.duration) === 60)
-    || services.find((s) => s.type === type && Number(s.duration) === 60) || null;
+  // Вимкнену чи архівну не беремо: запис цього типу тоді закрито
+  return services.find((s) => s.active !== false && !s.archived && s.type === type && Number(s.duration) === 60) || null;
 }
 
 // Надбавка за слоти: клієнт іде кроком 60 хв від старту (BookTab: `slotMin += 60`).
