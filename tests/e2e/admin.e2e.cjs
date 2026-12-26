@@ -116,6 +116,26 @@ const scenarios = {
     check(await p.getByText('боїться траси').count() > 0, 'нову нотатку видно в картці')
     await noErrors(errs, p); await p.close()
   },
+  async 'журнал: «було → стало» для перенесення, ціни й переносу учнем'(browser) {
+    await L.seed(); const errs = [], d = L.dayPlus(3), o = L.dayPlus(5), ts = Date.now()
+    const ua = x => x.split('-').reverse().slice(0, 2).join('.')
+    await L.seedBooking(d, '12:00', 'b1'); await L.put(`bookings/${L.STUDENT}/b1/rescheduledAt`, ts - 40000)
+    await L.seedBooking(o, '15:00', 'b2'); await L.put(`bookings/${L.STUDENT}/b2/rescheduledFrom`, `${d} 09:00`)
+    await L.put('admin_data/bookingLog/b1', {
+      e1: { ts: ts - 60000, from: { when: `${d} 10:00`, hours: 1 }, to: { when: `${d} 12:00`, hours: 2 } },
+      e2: { ts: ts - 30000, from: { price: 600 }, to: { price: 700 } }, e3: { ts: ts - 20000, ids: { x: true } } })
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'journal')); await p.reload(); await p.waitForTimeout(2500)
+    const rows = await p.locator('.jrow').allInnerTexts(), has = t => rows.filter(r => r.includes(t)).length
+    check(has(`${ua(d)} 10:00 → ${ua(d)} 12:00, 1 год → 2 год`) === 1, 'перенесення: було → стало')
+    check(has('Перенос') === 1, 'старий запис про перенос не дублюється')
+    check(has('600 ₴ → 700 ₴') === 1 && has('Змінено') === 1, 'зміна ціни; порожня правка не показана')
+    check(has(`${ua(d)} 09:00 → ${ua(o)} 15:00`) === 1, 'перенос учнем показує, звідки')
+    await p.locator('.jrow', { hasText: 'Перенос' }).click(); await p.waitForTimeout(700)
+    check(await p.getByText('БУЛО', { exact: true }).count() === 1 && await p.getByText(`${ua(d)} 10:00 · 1 год`, { exact: true }).count() === 1, 'у деталях — БУЛО і СТАЛО')
+    await p.screenshot({ path: 'dist-e2e/journal-diff.png' })
+    await noErrors(errs, p); await p.close()
+  },
   async 'учні: двійник, блокування з підтвердженням, видалення прибирає чергу і чат'(browser) {
     await L.seed(); const errs = [], d = L.dayPlus(3)
     // Гість із власною карткою і уроком; «Олена» — зайва картка з тим самим номером
