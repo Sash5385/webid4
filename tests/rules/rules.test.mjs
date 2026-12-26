@@ -153,6 +153,24 @@ await t("student changes cancelledAt of a cancelled lesson", X, () => update(R(S
 await t("student changes cancelledBy of a cancelled lesson", X, () => update(R(S1, "bookings/stu1/b1"), { cancelledBy: "reschedule" }));
 await t("student cancels without cancelledBy", X, () => update(R(S1, "bookings/stu1/n2"), { status: "cancelled", cancelledAt: NOW }));
 await t("student writes server cancel time", X, () => update(R(S1, "bookings/stu1/n2"), { cancelledSrvAt: 1 }));
+// ---- Підробки, знайдені інспекцією 26.12
+await t("student writes cancelledBy without cancelling", X, () => update(R(S1, "bookings/stu1/n2"), { cancelledBy: "student" }));
+await t("student writes cancelledAt without cancelling", X, () => update(R(S1, "bookings/stu1/n2"), { cancelledAt: NOW }));
+const NB = (o) => ({ date: D, time: "16:00", durationHours: 1, id: "z", status: "pending", createdAt: NOW, studentName: "S1", ...o });
+await t("createBooking control", A, () => set(R(S1, "bookings/stu1/z"), NB()));
+for (const [n, o] of Object.entries({ "object name": { studentName: { a: 1 } }, "object phone": { phone: { a: 1 } }, "huge name": { studentName: "x".repeat(5000) }, "time 99:99": { time: "99:99" }, "date 2026-99-99": { date: "2026-99-99" }, "no time": { time: null }, "no duration": { durationHours: null }, "object service": { serviceName: { a: 1 } } }))
+  await t(`createBooking with ${n}`, X, () => set(R(S1, "bookings/stu1/z1"), NB(o)));
+await t("chat message with object time", X, () => push(R(S1, "chats/stu1"), { from: "student", text: "a", time: { a: 1 }, ts: NOW }));
+await t("general chat message with object time", X, () => push(R(S1, "chats/general"), { uid: "stu1", from: "student", text: "a", time: { a: 1 }, ts: NOW }));
+await t("review without marking the lesson", X, () => set(R(S1, "reviews/stu1/r9"), { studentName: "S1", bookingId: "z", rating: 5, text: "", createdAt: NOW }));
+await t("profile with object name", X, () => update(R(S1, "users/stu1/profile"), { name: { a: 1 } }));
+await t("profile edit (name, consent)", A, () => update(R(S1, "users/stu1/profile"), { name: "S1", filmingConsent: true, updatedAt: NOW }));
+await t("delete own profile", X, () => remove(R(S1, "users/stu1/profile")));
+await t("free slot via own viewing mark", X, async () => { await set(R(S1, `${slotPath("slot0300")}/viewing/stu1`), NOW); await update(R(S1, slotPath("slot0300")), { time: "03:00", available: true }); });
+await t("claim position that has only a viewing mark", A, () => update(R(S1, slotPath("slot0300")), { time: "03:00", available: false, phantom: true, bookedBy: "stu1" }));
+await t("student changes slot time", X, () => update(R(S1, slotPath("slot0830")), { time: "23:00" }));
+await t("student erases slot time", X, () => update(R(S1, slotPath("slot0830")), { time: null }));
+await t("blocked student takes slot", X, () => update(R(SB, slotPath("slot0830")), { available: false, bookingStart: true, bookedBy: "stuB" }));
 const Q = (o) => ({ uid: "stu1", status: "waiting", name: "S1", phone: "+38", addedAt: Date.now(), durationHours: 1, studentType: "school", ...o });
 const qp = `queue/${D}_15:00/entries/stu1`;
 await t("joinQueue", A, () => set(R(S1, qp), Q()));

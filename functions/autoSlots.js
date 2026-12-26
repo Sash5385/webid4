@@ -22,39 +22,45 @@ function computeDayUpdatesFor(settings, bookings, dateStr, existing, opts = {}) 
   if (ov?.type === "closed") return null;
   const ws = (settings.weekSchedule || [])[dow] || {};
   // Явний override на дату має пріоритет над тижневим шаблоном
-  if (!force && !ov && ws.enabled === false) return null;
-  if (!force && !ov && !ws.start && (settings.weekends || []).includes(dow)) return null;
+  // (крім перенесеного на цю дату обіду: він не робить вихідний робочим)
+  const opened = !!ov && ov.type !== "lunch";
+  if (!force && !opened && ws.enabled === false) return null;
+  if (!force && !opened && !ws.start && (settings.weekends || []).includes(dow)) return null;
   const start = ov?.start ?? ws.start ?? settings.workStart ?? 9;
   const end = ov?.end ?? ws.end ?? settings.workEnd ?? 18;
   const lunchEnabled = ov?.lunchEnabled ?? ws.lunchEnabled ?? settings.lunchEnabled ?? true;
   const lunchStart = ov?.lunchStart ?? ws.lunchStart ?? settings.lunchStart ?? 12;
   const lunchEnd = ov?.lunchEnd ?? ws.lunchEnd ?? settings.lunchEnd ?? 13;
   const step = 60;
+  // Час зберігається годинами (9.166… = 09:10) — рахуємо в цілих хвилинах, інакше ключ «slot089.99…» ламає весь запис
+  const startM = Math.round(start * 60), endM = Math.round(end * 60), lunchFrom = Math.round(lunchStart * 60), lunchTo = Math.round(lunchEnd * 60);
   const updates = {};
   const grid = []; // часи шаблонної сітки (без слотів під записи)
-  let afterLunch = false;
-  for (let min = Math.round(start * 60); min < Math.round(end * 60); min += step) {
-    if (lunchEnabled && lunchEnd > lunchStart && min < lunchEnd * 60 && min + step > lunchStart * 60) {
-      min = lunchEnd * 60 - step;
-      afterLunch = true;
+  for (let min = startM; min + step <= endM; min += step) { // останній урок має закінчитись у робочий час
+    if (lunchEnabled && lunchTo > lunchFrom && min < lunchTo && min + step > lunchFrom) {
+      min = lunchTo - step;
       continue;
     }
-    if (afterLunch && min + step > end * 60) break;
     const h = pad2(Math.floor(min / 60)), m = pad2(min % 60);
     const id = `slot${h}${m}`;
     if (!existing[id]?.adminBlocked) {
       updates[`${root}/${dateStr}/${id}/time`] = `${h}:${m}`;
       updates[`${root}/${dateStr}/${id}/available`] = true;
+      if (existing[id]?.phantom) updates[`${root}/${dateStr}/${id}/phantom`] = null; // тепер це справжній час сітки — після скасування уроку не зникне
       grid.push(`${h}:${m}`);
     }
   }
-  const intervalMin = settings.snapMin ?? 30;
   (bookings || []).filter((b) => b && b.date === dateStr && b.status !== "cancelled").forEach((b) => {
     const bEnd = b.startMin + b.durMin;
-    for (let cur = b.startMin; cur < bEnd + bufferOf(b); cur += intervalMin) {
+    // Час сітки всередині уроку зайнятий, навіть якщо урок почався о :15 (крок перетягування тут ні до чого)
+    grid.forEach((t) => {
+      const at = Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+      if (at >= b.startMin && at < bEnd + bufferOf(b)) updates[`${root}/${dateStr}/slot${t.replace(":", "")}/available`] = false;
+    });
+    for (let cur = b.startMin; cur < bEnd + bufferOf(b); cur += 30) {
       const h = pad2(Math.floor(cur / 60)), m = pad2(cur % 60);
       const id = `slot${h}${m}`;
-      if (cur >= bEnd && updates[`${root}/${dateStr}/${id}/available`] !== true) continue;
+      if (cur >= bEnd && !(`${root}/${dateStr}/${id}/available` in updates)) continue;
       if (!(`${root}/${dateStr}/${id}/available` in updates)) updates[`${root}/${dateStr}/${id}/phantom`] = true;
       updates[`${root}/${dateStr}/${id}/available`] = false;
       updates[`${root}/${dateStr}/${id}/time`] = `${h}:${m}`;
@@ -106,8 +112,21 @@ async function planAutoSlots({ settings, bookingsData, today, read, root = "time
     const sig = [...result.grid].sort().join(",");
     const gridSet = new Set(result.grid);
     // Старі мітки містили й часи записів поза сіткою — відфільтровуємо їх перед порівнянням
-    const doneNorm = done == null ? null : String(done).split(",").filter((t) => gridSet.has(t)).sort().join(",");
-    const hasExisting = Object.keys(existing).length > 0;
+    const dayBk = bookings.filter((b) => b.date === dateStr);
+    const covered = (t) => { const at = Number(t.slice(0, 2)) * 60 + Number(t.slice(-2)); return dayBk.some((b) => at >= b.startMin && at < b.startMin + b.durMin + bufferOf(b)); };
+    const doneList = done == null ? [] : String(done).split(",").filter((t) => t && (gridSet.has(t) || !covered(t)));
+    const doneNorm = done == null ? null : [...doneList].sort().join(",");
+    // «Вручну» — лише слоти, які завів інструктор: створені під урок (урок записано раніше, ніж день відкрився) не рахуємо
+    const hasExisting = Object.entries(existing).some(([id, sl]) => sl && !sl.phantom && (sl.time || sl.available != null) && (done != null || !covered(id.slice(4))));
+    // Графік лише скоротили: прибираємо зайві вільні години і нічого не додаємо (видалене вручну не повертається)
+    if (done != null && doneNorm !== sig && hasExisting && result.grid.every((t) => doneList.includes(t))) {
+      doneList.filter((t) => !gridSet.has(t)).forEach((t) => {
+        const id = `slot${t.replace(":", "")}`;
+        if (freeAuto(existing[id])) removals[`${root}/${dateStr}/${id}`] = null;
+      });
+      marks[`autoSlotsDone/${dateStr}`] = sig;
+      continue;
+    }
     if (done == null && hasExisting) continue; // слоти заводились вручну — не чіпаємо
     if (done == null || (doneNorm !== sig && hasExisting)) {
       Object.entries(existing).forEach(([slotId, sl]) => {

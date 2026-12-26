@@ -24,6 +24,12 @@ jobs:
     needs: [tests, e2e]
     if: ${{ !cancelled() && needs.tests.result == 'success' && (needs.e2e.result == 'success' || needs.e2e.result == 'skipped') }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +58,14 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Два пуші підряд: старіший деплой не має перезаписати новіший
+      - name: Чи це останній коміт гілки
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TIP=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [ "$TIP" != "$GITHUB_SHA" ]; then echo "::notice::Є новіший коміт ($TIP) — його викладе свій запуск"; gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; sleep 120; exit 1; fi
+
       - name: Deploy to Firebase Hosting and all Cloud Functions
         # Правила бази (database) тут НЕ деплояться: вони залежать від нових функцій і нових
         # клієнтів (bookedBy, queue_counts), тому виходять ОКРЕМО і останніми — завдання deploy-rules нижче
@@ -61,7 +75,7 @@ jobs:
         # whenever a function was removed from source but still exists in the project.
         run: npx firebase-tools deploy --only hosting:admin,functions --force --token "${{ secrets.FIREBASE_TOKEN }}"
 
-  # Чи змінились правила БД у цьому пуші — тоді деплоїмо їх автоматично (останніми)
+  # Чи змінились правила БД після останнього успішного деплою — тоді деплоїмо їх автоматично (останніми)
   rules-changed:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -72,8 +86,11 @@ jobs:
         with:
           fetch-depth: 0
       - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          BEFORE="${{ github.event.before }}"
+          # Порівнюємо з останнім УСПІШНИМ деплоєм, а не з попереднім пушем: інакше правила з пушу, що впав, не вийшли б ніколи
+          BEFORE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           if git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -qx 'database.rules.json'; then echo "changed=true"; else echo "changed=false"; fi >> "$GITHUB_OUTPUT"
 
@@ -84,3 +101,26 @@ jobs:
     secrets: inherit
     with:
       wait_minutes: 10
+
+  # Сповіщення в Telegram, якщо деплой не пройшов (тести, e2e або сама викладка).
+  # Секрети репозиторію: TELEGRAM_BOT_TOKEN і TELEGRAM_CHAT_ID; без них крок мовчки пропускається.
+  notify-failure:
+    needs: [tests, e2e, build-and-deploy, deploy-rules]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Telegram
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          COMMIT: ${{ github.event.head_commit.message }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$CHAT" ]; then echo "Telegram-секрети не задані — пропускаю"; exit 0; fi
+          TEXT="❌ Деплой не пройшов: ${REPO#*/}
+          $(printf '%s' "$COMMIT" | head -n1)
+          $RUN_URL"
+          code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT}" --data-urlencode "text=${TEXT}" --data "disable_web_page_preview=true")
+          echo "Telegram: HTTP $code"

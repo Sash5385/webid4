@@ -98,14 +98,16 @@ async function handleClaim(body) {
     if (cur === null) { decision = { ok: false, reason: "empty_guess" }; return null; }
     const r = core.checkClaimRange({ day: cur, date, time, durMin, settings, nowMs });
     if (!r.ok) { decision = r; return undefined; }
-    const upd = core.claimBlockUpdates(cur, r.startMin, durMin);
+    const upd = core.claimBlockUpdates(cur, r.startMin, durMin, `guest_${phoneDigits}`);
     decision = { ok: true };
     return core.applyFlatUpdates(cur, upd);
   }, undefined, false);
 
   if (!tx.committed || !decision || !decision.ok) {
     // Паралельний дубль того самого запиту міг встигнути раніше — тоді це «already», а не «taken»
-    const dup = await findBooking(fdBookingId);
+    let dup = await findBooking(fdBookingId);
+    // Слот уже зайнято цим самим запитом, а бронь ще записується — даємо їй мить
+    if (!dup) { await new Promise((ok) => setTimeout(ok, 1500)); dup = await findBooking(fdBookingId); }
     if (dup && dup.booking.status !== "cancelled") {
       return reply({ ok: true, already: true, id4Path: `bookings/${dup.path}` });
     }
@@ -262,15 +264,17 @@ async function sendBookingEvent(fdBookingId, payload) {
   let delivered = false;
   try {
     const res = await postSigned(`${FD_BASE}/id4BookingEvent`, { fdBookingId, ...payload }, FD_ID4_SECRET.value());
-    delivered = true;
     ok = !!(res && res.ok);
+    // Остаточні відмови повторювати марно; решту (тимчасова помилка, строк підпису) — повторимо
+    delivered = ok || ["not_found", "no_linked_instructor"].includes(res?.reason);
     if (!ok) console.warn(`id4BookingEvent відхилено fd=${fdBookingId}: ${JSON.stringify(res)}`);
   } catch (e) {
     console.error(`id4BookingEvent помилка мережі fd=${fdBookingId}: ${e.message}`);
   }
-  // not_found / no_linked_instructor повторювати марно, але і не губимо: лишаємо в черзі лише мережеві збої
-  if (delivered) await db().ref(`fdEventQueue/${fdBookingId}`).remove().catch(() => {});
-  else await db().ref(`fdEventQueue/${fdBookingId}`).set({ ...payload, at: Date.now() }).catch(() => {});
+  // Не дійшло — у чергу (до 100 спроб по 10 хв, щоб безнадійна подія не ходила вічно)
+  const tries = delivered ? 0 : (Number(await readVal(`fdEventQueue/${fdBookingId}/tries`).catch(() => 0)) || 0) + 1;
+  if (delivered || tries > 100) await db().ref(`fdEventQueue/${fdBookingId}`).remove().catch(() => {});
+  else await db().ref(`fdEventQueue/${fdBookingId}`).set({ ...payload, at: Date.now(), tries }).catch(() => {});
   return ok;
 }
 

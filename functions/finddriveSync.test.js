@@ -169,3 +169,11 @@ test("verify: не POST -> 405, без підпису -> 401, без ts -> 400",
   assert.strictEqual(verify(noSig, SECRET).reason, "no_signature");
   assert.strictEqual(verify(mkReq({ body: { a: 1 } }), SECRET).reason, "bad_ts");
 });
+
+test("claim: слот позначається карткою гостя; слот на 45 хв не пропонуємо", () => {
+  const day = mkDay([9, 10]);
+  const upd = core.claimBlockUpdates(day, 540, 60, "guest_380501112233");
+  assert.strictEqual(upd["slot0900/bookedBy"], "guest_380501112233");
+  const list = open({ ...mkDay([9]), slot1000: free("10:00", { durMin: 45 }) });
+  assert.ok(JSON.stringify(list).includes("09:00") && !JSON.stringify(list).includes("10:00"));
+});

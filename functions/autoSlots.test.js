@@ -57,3 +57,41 @@ test("free/blocked рахуються, буфер після уроку блок
   assert.strictEqual(r.updates["timeslots/2026-11-02/slot1100/available"], false);
   assert.ok(r.free > 0 && r.blocked > 0);
 });
+
+const DAY = "2026-11-02";
+const plan = async (settings, db = {}, bookingsData = {}) => {
+  const r = await planAutoSlots({ settings: { slotGenDays: 1, ...settings }, bookingsData, today: DAY, read: mk(db) });
+  return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([p]) => p.includes(DAY)))])); // лише перший день
+};
+const sched = (o) => ({ weekSchedule: Array.from({ length: 7 }, () => ({ enabled: true, start: 9, end: 12, lunchEnabled: false, ...o })) });
+const free = (...t) => Object.fromEntries(t.map((x) => [`slot${x.replace(":", "")}`, { time: x, available: true }]));
+
+test("початок о 09:10 і обід о 11:10 — цілі хвилини; останній урок не довший за робочий день", async () => {
+  const { marks } = await plan(sched({ start: 9 + 10 / 60, end: 14.5, lunchEnabled: true, lunchStart: 11 + 10 / 60, lunchEnd: 12 + 10 / 60 }));
+  assert.strictEqual(marks[`autoSlotsDone/${DAY}`], "09:10,10:10,12:10,13:10");
+});
+
+test("урок о 10:15 займає годину сітки 11:00; крок перетягування не впливає", async () => {
+  const { all } = await plan({ ...sched(), snapMin: 60 }, {}, { u: { b: { date: DAY, time: "10:15", durationHours: 1, status: "confirmed" } } });
+  assert.strictEqual(all[`timeslots/${DAY}/slot1100/available`], false);
+  assert.strictEqual(all[`timeslots/${DAY}/slot0900/available`], true);
+});
+
+test("графік скоротили — зайве прибрали, видалене вручну не повернулось; продовжили — день перебудовано", async () => {
+  const db = { [`autoSlotsDone/${DAY}`]: "09:00,10:00,11:00", [`timeslots/${DAY}`]: free("09:00", "11:00") };
+  const less = await plan(sched({ end: 11 }), db);
+  assert.deepStrictEqual([Object.keys(less.all), less.removals, less.marks], [[], { [`timeslots/${DAY}/slot1100`]: null }, { [`autoSlotsDone/${DAY}`]: "09:00,10:00" }]);
+  assert.strictEqual((await plan(sched({ end: 13 }), db)).all[`timeslots/${DAY}/slot1200/available`], true);
+});
+
+test("урок, записаний раніше відкриття дня, не заважає автовідкриттю", async () => {
+  const db = { [`timeslots/${DAY}`]: { slot1000: { time: "10:00", available: false, bookingStart: true, bookedBy: "u" }, slot1030: { time: "10:30", available: false, phantom: true } } };
+  const { all } = await plan(sched(), db, { u: { b: { date: DAY, time: "10:00", durationHours: 1, status: "confirmed" } } });
+  assert.strictEqual(all[`timeslots/${DAY}/slot0900/available`], true);
+  assert.strictEqual(all[`timeslots/${DAY}/slot1000/available`], false);
+});
+
+test("перенесений на дату обід не відкриває вихідний", () => {
+  const settings = { weekSchedule: sched().weekSchedule.map((w) => ({ ...w, enabled: false })), dateOverrides: [{ date: DAY, type: "lunch", lunchStart: 13, lunchEnd: 14 }] };
+  assert.strictEqual(computeDayUpdatesFor(settings, [], DAY, {}), null);
+});

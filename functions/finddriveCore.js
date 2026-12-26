@@ -138,6 +138,7 @@ function computeOpenSlots({ day, date, settings, nowMs = Date.now() }) {
     if (!isPubliclyFree(entry.doc, nowMs)) continue;
     const dur = effectiveDur(entry, docs);
     const isCustom = dur !== 60;
+    if (dur % 30 !== 0) continue; // бронь кратна 30 хв — такий слот забронювати неможливо, не показуємо
 
     if (overlapsLunch(ctx, entry, entry.start, dur)) continue;
     if (tooSoon(date, entry.start, s, nowMs)) continue;
@@ -211,8 +212,9 @@ function applyFlatUpdates(day, upd) {
 }
 
 // Оновлення слотів під бронь FindDrive (шляхи відносно timeslots/{date}/); bookingStart — як у адмінці
-function claimBlockUpdates(day, startMin, durMin) {
-  return blockRangeUpdates(day, "", startMin, durMin, { bookingStart: true });
+// owner — картка гостя: без власника чуже скасування на той самий час звільнило б і цю бронь
+function claimBlockUpdates(day, startMin, durMin, owner = null) {
+  return blockRangeUpdates(day, "", startMin, durMin, { bookingStart: true, ...(owner ? { extra: { bookedBy: owner } } : {}) });
 }
 
 // Відкриті слоти на кожну дату з переліку: { "YYYY-MM-DD": ["HH:MM", ...] }

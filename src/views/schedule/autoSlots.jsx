@@ -2,7 +2,7 @@
 import { useRef, useEffect } from "react";
 import { ref, update, get } from "firebase/database";
 import { db } from "../../firebase";
-import { computeDayUpdatesFor as computeDayUpdatesShared } from "../../shared/autoSlots";
+import { computeDayUpdatesFor as computeDayUpdatesShared, planAutoSlots, addDays } from "../../shared/autoSlots";
 
 // ═══════════════════════════════════════════════════════════════
 // AUTO SLOTS — автовідкриття слотів за тижневим шаблоном
@@ -30,41 +30,16 @@ function AutoSlots({ settings, bookings }) {
       if (busyRef.current) { againRef.current = true; return { busy: true }; }
       busyRef.current = true;
       try {
-        const limit = settings.slotGenDays || 30;
-        const days = Array.from({ length: limit + 1 }, (_, d) => dateStrAhead(d));
-        const reads = await Promise.all(days.map(dateStr => Promise.all([get(ref(db, `autoSlotsDone/${dateStr}`)), get(ref(db, `timeslots/${dateStr}`))])));
-        const all = {}, marks = {}, removals = {};
-        const freeAuto = (sl) => sl?.available === true && !sl.vipOnly && !sl.privateOnly && !sl.surcharge && !sl.fixedPrice;
-        days.forEach((dateStr, i) => {
-          const [done, snap] = reads[i];
-          const existing = snap.val() || {};
-          const result = computeDayUpdatesFor(settings, bookingsRef.current, dateStr, existing);
-          if (!result) {
-            Object.entries(existing).forEach(([slotId, sl]) => { if (freeAuto(sl)) removals[`timeslots/${dateStr}/${slotId}`] = null; });
-            if (done.exists()) removals[`autoSlotsDone/${dateStr}`] = null;
-            return;
-          }
-          // Підпис сітки дня: змінився шаблон (обід, години) — день перебудовується
-          // (лише шаблонна сітка: слоти під записи не повинні перебудовувати день і повертати видалені вручну слоти)
-          const sig = [...result.grid].sort().join(",");
-          const gridSet = new Set(result.grid);
-          // Старі мітки містили й часи записів поза сіткою — відфільтровуємо їх перед порівнянням
-          const doneNorm = done.exists() ? String(done.val()).split(",").filter(t => gridSet.has(t)).sort().join(",") : null;
-          if (!done.exists() && snap.exists()) return;           // слоти заводились вручну — не чіпаємо
-          if (!done.exists() || (doneNorm !== sig && snap.exists())) {
-            // вільні слоти поза новою сіткою (напр. годину обіду, яку додали пізніше) прибираємо
-            Object.entries(existing).forEach(([slotId, sl]) => {
-              const inGrid = `timeslots/${dateStr}/${slotId}/time` in result.updates;
-              if (!inGrid && freeAuto(sl)) removals[`timeslots/${dateStr}/${slotId}`] = null;
-            });
-            Object.assign(all, result.updates);
-            marks[`autoSlotsDone/${dateStr}`] = sig;
-          }
-        });
+        // Той самий план, що й на сервері (functions/autoSlots.js); дні читаємо разом, а не по одному
+        const today = dateStrAhead(0), cache = {};
+        await Promise.all(Array.from({ length: (settings.slotGenDays || 30) + 1 }, (_, d) => addDays(today, d))
+          .flatMap(d => [`autoSlotsDone/${d}`, `timeslots/${d}`]).map(async p => { cache[p] = (await get(ref(db, p))).val(); }));
+        const { removals, all, marks } = await planAutoSlots({ settings, bookingsData: { all: bookingsRef.current }, today, read: async p => cache[p] ?? null });
         // Пачками: RTDB відхиляє один update() з надто великою кількістю ключів під тригерами (TOO_MANY_TRIGGERS)
         const chunked = async (u) => { const e = Object.entries(u); for (let i = 0; i < e.length; i += 400) await update(ref(db, "/"), Object.fromEntries(e.slice(i, i + 400))); };
         if (Object.keys(removals).length) await chunked(removals);
-        if (Object.keys(all).length) { await chunked(all); await update(ref(db, "/"), marks); }
+        if (Object.keys(all).length) await chunked(all);
+        if (Object.keys(marks).length) await update(ref(db, "/"), marks);
         return { days: Object.keys(marks).length, removed: Object.keys(removals).length };
       } catch (e) { console.error("autoSlots", e); return { error: String(e?.code || e?.message || e).slice(0, 80) }; }
       finally {

@@ -23,6 +23,7 @@ const OFFER_WINDOW_MS = 30 * 60 * 1000; // 30 хвилин
 // (Київ — UTC+2 взимку, UTC+3 влітку).
 function kyivLocalToMs(dateStr, timeStr) {
   const guessMs = new Date(`${dateStr}T${timeStr}:00Z`).getTime();
+  if (Number.isNaN(guessMs)) return NaN; // битий запис («99:99») не має зупиняти нагадування всім іншим
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone: "Europe/Kiev", hour12: false,
     year: "numeric", month: "2-digit", day: "2-digit",
@@ -250,6 +251,7 @@ async function inviteNextInQueue(slotKey, excludeUids = [], freedDurationHours =
   // За 3 год і менше до уроку не записуємо мовчки — учень може не побачити й не прийти.
   // Лише пропозиція наступному: підтвердить сам.
   if (autoFifo && kyivLocalToMs(date, time) - Date.now() < 3 * 3600e3) {
+    if ((await db.ref("admin_settings/autoQueueOffer/enabled").get()).val() === false) return; // «Пропозиція з черги» вимкнена
     const upd = { status: "offered" };
     if (freedDurationHours || hoursFor(next) !== (next.durationHours || 1)) upd.offerDurationHours = hoursFor(next);
     await db.ref(`queue/${slotKey}/entries/${next.uid}`).update(upd);
@@ -363,7 +365,7 @@ async function autoBookFromQueue(next, date, time, slotKey, freedDurationHours =
   await db.ref(`queue/${slotKey}/entries/${next.uid}/status`).set("booked");
 
   const pushTitle = "🎉 Вас записано з черги!";
-  const pushBody = `${date} о ${time} · ${durationHours} год${price ? ` · ${price} ₴` : ""} — місце звільнилось, бронювання оформлено автоматично`;
+  const pushBody = `${fmtDay(date)} о ${time} · ${durationHours} год${price ? ` · ${price} ₴` : ""} — місце звільнилось, бронювання оформлено автоматично`;
   await pushStudent(next.uid, pushTitle, pushBody, { url: "https://id4drive.pro/cabinet/bookings" });
   await saveNotification(next.uid, pushTitle, pushBody, "queue_auto_booked");
 
@@ -534,10 +536,16 @@ async function getActiveTemplateText(triggerId, vars = {}) {
   const snap = await db.ref("admin_data/templates").get();
   const list = snap.val();
   if (!Array.isArray(list)) return null;
-  const tpl = list.find(t => t && t.trigger === triggerId && t.active && (t.body || "").trim());
-  if (!tpl) return null;
-  return { title: tpl.title || "Повідомлення", body: renderTemplateBody(tpl.body, await templateVars(vars)) };
+  const own = list.filter(t => t && t.trigger === triggerId);
+  const tpl = own.find(t => t.active && (t.body || "").trim());
+  // Шаблон є, але вимкнений — інструктор не хоче цього повідомлення (як у sendActiveTemplates)
+  if (!tpl) return own.some(t => !t.active) ? "off" : null;
+  const all = await templateVars(vars);
+  return { title: tpl.title || "Повідомлення", bodyFor: (name) => renderTemplateBody(tpl.body, { ...all, "ім'я": name }) };
 }
+
+// «5 січня, пн» — дата в повідомленнях учню
+const fmtDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? new Date(`${d}T12:00:00Z`).toLocaleDateString("uk", { day: "numeric", month: "long", weekday: "short", timeZone: "Europe/Kyiv" }) : (d || "—");
 
 // Діапазон запису в хвилинах від півночі (або null, якщо даних замало)
 function bookingRange(bookingData) {
@@ -689,6 +697,7 @@ exports.onBookingChanged = onValueWritten(
     const name       = (after || before)?.studentName || "Учень";
     const date       = (after || before)?.date || "—";
     const time       = (after || before)?.time || "—";
+    const dateUa     = fmtDay(date); // так само, як у перегляді шаблонів і в нагадуваннях
     const adminLink  = () => buildAdminLink("https://admin.id4drive.pro", { date, time, uid, bookingId });
 
     // Запис перенесено з картки-заглушки в акаунт учня (mergeStubInto) — він не новий: push не шлемо,
@@ -738,10 +747,10 @@ exports.onBookingChanged = onValueWritten(
       if (after.createdBy === "admin" && uid !== "admin") {
         // Адмін вручну записав учня — сповіщаємо учня
         console.log(`onBookingChanged: admin manual booking uid=${uid}`);
-        await pushStudent(uid, "📋 Урок заплановано", `${date} о ${time}`, {
+        await pushStudent(uid, "📋 Урок заплановано", `${dateUa} о ${time}`, {
           url: "https://id4drive.pro/cabinet/bookings",
         });
-        await saveNotification(uid, "📋 Урок заплановано", `${date} о ${time}`, "booking_confirmed");
+        await saveNotification(uid, "📋 Урок заплановано", `${dateUa} о ${time}`, "booking_confirmed");
       } else if (after.createdBy !== "admin" && after.status !== "personal") {
         // Учень записався сам — сповіщаємо адміна
         // (особисті події адміна не мають генерувати цей пуш — у них є власне
@@ -764,7 +773,7 @@ exports.onBookingChanged = onValueWritten(
     // Без return: зміна reviewRequestedAt/lessonRating/lessonNote не зачіпає інші гілки нижче.
     if (after.reviewRequestedAt && before.reviewRequestedAt !== after.reviewRequestedAt && after.status !== "cancelled" && after.status !== "personal" && uid !== "admin" && uid !== "personal") {
       console.log(`onBookingChanged: review requested uid=${uid} bookingId=${bookingId}`);
-      await pushStudent(uid, "⭐ Оцініть урок", `Як пройшов урок ${date} о ${time}? Залиште відгук`, {
+      await pushStudent(uid, "⭐ Оцініть урок", `Як пройшов урок ${dateUa} о ${time}? Залиште відгук`, {
         url: `https://id4drive.pro/cabinet/bookings?review=${encodeURIComponent(bookingId)}`, date, time,
       }).catch(() => {});
     }
@@ -845,8 +854,8 @@ exports.onBookingChanged = onValueWritten(
       if (Object.keys(back).length) await db.ref("/").update(back).catch(() => {});
       await db.ref(`freedByMove/${date}_${time}`).remove().catch(() => {});
       if (after.source === "finddrive" || !(kyivLocalToMs(date, time) > Date.now())) return;
-      await pushStudent(uid, "↩ Урок відновлено", `${date} о ${time} — урок знову в силі`, { url: "https://id4drive.pro/cabinet/bookings" });
-      await saveNotification(uid, "↩ Урок відновлено", `${date} о ${time} — урок знову в силі`, "booking_confirmed");
+      await pushStudent(uid, "↩ Урок відновлено", `${dateUa} о ${time} — урок знову в силі`, { url: "https://id4drive.pro/cabinet/bookings" });
+      await saveNotification(uid, "↩ Урок відновлено", `${dateUa} о ${time} — урок знову в силі`, "booking_confirmed");
       return;
     }
 
@@ -855,13 +864,13 @@ exports.onBookingChanged = onValueWritten(
       console.log(`onBookingChanged: admin confirmed uid=${uid}`);
       // Бронь з FindDrive: клієнта (гостя без акаунту) сповіщає сам FindDrive через id4BookingEvent
       if (after.source === "finddrive") return;
-      const vars = { "ім'я": name, "дата": date, "час": time, ...(await lessonVars(uid, after)) };
+      const vars = { "ім'я": name, "дата": dateUa, "час": time, ...(await lessonVars(uid, after)) };
       const usedTpl = await sendActiveTemplates(uid, "auto_confirm", vars).catch(() => false);
       if (!usedTpl) {
-        await pushStudent(uid, "✅ Урок підтверджено", `${date} о ${time}`, {
+        await pushStudent(uid, "✅ Урок підтверджено", `${dateUa} о ${time}`, {
           url: "https://id4drive.pro/cabinet/bookings",
         });
-        await saveNotification(uid, "✅ Урок підтверджено", `${date} о ${time}`, "booking_confirmed");
+        await saveNotification(uid, "✅ Урок підтверджено", `${dateUa} о ${time}`, "booking_confirmed");
       }
       return;
     }
@@ -878,16 +887,16 @@ exports.onBookingChanged = onValueWritten(
     if (after.status === "cancelled" && before.status !== "cancelled" && after.cancelledBy === "admin") {
       console.log(`onBookingChanged: admin cancelled uid=${uid}`);
       if (!(await freeCancelledSlots(before, uid, bookingId))) return;
-      const cancelVars = { "ім'я": name, "дата": date, "час": time, ...(await lessonVars(uid, before)) };
+      const cancelVars = { "ім'я": name, "дата": dateUa, "час": time, ...(await lessonVars(uid, before)) };
       // Бронь з FindDrive: клієнта сповіщає FindDrive (id4BookingEvent), а не чат/push гостя
       // «Повідомлення про скасування» вимкнено в Налаштуваннях — учню не пишемо
       const cancelNoticeOff = (await db.ref("admin_settings/autoCancel/enabled").get()).val() === false;
       const usedCancelTpl = after.source === "finddrive" || cancelNoticeOff ? true : await sendActiveTemplates(uid, "auto_cancel", cancelVars).catch(() => false);
       if (!usedCancelTpl) {
-        await pushStudent(uid, "❌ Урок скасовано", `${date} о ${time}`, {
+        await pushStudent(uid, "❌ Урок скасовано", `${dateUa} о ${time}`, {
           url: "https://id4drive.pro/cabinet/bookings",
         });
-        await saveNotification(uid, "❌ Урок скасовано", `${date} о ${time}`, "booking_cancelled");
+        await saveNotification(uid, "❌ Урок скасовано", `${dateUa} о ${time}`, "booking_cancelled");
       }
       if (date !== "—" && time !== "—") {
         const freedDurationHours = before.durationHours || (before.durMin ? before.durMin / 60 : 1);
@@ -916,6 +925,10 @@ exports.onBookingChanged = onValueWritten(
         return;
       }
       const blockUpd = await dropForeignSlots(await buildRescheduleSlotUpdates(before, late ? cur : after, slotOwnerUid(uid, after)), uid);
+      if (uid === "personal" || before.status === "personal") {
+        // Позначка «особиста» переходить разом із подією: на старому часі вона ховала б вільний слот від учнів
+        for (const k of Object.keys(blockUpd)) if (k.endsWith("/available")) blockUpd[k.replace(/available$/, "personal")] = blockUpd[k] === false ? true : null;
+      }
       if (Object.keys(blockUpd).length) await db.ref("/").update(blockUpd).catch(() => {});
       if (uid === "personal" || uid === "admin" || before.status === "personal") return;
       // Старий час — черзі, але за хвилину (flushRescheduleQueue): адмін міг промахнутись і одразу повернути урок
@@ -945,7 +958,7 @@ exports.onBookingChanged = onValueWritten(
         await qRef.remove().catch(() => {});
         return;
       }
-      const body = `Новий час: ${cur.date} о ${cur.time} (було ${oldDate} о ${oldTime})`;
+      const body = `Новий час: ${fmtDay(cur.date)} о ${cur.time} (було ${fmtDay(oldDate)} о ${oldTime})`;
       console.log(`onBookingChanged: rescheduled uid=${uid} bookingId=${bookingId} — queuing notif`);
       await qRef.set({
         uid, body, fromDate: oldDate, fromTime: oldTime, sendAfter: Date.now() + 60000,
@@ -1218,8 +1231,18 @@ exports.onQueueInvite = onValueUpdated(
     if (!date || !time) return;
     const slotId = `slot${time.replace(":", "")}`;
 
+    // Час зайнятий або вже минув — «слот зарезервовано» було б неправдою: повертаємо в чергу без push
+    const slotNow = (await db.ref(`timeslots/${date}/${slotId}`).get()).val();
+    if (slotNow?.available === false || slotNow?.adminBlocked === true || !(kyivLocalToMs(date, time) > Date.now())) {
+      await db.ref(`queue/${slotKey}/entries/${uid}`).update({ status: "waiting", offeredAt: null, offerDurationHours: null }).catch(() => {});
+      return;
+    }
+
     // Додаємо uid до offeredTo зі строком дії (перший → теж залишається)
     const until = Date.now() + OFFER_WINDOW_MS;
+    // «Розсилка»: запрошення отримали всі в черзі одразу — «зарезервовано для вас» було б неправдою
+    const others = Object.entries(slotNow?.offeredTo || {}).some(([u, o]) => u !== uid && Number(o?.until) > Date.now());
+    const shared = others || (await db.ref("admin_settings/queueBroadcast").get()).val() === true;
     await db.ref(`timeslots/${date}/${slotId}/offeredTo/${uid}`).set({ until }).catch(() => {});
     await refreshHold(date, slotId, after.offerDurationHours || after.durationHours || 1).catch((e) => console.error("refreshHold:", e));
 
@@ -1229,11 +1252,12 @@ exports.onQueueInvite = onValueUpdated(
     await db.ref(`users/${uid}/queueOffers/${slotKey}`).set({
       date, time, until, slotKey,
       ...(after.offerDurationHours ? { durationHours: after.offerDurationHours } : {}),
+      ...(shared ? { shared: true } : {}),
     }).catch(() => {});
 
     const url = `https://id4drive.pro/cabinet?date=${date}&time=${encodeURIComponent(time)}`;
-    const pushTitle = "🎉 Слот зарезервовано для вас!";
-    const pushBody = `${new Date(date + "T12:00:00Z").toLocaleDateString("uk", { day: "numeric", month: "long", timeZone: "Europe/Kyiv" })} о ${time} — у вас 30 хвилин щоб записатись`;
+    const pushTitle = shared ? "🎉 Звільнилось місце!" : "🎉 Слот зарезервовано для вас!";
+    const pushBody = `${new Date(date + "T12:00:00Z").toLocaleDateString("uk", { day: "numeric", month: "long", timeZone: "Europe/Kyiv" })} о ${time} — ${shared ? "дістанеться тому, хто підтвердить першим" : "у вас 30 хвилин, щоб записатись"}`;
     await pushStudent(uid, pushTitle, pushBody, { url, date, time, slotKey });
     await saveNotification(uid, pushTitle, pushBody, "queue_offer");
   }
@@ -1465,12 +1489,13 @@ exports.flushSlotFreedQueue = onSchedule(
       // Broadcast на всіх учнів — беремо текст першого активного шаблону
       // auto_queue (без запису в чат, щоб не заспамити чат усіх учнів)
       const tpl = await getActiveTemplateText("auto_queue", { "дата": dateFormatted, "час": time }).catch(() => null);
+      if (tpl === "off") continue;
       const title = tpl?.title || "🚗 Звільнився слот!";
-      const body  = tpl?.body  || `${dateFormatted} о ${time} — є вільне місце`;
       const url   = `https://id4drive.pro/cabinet?date=${date}`;
 
       for (const uid of notifyUids) {
         if (lastNotifData[uid] && now - lastNotifData[uid] < RATE_LIMIT_MS) continue;
+        const body = tpl ? tpl.bodyFor(users[uid]?.profile?.name || users[uid]?.name || "Учень") : `${dateFormatted} о ${time} — є вільне місце`;
         const sent = await pushStudent(uid, title, body, { url, date, time }).catch(() => false);
         if (!sent) continue; // токен мертвий/не знайдено — не займаємо rate-limit слот даремно
         await saveNotification(uid, title, body, "slot_freed").catch(() => {});
@@ -1533,7 +1558,7 @@ exports.onStudentMessage = onValueCreated(
     }
 
     const text = msg.text || "";
-    await pushAdmin(`💬 ${name}`, text.length > 100 ? text.slice(0, 100) + "…" : text);
+    await pushAdmin(`💬 ${name}`, text.length > 100 ? text.slice(0, 100) + "…" : text, { url: `https://admin.id4drive.pro/?chat=${encodeURIComponent(uid)}` });
   }
 );
 
@@ -1666,7 +1691,7 @@ exports.sendLessonReminders = onSchedule(
 
         const lessonMs = kyivLocalToMs(b.date, b.time);
         const diffMs = lessonMs - now;
-        if (diffMs <= 0) continue;
+        if (!(diffMs > 0)) continue;
 
         const sent = sentData[uid]?.[bookingId] || {};
         const dateFmt = new Date(b.date + "T00:00:00").toLocaleDateString("uk", {
@@ -1683,9 +1708,11 @@ exports.sendLessonReminders = onSchedule(
           if (sent[key]) continue;
           const long = h >= 12;
           // Вікно: за 12+ год — година від порога (якщо поріг уночі — надсилаємо ввечері, о 22:00), ближчі — 15 хв
-          const due = long ? eveningIfNight(lessonMs - h * 3600000) : lessonMs - h * 3600000;
-          if (now < due || now > due + (long ? 60 : 15) * 60000) continue;
-          if (long && (kyivHour >= 23 || kyivHour < 6)) continue;
+          // Нічна тиша (23:00–6:00) — для всіх нагадувань за 3+ год: «за 6 год» до ранкового уроку не будить о 2-й ночі
+          const plain = lessonMs - h * 3600000, due = h >= 3 ? eveningIfNight(plain) : plain;
+          if (now < due || now > due + (long || due !== plain ? 60 : 15) * 60000) continue;
+          if (h >= 3 && (kyivHour >= 23 || kyivHour < 6)) continue;
+          const left = due === plain ? h : Math.max(1, Math.round(diffMs / 3600000)); // перенесли на вечір — до уроку більше, ніж h
           // Неоплачений запис: добове нагадування замінює сповіщення про оплату
           if (h === 24 && payPending && paySettings.notifyHours === 24) continue;
           // Позначаємо "відправлено" лише якщо повідомлення реально дійшло — інакше
@@ -1693,12 +1720,13 @@ exports.sendLessonReminders = onSchedule(
           const reminderVars = { "ім'я": b.studentName || "Учень", "дата": dateFmt, "час": b.time, ...(await lessonVars(uid, b)), lessonDate: b.date };
           let delivered = await sendActiveTemplates(uid, "auto_reminder", reminderVars, t => matchesReminderBucket(t, long ? 24 : 2), { url: confirmUrl }).catch(() => false);
           if (!delivered) {
-            const title = long ? "🚗 Нагадування про урок" : `⏰ Урок через ${h} ${h === 1 ? "годину" : h < 5 ? "години" : "годин"}`;
+            const title = long ? "🚗 Нагадування про урок" : `⏰ Урок через ${left} ${left % 10 === 1 && left !== 11 ? "годину" : left % 10 >= 2 && left % 10 <= 4 && (left < 10 || left > 20) ? "години" : "годин"}`;
             const body = `${h === 24 ? "Завтра " : ""}о ${b.time} — ${dateFmt}`;
             delivered = await pushStudent(uid, title, body, { url: confirmUrl }).catch(() => false);
             if (delivered) await saveNotification(uid, title, body, "reminder");
           }
-          if (delivered) updates[`sentReminders/${uid}/${bookingId}/${key}`] = true;
+          // Одразу, а не наприкінці: збій на іншому учневі не має повторювати вже надіслане
+          if (delivered) await db.ref(`sentReminders/${uid}/${bookingId}/${key}`).set(true).catch(() => {});
         }
       }
     }
@@ -1726,19 +1754,19 @@ exports.sendPersonalEventReminders = onSchedule(
 
       const startMs = kyivLocalToMs(ev.date, ev.time);
       const diffMs = startMs - now;
-      if (diffMs <= 0) continue; // подія вже почалась
+      if (!(diffMs > 0)) continue; // подія вже почалась або час битий
 
       const thresholdMs = ev.reminderHours * 3600000;
       if (diffMs <= thresholdMs) {
         const dateFmt = new Date(ev.date + "T00:00:00").toLocaleDateString("uk", {
           day: "numeric", month: "long", weekday: "short",
         });
-        await pushAdmin(
+        const ok = await pushAdmin(
           `⏰ ${ev.name || "Нагадування"}`,
           `${dateFmt} о ${ev.time}${ev.note ? " · " + ev.note : ""}`,
           { url: `https://admin.id4drive.pro/?date=${ev.date}`, alarm: "1" }
         );
-        updates[`bookings/personal/${id}/reminderSent`] = true;
+        if (ok) updates[`bookings/personal/${id}/reminderSent`] = true; // не дійшло — спробуємо ще раз за хвилину
       }
     }
 
@@ -1779,7 +1807,8 @@ exports.onPushTask = onValueCreated(
     }
 
     const tokenSnap = await db.ref("studentTokens").get();
-    const tokened = flattenStudentTokens(tokenSnap.val());
+    const all = (await db.ref("users").get()).val() || {};
+    const tokened = flattenStudentTokens(tokenSnap.val()).filter(({ uid }) => all[uid]?.blocked !== true); // заблокований однак не зможе записатись
 
     if (!tokened.length) {
       await db.ref(`push_tasks/${taskId}`).update({ status: "sent", sentCount: 0, sentAt: Date.now() });
@@ -1854,11 +1883,12 @@ async function isRangeFreeForBooking(date, startMin, durMin, excludeUid, exclude
   }
 
   const slotsSnap = await db.ref(`timeslots/${date}`).get();
-  const slotsData = slotsSnap.val() || {};
-  for (let cur = startMin; cur < endMin; cur += 30) {
-    const hh = String(Math.floor(cur / 60)).padStart(2, "0");
-    const mm = String(cur % 60).padStart(2, "0");
-    if (slotsData[`slot${hh}${mm}`]?.adminBlocked === true) return false;
+  // Закритий час перевіряємо за перетином: перенесення на 16:15 теж потрапляє в закриті 16:00
+  for (const [id, s] of Object.entries(slotsSnap.val() || {})) {
+    const m = /^slot(\d{2})(\d{2})$/.exec(id);
+    if (!m || s?.adminBlocked !== true) continue;
+    const at = Number(m[1]) * 60 + Number(m[2]);
+    if (at < endMin && at + 30 > startMin) return false;
   }
 
   return true;
@@ -1921,49 +1951,85 @@ exports.onBookingSyncToCalendar = onValueWritten(
       // Новий активний запис — створюємо event
       // (і скасований урок, який повернули: його стару подію вже видалено)
       if (!before || before.status === "cancelled") {
-        const eventBody = buildEvent(after, bookingId, uid);
-        if (!eventBody) return;
-        const res = await calendar.events.insert({ calendarId: "primary", requestBody: eventBody });
-        await event.data.after.ref.update({
-          googleEventId: res.data.id,
-          calendarId: "primary",
-          lastSyncedByApp: Date.now(),
-        });
+        await insertCalendarEvent(calendar, uid, bookingId, after);
         return;
       }
 
-      // Перенесено дату/час/тривалість — оновлюємо event
-      const rescheduled =
-        after.date !== before.date ||
-        after.time !== before.time ||
-        after.durationHours !== before.durationHours ||
-        after.durMin !== before.durMin ||
-        after.startMin !== before.startMin;
-      if (!rescheduled) return;
-
-      const eventBody = buildEvent(after, bookingId, uid);
-      if (!eventBody) return;
-
-      if (after.googleEventId) {
-        await calendar.events.patch({
-          calendarId: after.calendarId || "primary",
-          eventId: after.googleEventId,
-          requestBody: eventBody,
-        });
-        await event.data.after.ref.update({ lastSyncedByApp: Date.now() });
-      } else {
-        const res = await calendar.events.insert({ calendarId: "primary", requestBody: eventBody });
-        await event.data.after.ref.update({
-          googleEventId: res.data.id,
-          calendarId: "primary",
-          lastSyncedByApp: Date.now(),
-        });
-      }
+      // Перенесено дату/час/тривалість або перейменовано — оновлюємо event
+      const changed = ["date", "time", "durationHours", "durMin", "startMin", "name", "studentName"].some((k) => after[k] !== before[k]);
+      if (!changed) return;
+      await patchCalendarEvent(calendar, uid, bookingId, after);
     } catch (e) {
       console.error(`onBookingSyncToCalendar error uid=${uid} bookingId=${bookingId}: ${e.message}`);
+      // Google не відповів — syncCalendarToApp повторить за 10 хв
+      if (after && after.status !== "cancelled") await db.ref(`calendarSync/pending/${bookingId}`).set({ uid, at: Date.now() }).catch(() => {});
     }
   }
 );
+
+// Подія для уроку. Поки Google її створював, урок могли скасувати чи видалити — тоді одразу прибираємо
+async function insertCalendarEvent(calendar, uid, bookingId, booking) {
+  const requestBody = buildEvent(booking, bookingId, uid);
+  if (!requestBody) return;
+  const res = await calendar.events.insert({ calendarId: "primary", requestBody });
+  const ref = db.ref(`bookings/${uid}/${bookingId}`);
+  const cur = (await ref.get()).val();
+  if (!cur || cur.status === "cancelled") {
+    await calendar.events.delete({ calendarId: "primary", eventId: res.data.id }).catch((err) => { if (!isIgnorableCalendarError(err)) throw err; });
+    return;
+  }
+  await ref.update({ googleEventId: res.data.id, calendarId: "primary", lastSyncedByApp: Date.now() });
+}
+
+// Привести подію до стану уроку в застосунку (немає події — створити)
+async function patchCalendarEvent(calendar, uid, bookingId, booking) {
+  if (!booking.googleEventId) { await insertCalendarEvent(calendar, uid, bookingId, booking); return; }
+  const requestBody = buildEvent(booking, bookingId, uid);
+  if (!requestBody) return;
+  await calendar.events.patch({ calendarId: booking.calendarId || "primary", eventId: booking.googleEventId, requestBody });
+  await db.ref(`bookings/${uid}/${bookingId}`).update({ lastSyncedByApp: Date.now() });
+}
+
+const isPersonalBooking = (uid, b) => uid === "personal" || b?.status === "personal";
+const isFutureBooking = (b) => { const c = getBookingSchedule(b); return !!c && kyivLocalToMs(c.date, c.time) > Date.now(); };
+
+// Після паузи (вимикали синхронізацію / застаріла позиція) календар приводимо до стану застосунку:
+// інакше будь-яка правка старої події повернула б урок на старий час.
+async function reconcileCalendar(calendar, events) {
+  const data = (await db.ref("bookings").get()).val() || {};
+  const byId = Object.fromEntries(events.filter((e) => e.id && e.status !== "cancelled").map((e) => [e.id, e]));
+  for (const [uid, list] of Object.entries(data)) for (const [id, b] of Object.entries(list || {})) {
+    if (!b || typeof b !== "object" || b.status === "cancelled" || !isFutureBooking(b)) continue;
+    const e = byId[b.googleEventId], was = e && fromCalendarEvent(e), want = getBookingSchedule(b);
+    if (was && was.date === want.date && was.startMin === want.startMin && was.durMin === want.durMin) continue;
+    // Події в списку немає — її видалили або не створили: робимо нову
+    await patchCalendarEvent(calendar, uid, id, e ? b : { ...b, googleEventId: null }).catch((err) => console.error(`reconcileCalendar ${uid}/${id}: ${err.message}`));
+  }
+  // Наші ж майбутні події, уроку для яких уже немає
+  for (const e of Object.values(byId)) {
+    const p = e.extendedProperties?.private;
+    if (!p || p.appSource !== "id4drive" || !p.bookingId || !p.uid) continue;
+    const b = data[p.uid]?.[p.bookingId];
+    if (b && b.status !== "cancelled" && (!b.googleEventId || b.googleEventId === e.id)) continue;
+    await calendar.events.delete({ calendarId: "primary", eventId: e.id }).catch((err) => { if (!isIgnorableCalendarError(err)) console.error(`reconcileCalendar delete: ${err.message}`); });
+  }
+}
+
+// Особисту подію видалили в Google: прибираємо її та звільняємо час (без черги й без позначки personal),
+// крім годин, які тримає інший урок чи подія.
+async function removePersonalEvent(uid, bookingId, b) {
+  const r = bookingRange(b);
+  await db.ref(`bookings/${uid}/${bookingId}`).remove();
+  if (!r) return;
+  const upd = restoreRangeUpdates(await readSlotDay(r.date), `timeslots/${r.date}/`, r.start, r.dur, { extra: { personal: null } });
+  const busy = Object.values((await db.ref("bookings").get()).val() || {}).flatMap((l) => Object.values(l || {}))
+    .filter((x) => x && x.status !== "cancelled" && x.date === r.date).map(bookingRange).filter(Boolean);
+  for (const key of Object.keys(upd)) {
+    const m = /\/slot(\d{2})(\d{2})(\/|$)/.exec(key), min = Number(m[1]) * 60 + Number(m[2]);
+    if (busy.some((x) => min >= x.start && min < x.start + x.dur)) delete upd[key];
+  }
+  if (Object.keys(upd).length) await db.ref("/").update(upd);
+}
 
 // Кожні 10 хв: підтягуємо з Google Calendar скасування, зроблені вручну в календарі
 exports.syncCalendarToApp = onSchedule(
@@ -2008,13 +2074,26 @@ exports.syncCalendarToApp = onSchedule(
       return;
     }
 
-    // Без позиції (перше ввімкнення / після вимкнення / токен застарів) — лише запам'ятовуємо поточний стан:
-    // календар міг розійтися із застосунком, і старі події пересунули б уроки назад.
+    // Уроки, події для яких Google не прийняв минулого разу
+    for (const [id, p] of Object.entries((await db.ref("calendarSync/pending").get()).val() || {})) {
+      await db.ref(`calendarSync/pending/${id}`).remove();
+      const b = p?.uid && (await db.ref(`bookings/${p.uid}/${id}`).get()).val();
+      if (!b || b.status === "cancelled" || !isFutureBooking(b)) continue;
+      await patchCalendarEvent(calendar, p.uid, id, b).catch(async (e) => {
+        console.error(`syncCalendarToApp: retry failed ${id}: ${e.message}`);
+        if (!(Date.now() - p.at > 864e5)) await db.ref(`calendarSync/pending/${id}`).set(p);
+      });
+    }
+
+    // Без позиції (перше ввімкнення / після вимкнення / токен застарів) календар міг розійтися із застосунком:
+    // зміни з нього не беремо, а навпаки — приводимо події до стану уроків.
     if (!syncToken) {
+      await reconcileCalendar(calendar, events);
       if (newSyncToken) await db.ref("calendarSync/nextSyncToken").set(newSyncToken);
       return;
     }
 
+    let hold = false; // є зміна, яку ще рано застосовувати, — позицію не зсуваємо, повернемось до неї за 10 хв
     for (const ev of events) {
       const priv = ev.extendedProperties?.private;
       if (!priv || priv.appSource !== "id4drive" || !priv.bookingId || !priv.uid) continue;
@@ -2029,17 +2108,19 @@ exports.syncCalendarToApp = onSchedule(
       if (cur && kyivLocalToMs(cur.date, cur.time) <= Date.now()) continue;
 
       if (ev.status === "cancelled") {
-        // Наше ж недавнє видалення через onBookingSyncToCalendar — ігноруємо
-        if (isRecentEcho(booking.lastSyncedByApp)) continue;
+        // Щойно синхронізовано нами — може бути відлуння: не губимо, а перевіряємо наступного разу
+        if (isRecentEcho(booking.lastSyncedByApp)) { hold = true; continue; }
 
+        if (isPersonalBooking(priv.uid, booking)) {
+          await removePersonalEvent(priv.uid, priv.bookingId, booking).catch((e) => console.error("removePersonalEvent:", e));
+          continue;
+        }
         await bookingRef.update({ status: "cancelled", cancelledBy: "admin", cancelledAt: Date.now() }).catch(() => {});
         console.log(`syncCalendarToApp: cancelled booking ${priv.bookingId} uid=${priv.uid} (deleted in Google Calendar)`);
         continue;
       }
 
       // Активна подія — перевіряємо чи не перенесена вручну в календарі
-      if (isRecentEcho(booking.lastSyncedByApp) || isRecentEcho(booking.lastSyncedFromCalendar)) continue;
-
       const calSchedule = fromCalendarEvent(ev);
       if (!calSchedule) continue; // all-day подія — не наш формат, ігноруємо
 
@@ -2050,15 +2131,22 @@ exports.syncCalendarToApp = onSchedule(
         calSchedule.startMin !== appSchedule.startMin ||
         calSchedule.durMin !== appSchedule.durMin;
       if (!changed) continue;
+      if (isRecentEcho(booking.lastSyncedByApp) || isRecentEcho(booking.lastSyncedFromCalendar)) { hold = true; continue; }
 
-      const free = await isRangeFreeForBooking(
+      const past = !(kyivLocalToMs(calSchedule.date, calSchedule.time) > Date.now());
+      const free = !past && await isRangeFreeForBooking(
         calSchedule.date, calSchedule.startMin, calSchedule.durMin, priv.uid, priv.bookingId
       );
       if (!free) {
         console.warn(
           `syncCalendarToApp: reschedule from calendar bookingId=${priv.bookingId} uid=${priv.uid} → ` +
-          `${calSchedule.date} ${calSchedule.time} conflicts with existing slot, skipped`
+          `${calSchedule.date} ${calSchedule.time} conflicts with existing slot, reverted`
         );
+        // Повертаємо подію на час із застосунку і кажемо інструктору: інакше в Google один час, а в учня інший
+        await patchCalendarEvent(calendar, priv.uid, priv.bookingId, booking).catch((e) => console.error(`syncCalendarToApp revert: ${e.message}`));
+        await pushAdmin("📅 Не перенесено з Google Calendar",
+          `${booking.name || booking.studentName || "Урок"}: ${fmtDay(calSchedule.date)} о ${calSchedule.time} — ${past ? "час уже минув" : "час зайнятий"}. Залишився ${fmtDay(appSchedule.date)} о ${appSchedule.time}`,
+          { url: `https://admin.id4drive.pro/?date=${appSchedule.date}` }).catch(() => {});
         continue;
       }
 
@@ -2069,6 +2157,7 @@ exports.syncCalendarToApp = onSchedule(
         startMin: null,
         durationHours: calSchedule.durMin / 60,
         lastSyncedFromCalendar: Date.now(),
+        ...(isPersonalBooking(priv.uid, booking) ? { reminderSent: false } : {}), // нагадати про новий час
       }).catch(() => {});
       // Змінилась лише тривалість — onBookingChanged слоти не чіпає, перебудовуємо тут
       if (calSchedule.date === appSchedule.date && calSchedule.startMin === appSchedule.startMin) {
@@ -2081,7 +2170,7 @@ exports.syncCalendarToApp = onSchedule(
       );
     }
 
-    if (newSyncToken) {
+    if (newSyncToken && !hold) {
       await db.ref("calendarSync/nextSyncToken").set(newSyncToken);
     }
   }
@@ -2115,8 +2204,8 @@ exports.flushDayNoteReminders = onSchedule(
       console.log(`flushDayNoteReminders: sending push for key=${key}`);
       const title = "🔔 Нагадування";
       const body = note.text || `Нотатка на ${dateStr}`;
-      await pushAdmin(title, body, { url: `https://admin.id4drive.pro/?date=${dateStr}`, alarm: "1" });
-      await db.ref(`dayNotes/${dateStr}/notes/${key}/notified`).set(true).catch(() => {});
+      const ok = await pushAdmin(title, body, { url: `https://admin.id4drive.pro/?date=${dateStr}`, alarm: "1" });
+      if (ok) await db.ref(`dayNotes/${dateStr}/notes/${key}/notified`).set(true).catch(() => {});
     }
   }
 );
@@ -2140,15 +2229,7 @@ exports.reportError = onRequest({ region: "europe-west1", cors: true }, async (r
     const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
     const ipHash = crypto.createHash("sha256").update(ip).digest("hex").slice(0, 16);
     const now = Date.now();
-    const rate = await db.ref(`system/errorRate/${ipHash}`).transaction(cur => {
-      const c = cur || { w: now, n: 0 };
-      if (now - c.w > 60000) { c.w = now; c.n = 0; }
-      if (c.n >= 20) return; // перевищено ліміт — скасовуємо транзакцію
-      c.n += 1;
-      return c;
-    });
-    if (!rate.committed) { res.status(429).json({ ok: false }); return; }
-    // Адресу в X-Forwarded-For можна підробити — тому ще й загальна межа на всіх
+    // Адресу в X-Forwarded-For можна підробити — тому спершу загальна межа на всіх (відхилені запити не лишають у базі нічого)
     const total = await db.ref("system/errorRate/_all").transaction(cur => {
       const c = cur || { w: now, n: 0 };
       if (now - c.w > 60000) { c.w = now; c.n = 0; }
@@ -2157,7 +2238,20 @@ exports.reportError = onRequest({ region: "europe-west1", cors: true }, async (r
       return c;
     });
     if (!total.committed) { res.status(429).json({ ok: false }); return; }
+    const rate = await db.ref(`system/errorRate/${ipHash}`).transaction(cur => {
+      const c = cur || { w: now, n: 0 };
+      if (now - c.w > 60000) { c.w = now; c.n = 0; }
+      if (c.n >= 20) return; // перевищено ліміт — скасовуємо транзакцію
+      c.n += 1;
+      return c;
+    });
+    if (!rate.committed) { res.status(429).json({ ok: false }); return; }
     const fp = crypto.createHash("sha1").update(`${app}|${message}|${stack.split("\n").slice(0, 2).join("|")}`).digest("hex").slice(0, 16);
+    // Різних помилок зберігаємо до 500: далі лише лічильники вже відомих, щоб сторонній не роздув базу
+    if (!(await db.ref(`system/errorLog/${fp}/last`).get()).exists()) {
+      const n = Object.keys((await db.ref("system/errorLog").orderByKey().limitToFirst(500).get()).val() || {}).length;
+      if (n >= 500) { res.status(200).json({ ok: true }); return; }
+    }
     await db.ref(`system/errorLog/${fp}`).transaction(cur => (
       cur
         ? { ...cur, count: (cur.count || 1) + 1, last: now, version, url, ua }
@@ -2188,9 +2282,12 @@ exports.calendarLink = onRequest({ region: "europe-west1", cors: true }, async (
     const tokRef = db.ref(`users/${uid}/calToken`);
     const old = (await tokRef.get()).val();
     if (old && TOKEN_RE.test(old) && b.reset !== true) { res.status(200).json({ ok: true, token: old }); return; }
-    const token = newCalToken();
-    const upd = { [`calFeeds/${token}`]: uid, [`users/${uid}/calToken`]: token };
-    if (old && TOKEN_RE.test(old)) upd[`calFeeds/${old}`] = null; // старе посилання перестає працювати
+    // Транзакція: два запити одночасно (запит наперед + натискання) отримують один і той самий токен
+    const fresh = newCalToken();
+    const tx = await tokRef.transaction((cur) => (cur && TOKEN_RE.test(cur) && (b.reset !== true || cur !== old) ? cur : fresh));
+    const token = tx.snapshot.val();
+    const upd = { [`calFeeds/${token}`]: uid };
+    if (old && TOKEN_RE.test(old) && old !== token) upd[`calFeeds/${old}`] = null; // старе посилання перестає працювати
     await db.ref().update(upd);
     res.status(200).json({ ok: true, token });
   } catch (e) {

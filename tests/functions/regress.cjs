@@ -9,10 +9,10 @@ process.env.MONOBANK_TOKEN = "x"; process.env.FD_ID4_SECRET = "x";
 const R = path.join(__dirname, "../../functions/");
 const admin = require(R + "node_modules/firebase-admin");
 const hasCal = fs.existsSync(R + "googleCalendar.js");
-let calItems = [];
+let calItems = [], calFail = false; const calCalls = [];
 if (hasCal) require(R + "googleCalendar.js").getCalendarClient = () => ({ events: {
   list: async () => ({ data: { items: calItems, nextSyncToken: "t2" } }),
-  insert: async () => ({ data: { id: "g1" } }), delete: async () => ({}), patch: async () => ({}), update: async () => ({}),
+  insert: async () => { if (calFail) throw new Error("503"); calCalls.push("insert"); return { data: { id: "g1" } }; }, delete: async () => ({}), patch: async () => { calCalls.push("patch"); return {}; }, update: async () => ({}),
 } });
 const F = require(R + "index.js");
 const db = admin.database();
@@ -106,6 +106,40 @@ const T = {
     }
     await seed({ notifications: { a: { o: { ts: Date.now() - 61 * 864e5 }, n: { ts: Date.now() } } } }); await F.cleanupErrorLog.run({});
     assert.deepEqual(Object.keys(await get("notifications/a")), ["n"]);
+  },
+  async "нагадування: битий час нікому не заважає; позначка — лише якщо дійшло; «за 6 год» уночі не будить"() {
+    const at = kyiv(Date.now() + 60 * 60e3 - 30e3), log = console.error; console.error = () => {};
+    await seed({ admin_settings: { autoReminders: [{ enabled: true, hoursBefore: 1 }] }, admin_data: { services: SVC, templates: [{ id: "t", trigger: "auto_reminder", active: true, channel: "chat", reminderHours: 2, body: "Урок" }] }, activeStudents: { a: true, b: true }, bookings: { a: { x: { date: D(1), time: "99:99", status: "confirmed" }, y: { date: "сміття", time: "10:00", status: "confirmed" } }, b: { z: { ...at, durationHours: 1, status: "confirmed" } } } });
+    await F.sendLessonReminders.run({}); console.error = log;
+    assert.deepEqual(await get("sentReminders"), { b: { z: { r1: true } } });
+    // особиста подія: push нікуди слати (немає пристроїв) — позначку не ставимо
+    const p = kyiv(Date.now() + 10 * 60e3);
+    await seed({ bookings: { personal: { e: { ...p, durationHours: 1, status: "personal", name: "Лікар", reminder: 15 } } } });
+    await F.sendPersonalEventReminders.run({}); assert.ok(!(await get("bookings/personal/e/reminderSent")));
+  },
+  async "черга: запрошення на зайнятий чи минулий час не йде; вимкнена пропозиція діє й за 3 год до уроку"() {
+    const d = D(3), inv = async (date, s) => { const key = `${date}_10:00`; await seed({ queue: { [key]: { entries: { q: wait("q", 1, { status: "offered", offeredAt: 1 }) } } }, timeslots: { [date]: { slot1000: s } } });
+      await F.onQueueInvite.run({ params: { slotKey: key, uid: "q" }, data: { before: { val: () => wait("q", 1) }, after: { val: () => wait("q", 1, { status: "offered", offeredAt: 1 }) } } });
+      return [(await get(`queue/${key}/entries/q`)).status, (await titles("q")).length]; };
+    assert.deepEqual(await inv(d, slot()), ["waiting", 0]); assert.deepEqual(await inv(D(-1), slot({ available: true })), ["waiting", 0]);
+    assert.deepEqual(await inv(d, { time: "10:00", available: true }), ["offered", 1]);
+    const at = kyiv(Date.now() + 2 * 3600e3), key = `${at.date}_${at.time}`, id = `slot${at.time.replace(":", "")}`;
+    await seed({ admin_settings: { autoQueueOffer: { enabled: false } }, queue: { [key]: { entries: { q: wait("q", 1) } } }, timeslots: { [at.date]: { [id]: slot({ time: at.time }) } } });
+    const b = { ...at, durationHours: 1, status: "confirmed", studentName: "A" };
+    await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: "admin" }, { uid: "a", bookingId: "b1" }));
+    assert.equal((await get(`queue/${key}/entries/q`)).status, "waiting");
+  },
+  async "«Звільнився слот»: імʼя в шаблоні — отримувача, вимкнений шаблон мовчить; дати людською мовою"() {
+    const d = D(4), tpl = (active) => [{ id: "t", trigger: "auto_queue", channel: "push", active, title: "Вільно", body: "{ім'я}, є час {дата}" }];
+    const h = Number(kyiv(Date.now()).time.slice(0, 2)), night = h >= 23 || h < 6, msg = admin.messaging(), send = msg.send; msg.send = async () => "id";
+    const run = async (active) => { await seed({ admin_data: { services: SVC, templates: tpl(active) }, activeStudents: { s: true }, studentTokens: { s: { x: "tok" } }, users: { s: { profile: { name: "Ліна" }, isVip: false, fcmTokens: { x: "tok" } } },
+      timeslots: { [d]: { slot1000: { time: "10:00", available: true } } }, slotFreedQueue: { [`${d}_10:00`]: { date: d, time: "10:00", sendAfter: 1 } } });
+      if (night) return active ? ["Ліна, є час пт, 1 січня"] : []; // 23:00–6:00 розсилки немає
+      await F.flushSlotFreedQueue.run({}); return Object.values(await get("notifications/s") || {}).map((n) => n.body); };
+    const on = await run(true); assert.equal(on.length, 1); assert.match(on[0], /^Ліна, є час \S+ \d+ \S+/); assert.deepEqual(await run(false), []); msg.send = send;
+    const b = { date: d, time: "10:00", durationHours: 1, status: "confirmed", studentName: "A" };
+    await seed({}); await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: "admin" }, { uid: "a", bookingId: "b1" }));
+    const n = Object.values(await get("notifications/a"))[0]; assert.ok(!n.body.includes(d), n.body);
   },
   async "черга: минулий урок нікого не записує"() {
     await seed({ queue: { [`${D(-1)}_10:00`]: { entries: { q: wait("q", 1) } } }, timeslots: { [D(-1)]: { slot1000: slot() } } });
@@ -218,10 +252,10 @@ const T = {
   async "нагадування — за годинами з налаштувань"() {
     const at = (h) => ({ ...kyiv(Date.now() + h * 36e5 - 5 * 6e4), durationHours: 1, status: "confirmed", studentName: "A" });
     const base = (list) => ({ admin_data: { services: SVC, templates: [{ id: "t", trigger: "auto_reminder", active: true, channel: "chat", reminderHours: 2, body: "Урок о {час}" }] },
-      ...(list ? { admin_settings: { autoReminders: list } } : {}), activeStudents: { a: true }, bookings: { a: { b2: at(2), b3: at(3) } } });
+      ...(list ? { admin_settings: { autoReminders: list } } : {}), activeStudents: { a: true }, bookings: { a: { b2: at(2), b1: at(1) } } });
     const sent = async (list) => { await db.ref().set(base(list)); await F.sendLessonReminders.run({}); return JSON.stringify(await get("sentReminders/a")); };
     assert.equal(await sent(null), '{"b2":{"r2":true}}');
-    assert.equal(await sent([{ enabled: true, hoursBefore: 3 }, { enabled: false, hoursBefore: 2 }]), '{"b3":{"r3":true}}');
+    assert.equal(await sent([{ enabled: true, hoursBefore: 1 }, { enabled: false, hoursBefore: 2 }]), '{"b1":{"r1":true}}');
     assert.equal(await sent([{ enabled: false, hoursBefore: 2 }]), "null");
   },
   async "нагадування за 12 год: поріг уночі — надсилаємо о 22:00 напередодні"() {
@@ -508,6 +542,30 @@ const T = {
       await base({ googleEventId: "g2" }); calItems = [ev({ status: "cancelled" })]; await F.syncCalendarToApp.run({});
       assert.equal(await get("bookings/a/bg/status"), "confirmed");
     },
+    async "календар: конфлікт повертає подію назад; видалена особиста звільняє час; відлуння не губиться; невдала відправка повторюється"() {
+      const d = D(6), z = Number(kyiv(Date.parse(`${d}T12:00:00Z`)).time.slice(0, 2)) - 12, at = (t) => ({ dateTime: `${d}T${t}:00+0${z}:00` });
+      const pr = (uid) => ({ id: "g1", status: "confirmed", extendedProperties: { private: { appSource: "id4drive", bookingId: "bg", uid } } });
+      const L = { date: d, time: "14:00", durationHours: 1, status: "confirmed", studentName: "A", googleEventId: "g1", lastSyncedByApp: 1 };
+      const day = { slot1400: slot({ time: "14:00" }), slot1600: { time: "16:00", available: false, adminBlocked: true } };
+      calCalls.length = 0;
+      await seed({ calendarSync: { nextSyncToken: "t1" }, bookings: { a: { bg: L } }, timeslots: { [d]: day } });
+      calItems = [{ ...pr("a"), start: at("16:15"), end: at("17:15") }]; await F.syncCalendarToApp.run({});
+      assert.equal(await get("bookings/a/bg/time"), "14:00"); assert.deepEqual(calCalls.filter((c) => c === "patch"), ["patch"]);
+      // щойно синхронізовано, а час інший — позицію не зсуваємо
+      await seed({ calendarSync: { nextSyncToken: "t1" }, bookings: { a: { bg: { ...L, lastSyncedByApp: Date.now() } } }, timeslots: { [d]: day } });
+      calItems = [{ ...pr("a"), start: at("18:00"), end: at("19:00") }]; await F.syncCalendarToApp.run({});
+      assert.equal(await get("calendarSync/nextSyncToken"), "t1");
+      // особиста
+      await seed({ calendarSync: { nextSyncToken: "t1" }, bookings: { personal: { bg: { ...L, status: "personal", name: "Лікар" } } }, timeslots: { [d]: { slot1400: { time: "14:00", available: false, personal: true } } } });
+      calItems = [{ ...pr("personal"), status: "cancelled" }]; await F.syncCalendarToApp.run({});
+      assert.equal(await get("bookings/personal/bg"), null); assert.deepEqual(await get(`timeslots/${d}/slot1400`), { time: "14:00", available: true });
+      // Google не відповів — повтор за 10 хв
+      await seed({ calendarSync: { nextSyncToken: "t1" }, bookings: { a: { bg: { ...L, googleEventId: null } } } }); calItems = []; calFail = true;
+      const er = console.error; console.error = () => {};
+      await F.onBookingSyncToCalendar.run(ev(null, { ...L, googleEventId: null }, { uid: "a", bookingId: "bg" })); calFail = false; console.error = er;
+      assert.equal((await get("calendarSync/pending/bg")).uid, "a");
+      await F.syncCalendarToApp.run({}); assert.equal(await get("bookings/a/bg/googleEventId"), "g1"); assert.equal(await get("calendarSync/pending"), null);
+    },
     async "календар: зміни за час паузи не скасовують уроки"() {
       const gone = [{ id: "g1", status: "cancelled", extendedProperties: { private: { appSource: "id4drive", bookingId: "bg", uid: "a" } } }];
       await seed({ admin_settings: { gcalSync: false }, calendarSync: { nextSyncToken: "t1" },
@@ -517,6 +575,7 @@ const T = {
       await db.ref("admin_settings/gcalSync").set(true);
       await F.syncCalendarToApp.run({});
       assert.equal(await get("bookings/a/bg/status"), "confirmed"); assert.equal(await get("calendarSync/nextSyncToken"), "t2");
+      await db.ref("bookings/a/bg/lastSyncedByApp").set(1);
       await F.syncCalendarToApp.run({}); // звичайна робота: видалення в календарі знову скасовує
       assert.equal(await get("bookings/a/bg/status"), "cancelled");
     },

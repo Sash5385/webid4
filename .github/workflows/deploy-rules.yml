@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # завжди найсвіжіші правила гілки
 
       - uses: actions/setup-node@v4
         with:
@@ -30,6 +32,24 @@ jobs:
       - name: Wait for clients to update
         if: ${{ inputs.wait_minutes > 0 }}
         run: sleep $(( ${{ inputs.wait_minutes }} * 60 ))
+
+      # Старий клієнт із новими правилами не зміг би записати учня: чекаємо, поки викладка клієнта завершиться успішно
+      - name: Чи викладено клієнт
+        if: ${{ inputs.wait_minutes > 0 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLIENT: ${{ github.repository_owner }}/webID4client
+        run: |
+          for _ in $(seq 40); do
+            ID=$(gh api "repos/$CLIENT/actions/workflows/deploy.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id')
+            RES=$(gh api "repos/$CLIENT/actions/runs/$ID/jobs" --jq '[.jobs[] | select(.name == "deploy")][0].conclusion // "wait"')
+            echo "Клієнт, запуск $ID: $RES"
+            if [ "$RES" = success ]; then exit 0; fi
+            if [ "$RES" != wait ]; then break; fi
+            sleep 30
+          done
+          echo "::error::Клієнт не викладено ($RES) — правила бази не виходять. Виправте деплой клієнта і запустіть «Deploy Database Rules» вручну"
+          exit 1
 
       - name: Deploy Database Rules
         run: npx --yes firebase-tools deploy --only database --token "${{ secrets.FIREBASE_TOKEN }}"
