@@ -71,21 +71,26 @@ function SettledButton({ uid, bookingId, owed }) {
 function ReturnHoursButton({ uid, bookingId, b }) {
   const { GREEN, RED } = useContext(ThemeContext);
   const [err, setErr] = useState("");
-  const pkgId = b?.payment?.packageId;
   const go = async () => {
     setErr("");
     try {
-      if (pkgId) await runTransaction(ref(db, `lessonPackages/${uid}/${pkgId}`), (pkg) => {
-        // Урок, перенесений раніше, міг лишитись у пакеті під старим записом (як у functions returnPackageHours)
-        const useId = [bookingId, b.payment.transferredFrom].find((id) => id && pkg?.uses?.[id] != null);
-        if (!useId) return pkg;
-        const back = Number(pkg.uses[useId]) || 0;
-        const uses = { ...pkg.uses }; delete uses[useId];
-        const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[useId]) || 0; delete useValues[useId];
-        return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses,
-          ...(typeof pkg.usedValue === "number" ? { usedValue: Math.max(0, pkg.usedValue - backValue), useValues } : {}) };
-      });
-      await update(ref(db, `bookings/${uid}/${bookingId}/payment`), { status: "returned_to_package", returnedAt: Date.now() });
+      // Години могли піти з кількох пакетів; перенесений раніше урок міг лишитись під старим записом (як у functions returnPackageHours)
+      const packs = (await get(ref(db, `lessonPackages/${uid}`))).val() || {};
+      let closed = false, owed = 0;
+      for (const pid of Object.keys(packs)) {
+        const useId = [bookingId, b.payment.transferredFrom].find((id) => id && packs[pid]?.uses?.[id] != null);
+        if (!useId) continue;
+        // Пакет уже повернуто грошима — години повертати нікуди, лишається розрахуватись за урок
+        if (packs[pid].status !== "active") { closed = true; owed += Math.round(Number(packs[pid].useValues?.[useId])) || 0; continue; }
+        await runTransaction(ref(db, `lessonPackages/${uid}/${pid}`), (pkg) => {
+          if (pkg?.uses?.[useId] == null) return pkg;
+          const uses = { ...pkg.uses }; delete uses[useId];
+          const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[useId]) || 0; delete useValues[useId];
+          return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (Number(pkg.uses[useId]) || 0)) * 100) / 100, uses,
+            ...(typeof pkg.usedValue === "number" ? { usedValue: Math.max(0, pkg.usedValue - backValue), useValues } : {}) };
+        });
+      }
+      await update(ref(db, `bookings/${uid}/${bookingId}/payment`), closed ? { packageClosed: true, packageOwed: owed } : { status: "returned_to_package", returnedAt: Date.now() });
     } catch (e) { setErr(String(e?.message || e)); }
   };
   return (
@@ -123,7 +128,9 @@ export function BookingPaymentBox({ booking, settings }) {
       {pay?.status === "awaiting" && pay.deadlineAt && <div style={{ color: DIM }}>Оплатити до {fmtDT(pay.deadlineAt)}</div>}
       {pay?.status === "paid" && pay.paidAt && <div style={{ color: DIM }}>{fmtDT(pay.paidAt)}</div>}
       {pay?.refundError && <div style={{ color: theme.RED }}>Банк: {pay.refundError}</div>}
-      {pay?.extraPaidInvoiceId && <div style={{ color: theme.RED }}>Подвійна оплата {pay.extraPaidAmount || ""} ₴ — поверніть у кабінеті monobank</div>}
+      {pay?.underpaid > 0 && <div style={{ color: theme.RED }}>Сплачено не всю суму: не вистачає {pay.underpaid} ₴</div>}
+      {pay?.packageShort > 0 && <div style={{ color: theme.RED }}>Урок подовжено, а в пакеті не вистачає {pay.packageShort} год</div>}
+      {pay?.extraPaidInvoiceId && !pay.extraRefundedAt && <div style={{ color: theme.RED }}>Подвійна оплата {pay.extraPaidAmount || ""} ₴ — поверніть у кабінеті monobank</div>}
       {pay?.status === "paid" && pay.invoiceId && pay.method !== "package" && <RefundButton uid={uid} bookingId={bookingId} amount={pay.paidAmount}/>}
       {pay?.status !== "paid" && enabled && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, color: DIM, cursor: "pointer" }}>
@@ -137,7 +144,7 @@ export function BookingPaymentBox({ booking, settings }) {
 
 // Список скасованих, але оплачених уроків (їх немає в розкладі) — повернення звідси.
 export function PaidCancelledList() {
-  const { DIM, TEXT, GOLD } = useContext(ThemeContext);
+  const { DIM, TEXT, GOLD, RED } = useContext(ThemeContext);
   const [rows, setRows] = useState([]);
   useEffect(() => {
     const r = ref(db, "bookings");
@@ -163,6 +170,7 @@ export function PaidCancelledList() {
         <div key={uid + id} style={{ padding: "8px 0", borderTop: "1px solid rgba(127,127,127,0.18)", fontSize: 12, color: TEXT }}>
           <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.studentName || "Учень"} · {b.date} {b.time} · {b.payment.method === "package" ? `${b.payment.packageHours || ""} год з пакета` : `${b.payment.paidAmount || ""} ₴`}</div>
           {b.cancelledBy === "student" && b.payment.status === "paid" && <div style={{ color: DIM }}>Учень скасував пізно — повернення лише після твого підтвердження</div>}
+          {b.payment.refundError && <div style={{ color: RED }}>Банк: {b.payment.refundError}</div>}
           {b.payment.status === "refund_requested"
             ? <div style={{ color: DIM }}>Повернення в обробці</div>
             : b.payment.packageClosed

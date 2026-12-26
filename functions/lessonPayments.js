@@ -94,9 +94,9 @@ function requiresPayment(uid, b, s, user = null) {
   if (mode === "off") return false;
   if (!uid || uid === "admin" || uid === "personal") return false;
   if (b.status !== "pending" && b.status !== "confirmed") return false;
-  if (b.cancelledBy) return false;
   if (b.source === "finddrive" || b.createdBy === "finddrive") return false;
-  if (b.createdBy === "admin" && !s.requireForAdminBookings) return false;
+  // origCreatedBy — урок інструктора, який учень переніс (новий запис створив уже учень)
+  if ((b.createdBy === "admin" || b.origCreatedBy === "admin") && !s.requireForAdminBookings) return false;
   if (b.noPayment === true) return false; // адмін вручну звільнив запис від онлайн-оплати
   if (!b.date || !b.time) return false;
   if (bookingTotal(b) <= 0) return false;
@@ -220,11 +220,31 @@ function findPaidAncestor(all, bookingId) {
   return walk(all?.[bookingId]);
 }
 
+// Розкласти години уроку по пакетах: спершу один пакет, де вистачає; інакше — частинами, від найстарішого.
+// [] — годин у всіх пакетах разом не вистачає.
+function splitPackages(balances, hoursNeeded) {
+  const need = Number(hoursNeeded) || 1;
+  const one = pickPackage(balances, need);
+  if (one) return [{ id: one.id, hours: need }];
+  const parts = [];
+  let rest = need;
+  const active = Object.entries(balances || {})
+    .filter(([, b]) => b && b.status === "active" && Number(b.hoursLeft) > 0)
+    .sort((a, b) => (a[1].paidAt || 0) - (b[1].paidAt || 0));
+  for (const [id, b] of active) {
+    const h = Math.min(rest, Number(b.hoursLeft));
+    parts.push({ id, hours: h });
+    rest = Math.round((rest - h) * 100) / 100;
+    if (rest <= 0) return parts;
+  }
+  return [];
+}
+
 const bookingHours = (b) => Number(b?.durationHours) || (b?.durMin ? b.durMin / 60 : 1);
 
 // Чи повертати години в пакет, коли урок, оплачений пакетом, скасовано.
 function packageHoursBack(b, lessonMs, rawSettings) {
-  if (!b || b.payment?.method !== "package" || b.payment?.status !== "paid") return false;
+  if (!b || b.status !== "cancelled" || b.payment?.method !== "package" || b.payment?.status !== "paid") return false;
   if (b.cancelledBy === "admin") return true;
   if (b.cancelledBy === "student") return refundDueOnStudentCancel(lessonMs, Number(b.cancelledSrvAt) || Date.now(), rawSettings);
   return false;
@@ -253,6 +273,7 @@ module.exports = {
   PACKAGE_STEP,
   packageOffers,
   pickPackage,
+  splitPackages,
   bookingHours,
   findPaidAncestor,
   packageHoursBack,

@@ -334,6 +334,57 @@ const T = {
     assert.deepEqual(await run({ price: 700 }, {}, {}, 700), [700, undefined, undefined]);
   },
   ...(F.processLessonPayments ? {
+    async "оплата: дробове списання, зміна тривалості, подвійна, неповна й перенесена з подальшим скасуванням"() {
+      const L = (o) => ({ ...kyiv(Date.now() + 22.5 * 36e5), durationHours: 2, status: "confirmed", studentName: "A", price: 1400, createdAt: Date.now() - 864e5, ...o });
+      const S = { payments: { mode: "optional", enabledAt: 1, refundCutoffHours: 20 } }, base = { activeStudents: { a: true }, admin_settings: S };
+      const P = (left, at) => ({ status: "active", hours: 5, hoursLeft: left, usedValue: 0, paidAt: at });
+      // по 1 год у двох пакетах — разом вистачає на 2 год
+      await seed({ ...base, lessonPackages: { a: { p1: P(1, 1), p2: P(1, 2) } }, bookings: { a: { b: L({ payment: { status: "awaiting", invoiceId: "i1" } }) } } });
+      await F.processLessonPayments.run({});
+      let b = await get("bookings/a/b"); assert.equal(b.payment.method, "package"); assert.equal(b.payment.invoiceId, undefined);
+      assert.deepEqual([await get("lessonPackages/a/p1/hoursLeft"), await get("lessonPackages/a/p2/hoursLeft")], [0, 0]);
+      await db.ref("bookings/a/b/durationHours").set(1); await F.processLessonPayments.run({}); // скоротили — година назад
+      assert.equal((await get("lessonPackages/a/p1/hoursLeft")) + (await get("lessonPackages/a/p2/hoursLeft")), 1); assert.equal(await get("bookings/a/b/payment/packageHours"), 1);
+      await db.ref("bookings/a/b/durationHours").set(3); await F.processLessonPayments.run({}); // подовжили, а годин бракує
+      assert.equal(await get("bookings/a/b/payment/packageShort"), 2); assert.equal(await get("bookings/a/b/payment/packageHours"), 1);
+      await db.ref("bookings/a/b").update({ status: "cancelled", cancelledBy: "admin" }); await F.processLessonPayments.run({});
+      assert.equal((await get("lessonPackages/a/p1/hoursLeft")) + (await get("lessonPackages/a/p2/hoursLeft")), 2); assert.equal(await get("lessonPackages/a/p1/uses"), null);
+      // банк саме обробляє картку — години не чіпаємо; годин менше, ніж треба — теж
+      await seed({ ...base, lessonPackages: { a: { p1: P(5, 1) } }, bookings: { a: { b: L({ payment: { status: "awaiting", bankStatus: "processing", bankModifiedAt: Date.now() } }) } } });
+      await F.processLessonPayments.run({}); assert.equal(await get("lessonPackages/a/p1/hoursLeft"), 5);
+      await seed({ ...base, lessonPackages: { a: { p1: P(1, 1) } }, bookings: { a: { b: L() } } });
+      await F.processLessonPayments.run({}); assert.equal(await get("lessonPackages/a/p1/hoursLeft"), 1); assert.equal(await get("bookings/a/b/payment/status"), "awaiting");
+      // cancelledBy без скасування: ні повернення, ні звільнення годин
+      const crypto = require("crypto"), { publicKey, privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+      const realFetch = global.fetch; let bank = { ok: true, status: 200, json: async () => ({ status: "processing" }) }, calls = 0;
+      global.fetch = async (u) => { if (String(u).includes("pubkey")) return { ok: true, json: async () => ({ key: Buffer.from(publicKey.export({ type: "spki", format: "pem" })).toString("base64") }) }; calls++; return bank; };
+      const hook = async (invoiceId, amount) => {
+        const body = { invoiceId, status: "success", reference: "id4|a|b", amount }, raw = Buffer.from(JSON.stringify(body)), sign = crypto.createSign("SHA256").update(raw).sign(privateKey, "base64");
+        const res = { status() { return res; }, send() {}, setHeader() {}, on() {} };
+        await F.monobankLessonCallback({ get: (h) => h === "X-Sign" ? sign : undefined, rawBody: raw, body, headers: {}, method: "POST" }, res);
+      };
+      try {
+        const far = { date: D(5), time: "10:00", payment: { status: "paid", invoiceId: "i1", paidAmount: 1400 } };
+        await seed({ ...base, bookings: { a: { b: L({ ...far, cancelledBy: "student" }) } } });
+        await F.processLessonPayments.run({}); assert.equal(calls, 0); assert.equal(await get("bookings/a/b/payment/status"), "paid");
+        // збій банку — повтор; відмова — ні
+        await seed({ ...base, bookings: { a: { b: L({ ...far, status: "cancelled", cancelledBy: "student", cancelledSrvAt: Date.now() }) } } });
+        bank = { ok: false, status: 503, json: async () => ({}) }; await F.processLessonPayments.run({}); await F.processLessonPayments.run({});
+        assert.equal(calls, 2); assert.equal(await get("bookings/a/b/payment/refundTries"), 2);
+        bank = { ok: false, status: 400, json: async () => ({ errText: "no" }) }; await F.processLessonPayments.run({}); await F.processLessonPayments.run({}); assert.equal(calls, 3);
+        // перенесли й одразу скасували: оплата переходить і повертається
+        bank = { ok: true, status: 200, json: async () => ({ status: "processing" }) };
+        await seed({ ...base, payments: { i1: { uid: "a", bookingId: "o" } }, bookings: { a: { o: L({ ...far, status: "cancelled", cancelledBy: "reschedule" }),
+          b: L({ date: D(6), time: "12:00", rescheduledFrom: `${D(5)} 10:00`, status: "cancelled", cancelledBy: "student", cancelledSrvAt: Date.now() }) } } });
+        await F.processLessonPayments.run({}); await F.processLessonPayments.run({}); assert.equal(await get("bookings/a/b/payment/status"), "refund_requested");
+        // оплата за старим рахунком після перенесення + сума менша за ціну
+        await seed({ ...base, payments: { i5: { uid: "a", bookingId: "o" } }, bookings: { a: { o: L({ payment: { status: "transferred", transferredTo: "b" } }), b: L() } } });
+        await hook("i5", 100); b = await get("bookings/a/b/payment"); assert.equal(b.status, "paid"); assert.equal(b.underpaid, 1399);
+        // урок уже оплачено пакетом, а учень заплатив за старим рахунком
+        await seed({ ...base, payments: { i1: { uid: "a", bookingId: "b" } }, bookings: { a: { b: L({ payment: { status: "paid", method: "package", packageId: "p1" } }) } } });
+        await hook("i1", 140000); assert.equal(await get("bookings/a/b/payment/extraPaidInvoiceId"), "i1");
+      } finally { global.fetch = realFetch; }
+    },
     async "оплата: пакет і рахунок переходять за перенесеним уроком, повернення доходить"() {
       const L = (o) => ({ date: D(5), time: "10:00", durationHours: 1, status: "confirmed", studentName: "A", price: 700, createdAt: 1, ...o });
       const moved = { status: "cancelled", cancelledBy: "reschedule" };

@@ -839,7 +839,7 @@ exports.onBookingChanged = onValueWritten(
       }
       // Строк оплати відлічується від перенесення: нове сповіщення, нагадування і час на оплату
       if (after.payment?.status === "awaiting" || !after.payment) {
-        await db.ref(`bookings/${uid}/${bookingId}`).update({ movedAt: Date.now(), ...(after.payment ? { "payment/notifiedAt": null, "payment/remindedAt": null } : {}) }).catch(() => {});
+        await db.ref(`bookings/${uid}/${bookingId}`).update({ movedAt: Date.now(), ...(after.payment ? { "payment/notifiedAt": null, "payment/remindedAt": null, "payment/deadlineAt": null } : {}) }).catch(() => {});
       }
       // Підтвердження присутності стосувалось старого часу — скидаємо (учень підтвердить новий)
       if (after.studentConfirmed) await db.ref(`bookings/${uid}/${bookingId}/studentConfirmed`).remove().catch(() => {});
@@ -2379,69 +2379,145 @@ async function requestMonoRefund(token, statusPath, invoiceId, extRef, amountUah
   const json = await resp.json().catch(() => ({}));
   if (!resp.ok || json.status === "failure") {
     console.error(`requestMonoRefund: failed ${statusPath}`, json);
-    await db.ref(statusPath).update({ refundError: String(json.errText || json.errCode || resp.status).slice(0, 200) }).catch(() => {});
+    // 429/5xx — збій банку: автоповернення спробує ще раз (processLessonPayments)
+    const retry = resp.status === 429 || resp.status >= 500;
+    await db.ref(statusPath).update({ refundError: String(json.errText || json.errCode || resp.status).slice(0, 200), refundRetry: retry || null }).catch(() => {});
     return false;
   }
-  await db.ref(statusPath).update({ status: "refund_requested", refundRequestedAt: Date.now(), refundError: null, ...extra });
+  // Вебхук «reversed» міг випередити цей рядок — стан «повернено» назад не відкочуємо
+  await db.ref(`${statusPath}/status`).transaction((s) => (s === "refunded" ? undefined : "refund_requested"));
+  await db.ref(statusPath).update({ refundRequestedAt: Date.now(), refundError: null, refundRetry: null, ...extra });
   return true;
 }
 
-// Списати урок з пакета учня (транзакція — без подвійного списання). true — оплачено пакетом.
-async function payFromPackage(uid, bookingId, b) {
-  const need = LP.bookingHours(b);
-  const value = LP.bookingTotal(b); // звичайна ціна цього уроку
-  const balRef = db.ref(`lessonPackages/${uid}`);
-  const snap = await balRef.get();
-  const pick = LP.pickPackage(snap.val(), need);
-  if (!pick) return false;
+const r2 = (n) => Math.round(n * 100) / 100;
+
+// Взяти hours годин з одного пакета під урок (транзакція — без подвійного списання). add — донарахувати до вже списаних.
+async function takeFromPackage(uid, pkgId, bookingId, hours, value, add = false) {
   let used = false;
-  await db.ref(`lessonPackages/${uid}/${pick.id}`).transaction((pkg) => {
+  await db.ref(`lessonPackages/${uid}/${pkgId}`).transaction((pkg) => {
     used = false;
     // Перший виклик іде без даних (null) — повертаємо null, щоб сервер повторив з реальними.
-    // Раніше тут було скасування транзакції, і години з пакета не списувались ніколи.
     if (pkg === null) return null;
-    if (pkg.status !== "active" || (Number(pkg.hoursLeft) || 0) + 1e-9 < need) { used = false; return; }
-    if (pkg.uses && pkg.uses[bookingId] != null) { used = true; return pkg; } // уже списано цей урок
+    const had = Number(pkg.uses?.[bookingId]) || 0;
+    if (had && !add) { used = true; return pkg; } // уже списано цей урок
+    if (pkg.status !== "active" || (Number(pkg.hoursLeft) || 0) + 1e-9 < hours) return;
     used = true;
     // usedValue — звичайна ціна списаних уроків (для повернення за пакет)
-    return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) - need) * 100) / 100, uses: { ...(pkg.uses || {}), [bookingId]: need },
-      usedValue: (Number(pkg.usedValue) || 0) + value, useValues: { ...(pkg.useValues || {}), [bookingId]: value } };
+    return { ...pkg, hoursLeft: r2((Number(pkg.hoursLeft) || 0) - hours), uses: { ...(pkg.uses || {}), [bookingId]: r2(had + hours) },
+      usedValue: (Number(pkg.usedValue) || 0) + value, useValues: { ...(pkg.useValues || {}), [bookingId]: (Number(pkg.useValues?.[bookingId]) || 0) + value } };
   });
-  if (!used) return false;
-  const left = (await db.ref(`lessonPackages/${uid}/${pick.id}/hoursLeft`).get()).val();
-  await db.ref(`bookings/${uid}/${bookingId}/payment`).update({
-    status: "paid", method: "package", packageId: pick.id, packageHours: need, paidAt: Date.now(), pageUrl: null,
+  return used;
+}
+
+// Повернути в пакет години уроку: усі або лише hours. Повертає, скільки повернуто.
+async function giveBackToPackage(uid, pkgId, useId, hours = null) {
+  let back = 0;
+  await db.ref(`lessonPackages/${uid}/${pkgId}`).transaction((pkg) => {
+    back = 0;
+    if (pkg === null) return null;
+    const had = Number(pkg.uses?.[useId]) || 0;
+    if (!had) return pkg;
+    back = hours == null ? had : Math.min(had, hours);
+    const had$ = Number(pkg.useValues?.[useId]) || 0;
+    const back$ = back >= had ? had$ : Math.round((had$ * back) / had);
+    const uses = { ...pkg.uses }, useValues = { ...(pkg.useValues || {}) };
+    if (back >= had) { delete uses[useId]; delete useValues[useId]; }
+    else { uses[useId] = r2(had - back); useValues[useId] = had$ - back$; }
+    return { ...pkg, hoursLeft: r2((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)), uses,
+      ...(typeof pkg.usedValue === "number" ? { usedValue: Math.max(0, pkg.usedValue - back$), useValues } : {}) };
   });
+  return back;
+}
+
+// Списати години з пакетів частинами. Або все, або нічого. Повертає частини чи null.
+async function takeHours(uid, bookingId, balances, hours, value, add = false) {
+  const parts = LP.splitPackages(balances, hours);
+  const taken = [];
+  let left$ = value;
+  for (const [i, p] of parts.entries()) {
+    const v = i === parts.length - 1 ? left$ : Math.round((value * p.hours) / hours);
+    left$ -= v;
+    if (!(await takeFromPackage(uid, p.id, bookingId, p.hours, v, add))) {
+      for (const t of taken) await giveBackToPackage(uid, t.id, bookingId, t.hours);
+      return null;
+    }
+    taken.push(p);
+  }
+  return taken.length ? taken : null;
+}
+
+const bankBusy = (p, now = Date.now()) => ["processing", "hold"].includes(p?.bankStatus) && now - (Number(p.bankModifiedAt) || 0) < 3 * 3600e3;
+
+// Списати урок з пакета учня. true — оплачено пакетом.
+async function payFromPackage(uid, bookingId, b) {
+  if (bankBusy(b.payment)) return false; // банк саме обробляє оплату карткою — не списуємо ще й години
+  const need = LP.bookingHours(b);
+  const value = LP.bookingTotal(b); // звичайна ціна цього уроку
+  const balances = (await db.ref(`lessonPackages/${uid}`).get()).val() || {};
+  // Уже списано раніше (попередній прогін обірвався) — вдруге не беремо
+  const had = Object.entries(balances).filter(([, p]) => p?.uses?.[bookingId] != null).map(([id, p]) => ({ id, hours: Number(p.uses[bookingId]) || 0 }));
+  const parts = had.length ? had : await takeHours(uid, bookingId, balances, need, value);
+  if (!parts) return false;
+  // Оплата карткою могла прийти саме зараз — тоді години повертаємо
+  let paidByCard = false;
+  await db.ref(`bookings/${uid}/${bookingId}/payment`).transaction((p) => {
+    paidByCard = p?.status === "paid" && p.method !== "package";
+    if (paidByCard) return;
+    // invoiceId прибираємо: якщо учень ще заплатить за старим рахунком, вебхук побачить подвійну оплату
+    return { ...(p || {}), status: "paid", method: "package", packageId: parts[0].id, packageHours: need, paidAt: Date.now(), pageUrl: null, invoiceId: null };
+  });
+  if (paidByCard) {
+    for (const p of parts) await giveBackToPackage(uid, p.id, bookingId);
+    return true;
+  }
+  const left = Object.values((await db.ref(`lessonPackages/${uid}`).get()).val() || {}).filter((p) => p?.status === "active").reduce((n, p) => n + (Number(p.hoursLeft) || 0), 0);
   const when = `${fmtLessonDate(b.date)} о ${b.time}`;
-  const text = `${when} — списано з пакета ${need} год, залишилось ${left} год.`;
+  const text = `${when} — списано з пакета ${need} год, залишилось ${r2(left)} год.`;
   await pushStudent(uid, "✅ Урок оплачено пакетом", text, { url: CLIENT_BOOKINGS_URL }).catch(() => {});
   await saveNotification(uid, "✅ Урок оплачено пакетом", text, "payment");
   return true;
 }
 
+// Тривалість уроку змінили після списання — донараховуємо або повертаємо різницю
+async function syncPackageHours(uid, bookingId, b) {
+  const want = LP.bookingHours(b);
+  const balances = (await db.ref(`lessonPackages/${uid}`).get()).val() || {};
+  const mine = Object.entries(balances).filter(([, p]) => p?.uses?.[bookingId] != null);
+  if (!mine.length) return;
+  const have = mine.reduce((n, [, p]) => n + (Number(p.uses[bookingId]) || 0), 0);
+  let diff = r2(want - have);
+  if (diff > 0) {
+    if (!(await takeHours(uid, bookingId, balances, diff, Math.round((LP.bookingTotal(b) * diff) / want), true))) {
+      if (b.payment.packageShort === diff) return;
+      await db.ref(`bookings/${uid}/${bookingId}/payment/packageShort`).set(diff);
+      await pushAdmin("⚠️ Урок подовжено, а годин у пакеті не вистачає", `${b.studentName || "Учень"} · ${fmtLessonDate(b.date)} о ${b.time}\nНе списано ${diff} год — домовтесь про доплату`, {}).catch(() => {});
+      return;
+    }
+  } else {
+    for (const [id] of mine.reverse()) { if (diff >= 0) break; diff = r2(diff + (await giveBackToPackage(uid, id, bookingId, -diff))); }
+  }
+  await db.ref(`bookings/${uid}/${bookingId}/payment`).update({ packageHours: want, packageShort: null });
+}
+
 // Повернути години в пакет (урок, оплачений пакетом, скасовано)
 async function returnPackageHours(uid, bookingId, b) {
-  const pkgId = b.payment?.packageId;
-  if (!pkgId || b.payment.packageClosed) return;
+  if (b.payment?.packageClosed) return;
+  // Урок, перенесений раніше, міг лишитись у пакеті під старим записом; години могли піти з кількох пакетів
+  const uses = [];
+  for (const [id, p] of Object.entries((await db.ref(`lessonPackages/${uid}`).get()).val() || {})) {
+    const useId = [bookingId, b.payment?.transferredFrom].find((k) => k && p?.uses?.[k] != null);
+    if (useId) uses.push({ id, p, useId });
+  }
+  for (const u of uses.filter((x) => x.p.status === "active")) await giveBackToPackage(uid, u.id, u.useId);
   // Пакет уже повернуто грошима: вартість цього уроку тоді утримано, а години повертати нікуди — вирішує інструктор
-  const closed = (await db.ref(`lessonPackages/${uid}/${pkgId}`).get()).val();
-  if (closed && closed.status !== "active") {
-    const useId = [bookingId, b.payment.transferredFrom].find((id) => id && closed.uses?.[id] != null);
-    const owed = Math.round(Number(closed.useValues?.[useId]) || 0);
+  const closed = uses.filter((x) => x.p.status !== "active");
+  if (closed.length) {
+    const owed = closed.reduce((n, x) => n + (Math.round(Number(x.p.useValues?.[x.useId])) || 0), 0);
     await db.ref(`bookings/${uid}/${bookingId}/payment`).update({ packageClosed: true, packageOwed: owed });
     await pushAdmin("⚠️ Урок скасовано після повернення пакета", `${b.studentName || "Учень"} · ${fmtLessonDate(b.date)} о ${b.time}\nПоверніть учню вартість уроку${owed ? `: ${owed} ₴` : ""}`, {}).catch(() => {});
     return;
   }
-  await db.ref(`lessonPackages/${uid}/${pkgId}`).transaction((pkg) => {
-    // Урок, перенесений раніше, міг лишитись у пакеті під старим записом
-    const useId = [bookingId, b.payment.transferredFrom].find((id) => id && pkg?.uses?.[id] != null);
-    if (!useId) return pkg;
-    const back = Number(pkg.uses[useId]) || 0;
-    const uses = { ...pkg.uses }; delete uses[useId];
-    const useValues = { ...(pkg.useValues || {}) }; const backValue = Number(useValues[useId]) || 0; delete useValues[useId];
-    return { ...pkg, hoursLeft: Math.round(((Number(pkg.hoursLeft) || 0) + (pkg.status === "active" ? back : 0)) * 100) / 100, uses,
-      ...(typeof pkg.usedValue === "number" ? { usedValue: Math.max(0, pkg.usedValue - backValue), useValues } : {}) };
-  });
   await db.ref(`bookings/${uid}/${bookingId}/payment`).update({ status: "returned_to_package", returnedAt: Date.now() });
 }
 
@@ -2502,6 +2578,10 @@ exports.createLessonInvoice = onRequest(
       const lessonMs = kyivLocalToMs(b.date, b.time);
       const check = LP.canStartPayment(uid, b, lessonMs, now, settings, await readPayUser(uid));
       if (!check.ok) { res.status(409).json({ ok: false, error: check.reason }); return; }
+      // Перенесений оплачений урок: оплату ще не переставлено на новий запис (до 5 хв) — вдруге не беремо
+      if (b.rescheduledFrom && LP.findPaidAncestor((await db.ref(`bookings/${uid}`).get()).val(), bookingId)) { res.status(409).json({ ok: false, error: "already-paid" }); return; }
+      // Є години в пакеті — списуємо їх, а не гроші
+      if (await payFromPackage(uid, bookingId, b)) { res.status(409).json({ ok: false, error: "already-paid" }); return; }
 
       // Діючий рахунок — віддаємо той самий (повторний тап, оновлення сторінки)
       const p = b.payment || {};
@@ -2607,9 +2687,14 @@ exports.monobankLessonCallback = onRequest(
         res.status(200).send("ok");
         return;
       }
-      const { uid, bookingId } = idx;
-      const bRef = db.ref(`bookings/${uid}/${bookingId}`);
-      const b = (await bRef.get()).val();
+      const { uid } = idx;
+      let { bookingId } = idx;
+      let b = (await db.ref(`bookings/${uid}/${bookingId}`).get()).val();
+      // Урок перенесено, а рахунок вів на старий запис
+      for (let i = 0; i < 5 && b?.payment?.status === "transferred" && b.payment.transferredTo; i++) {
+        bookingId = b.payment.transferredTo;
+        b = (await db.ref(`bookings/${uid}/${bookingId}`).get()).val();
+      }
       if (!b) { res.status(200).send("ok"); return; }
       const p = b.payment || {};
       const modMs = Date.parse(pl.modifiedDate || "") || Date.now();
@@ -2621,7 +2706,7 @@ exports.monobankLessonCallback = onRequest(
       await db.ref(`payments/${invoiceId}`).update({ status, modifiedAt: modMs }).catch(() => {});
 
       if (status === "success") {
-        if (p.status === "paid" && p.invoiceId === invoiceId) { res.status(200).send("ok"); return; }
+        if (["paid", "refund_requested", "refunded"].includes(p.status) && p.invoiceId === invoiceId) { res.status(200).send("ok"); return; }
         if (p.status === "paid") {
           // Урок уже оплачено (пакетом чи іншим рахунком) — друга оплата: не затираємо, просимо адміна повернути
           await db.ref(base).update({ extraPaidInvoiceId: invoiceId, extraPaidAmount: amountUah });
@@ -2632,8 +2717,14 @@ exports.monobankLessonCallback = onRequest(
           return;
         }
         const lateCancelled = b.status === "cancelled";
+        // Сплачено менше, ніж коштує урок (рахунок зі старою ціною) — урок не скасовуємо, але інструктор має знати
+        const short = LP.bookingTotal(b) - amountUah;
+        const underpaid = short > 0 && !(await readPaymentSettings()).testAmount ? short : null;
+        if (underpaid) await pushAdmin("⚠️ Оплачено не всю суму", `${name} · ${fmtLessonDate(b.date)} о ${b.time}\nСплачено ${amountUah} ₴, не вистачає ${underpaid} ₴`, {
+          url: buildAdminLink("https://admin.id4drive.pro", { date: b.date, time: b.time, uid, bookingId }),
+        }).catch(() => {});
         await db.ref(base).update({
-          status: "paid", invoiceId, paidAt: modMs, paidAmount: amountUah, bankModifiedAt: modMs,
+          status: "paid", invoiceId, paidAt: modMs, paidAmount: amountUah, bankModifiedAt: modMs, underpaid,
           pageUrl: null, ...(lateCancelled ? { paidAfterCancel: true } : {}),
         });
         const when = `${fmtLessonDate(b.date)} о ${b.time}`;
@@ -2731,7 +2822,7 @@ exports.processLessonPayments = onSchedule(
         try {
           // Перенесення: оплата переходить зі старого запису на новий
           // (ще не сплачений рахунок нового запису переносу не заважає)
-          if (b.rescheduledFrom && (!b.payment?.status || b.payment.status === "awaiting") && b.status !== "cancelled") {
+          if (b.rescheduledFrom && (!b.payment?.status || b.payment.status === "awaiting") && (b.status !== "cancelled" || b.cancelledBy !== "reschedule")) {
             const oldId = LP.findPaidAncestor(all, bookingId);
             // Уже проведений урок «перенести» разом з оплатою не можна
             if (oldId && kyivLocalToMs(all[oldId].date, all[oldId].time) > (Number(b.createdAt) || now)) {
@@ -2743,12 +2834,10 @@ exports.processLessonPayments = onSchedule(
               };
               if (old.payment.method === "package" && old.payment.packageId) {
                 // Списані години пакета тепер числяться за новим записом — інакше після скасування їх не повернути
-                const pkgPath = `lessonPackages/${uid}/${old.payment.packageId}`;
-                const pkg = (await db.ref(pkgPath).get()).val();
-                for (const f of ["uses", "useValues"]) {
+                for (const [pid, pkg] of Object.entries((await db.ref(`lessonPackages/${uid}`).get()).val() || {})) for (const f of ["uses", "useValues"]) {
                   if (pkg?.[f]?.[oldId] == null) continue;
-                  upd[`${pkgPath}/${f}/${bookingId}`] = pkg[f][oldId];
-                  upd[`${pkgPath}/${f}/${oldId}`] = null;
+                  upd[`lessonPackages/${uid}/${pid}/${f}/${bookingId}`] = pkg[f][oldId];
+                  upd[`lessonPackages/${uid}/${pid}/${f}/${oldId}`] = null;
                 }
               } else if (old.payment.invoiceId) upd[`payments/${old.payment.invoiceId}/bookingId`] = bookingId;
               await db.ref().update(upd);
@@ -2764,11 +2853,25 @@ exports.processLessonPayments = onSchedule(
             continue;
           }
 
-          if (settings.autoRefundStudentCancel && b.cancelledBy === "student" && b.payment?.status === "paid" && b.payment.method !== "package" && !b.payment.refundError) {
+          // Тривалість уроку змінили після списання з пакета
+          if (b.status !== "cancelled" && b.date && b.time && b.payment?.method === "package" && b.payment?.status === "paid"
+            && Number(b.payment.packageHours) !== LP.bookingHours(b) && kyivLocalToMs(b.date, b.time) > now - 24 * 3600e3) {
+            await syncPackageHours(uid, bookingId, b);
+            continue;
+          }
+
+          const retryRefund = !b.payment?.refundError || (b.payment.refundRetry && (Number(b.payment.refundTries) || 0) < 24);
+          if (settings.autoRefundStudentCancel && b.status === "cancelled" && b.cancelledBy === "student" && b.payment?.status === "paid" && b.payment.method !== "package" && retryRefund) {
             const lessonMs = kyivLocalToMs(b.date, b.time);
             const cancelledAt = Number(b.cancelledSrvAt) || now;
             if (LP.refundDueOnStudentCancel(lessonMs, cancelledAt, settings)) {
-              await requestMonoRefund(MONOBANK_TOKEN.value(), `${base}/payment`, b.payment.invoiceId, `refund-${bookingId}`);
+              const tries = (Number(b.payment.refundTries) || 0) + 1;
+              if (!(await requestMonoRefund(MONOBANK_TOKEN.value(), `${base}/payment`, b.payment.invoiceId, `refund-${bookingId}`))) {
+                await db.ref(`${base}/payment/refundTries`).set(tries);
+                const e = (await db.ref(`${base}/payment`).get()).val() || {};
+                if (!e.refundRetry || tries >= 24) await pushAdmin("⚠️ Банк не повернув кошти автоматично",
+                  `${b.studentName || "Учень"} · ${fmtLessonDate(b.date)} о ${b.time} · ${b.payment.paidAmount || ""} ₴\n${e.refundError || ""}\nПоверніть у Налаштуваннях → Онлайн-оплата`, {}).catch(() => {});
+              }
             }
             continue;
           }
@@ -2786,7 +2889,9 @@ exports.processLessonPayments = onSchedule(
 
           if (action === "notify" || action === "remind") {
             const optional = mode === "optional";
-            const title = optional ? "🚗 Урок завтра — можна оплатити онлайн" : action === "notify" ? "💳 Оплатіть урок" : "⏰ Урок ще не оплачено";
+            const dayOf = (ms) => new Date(ms).toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+            const near = b.date === dayOf(now) ? "сьогодні" : b.date === dayOf(now + 24 * 3600e3) ? "завтра" : "незабаром";
+            const title = optional ? `🚗 Урок ${near} — можна оплатити онлайн` : action === "notify" ? "💳 Оплатіть урок" : "⏰ Урок ще не оплачено";
             const text = optional
               ? `${when} · ${total} ₴. Оплатити онлайн можна до початку уроку.`
               : `${when} · ${total} ₴. Оплатіть до ${fmtKyivTime(deadlineMs)}, інакше урок скасується.`;
@@ -2798,14 +2903,15 @@ exports.processLessonPayments = onSchedule(
             await db.ref().update(upd);
           } else if (action === "cancel") {
             // Банк ще обробляє платіж — чекаємо відповідь (не довше 3 год), а не скасовуємо оплачений урок
-            if (["processing", "hold"].includes(b.payment?.bankStatus) && now - (Number(b.payment.bankModifiedAt) || 0) < 3 * 3600e3) continue;
+            if (bankBusy(b.payment, now)) continue;
             // Слоти звільняє onBookingChanged (гілка payment_timeout), там же push адміну і черга
-            await db.ref().update({
-              [`${base}/status`]: "cancelled",
-              [`${base}/cancelledBy`]: "payment_timeout",
-              [`${base}/cancelledAt`]: now,
-              [`${base}/payment/status`]: "expired",
+            // Транзакція: оплата, що надійшла саме зараз, важливіша за скасування
+            const tx = await db.ref(base).transaction((c) => {
+              if (c === null) return null;
+              if (c.status === "cancelled" || c.payment?.status === "paid") return;
+              return { ...c, status: "cancelled", cancelledBy: "payment_timeout", cancelledAt: now, payment: { ...(c.payment || {}), status: "expired" } };
             });
+            if (!tx.committed || tx.snapshot.val()?.cancelledBy !== "payment_timeout") continue;
             const text = `${when} — оплата не надійшла вчасно, час звільнено.`;
             await pushStudent(uid, "❌ Урок скасовано", text, { url: CLIENT_BOOKINGS_URL }).catch(() => false);
             await saveNotification(uid, "❌ Урок скасовано", text, "booking_cancelled");
