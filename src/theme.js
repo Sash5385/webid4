@@ -18,8 +18,8 @@ export const DARK = {
   ACCENT: "#ff5a3c", ACC_HI: "#ff7a5c",
   GREEN: "#7ed957", BLUE: "#5b9bff", PURPLE: "#c084fc",
   GOLD: "#f7c948", RED: "#ef4444", TEAL: "#2dd4bf",
-  SO: "0 2px 10px rgba(0,0,0,0.4)",
-  SI: "inset 2px 2px 6px rgba(0,0,0,0.45),inset -1px -1px 3px rgba(255,255,255,0.02)",
+  SO: "-4px -4px 10px rgba(255,255,255,0.05),6px 6px 14px rgba(0,0,0,0.55)",
+  SI: "inset 3px 3px 7px rgba(0,0,0,0.55),inset -2px -2px 5px rgba(255,255,255,0.05)",
   GLOW: "255,255,255", SHADE: "0,0,0", INK: "255,255,255",
   // dark stripe pattern endpoints (blocked slots / sheet hero)
   STRIPE_A: "#1a1b1f", STRIPE_B: "#222428",
@@ -35,8 +35,8 @@ export const LIGHT = {
   ACCENT: "#9c5a34", ACC_HI: "#b87142",
   GREEN: "#3a8c1e", BLUE: "#2060b8", PURPLE: "#7a3ab8",
   GOLD: "#9a7010", RED: "#c02020", TEAL: "#1a8878",
-  SO: "0 2px 12px rgba(92,42,26,0.18)",
-  SI: "inset 2px 2px 6px rgba(92,42,26,0.12),inset -1px -1px 3px rgba(255,255,255,0.6)",
+  SO: "-4px -4px 10px rgba(255,250,243,0.8),6px 6px 14px rgba(92,42,26,0.22)",
+  SI: "inset 3px 3px 7px rgba(92,42,26,0.18),inset -2px -2px 5px rgba(255,255,255,0.7)",
   // coffee tuning: cream specular, espresso shadow, espresso ink for fills/lines
   GLOW: "255,250,243", SHADE: "92,42,26", INK: "92,42,26",
   // light coffee stripes (latte ↔ foam) for blocked slots / sheet hero
