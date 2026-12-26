@@ -6,14 +6,24 @@ const { planSlotReconcile } = require("./slotReconcile");
 const D = "2026-12-08";
 const TODAY = "2026-12-07";
 
-test("сирітський зайнятий слот: 1-й прогін — лише кандидат, 2-й — видалення", () => {
+test("сирітський зайнятий слот: 1-й прогін — лише кандидат, 2-й — слот знову вільний", () => {
   const ts = { [D]: { slot1000: { available: false, time: "10:00" } } };
   const r1 = planSlotReconcile(ts, {}, TODAY, {});
   assert.deepStrictEqual(r1.updates, {});
   assert.strictEqual(r1.candidates[`${D}/slot1000`], "free");
   const r2 = planSlotReconcile(ts, {}, TODAY, r1.candidates);
-  assert.deepStrictEqual(r2.updates, { [`timeslots/${D}/slot1000`]: null });
+  // справжній слот сітки знову відкриваємо, а не стираємо з розкладу
+  assert.deepStrictEqual(r2.updates, { [`timeslots/${D}/slot1000/available`]: true });
   assert.strictEqual(r2.freed, 1);
+  // phantom (створений лише під запис) — видаляємо
+  const ph = { [D]: { slot1030: { available: false, time: "10:30", phantom: true } } };
+  assert.deepStrictEqual(planSlotReconcile(ph, {}, TODAY, { [`${D}/slot1030`]: "free" }).updates, { [`timeslots/${D}/slot1030`]: null });
+});
+
+test("слот, на який запис заходить з середини, лишається зайнятим", () => {
+  const ts = { [D]: { slot1400: { available: false, time: "14:00" } } };
+  const bk = { u1: { b1: { date: D, startMin: 14 * 60 + 15, durMin: 60, status: "confirmed" } } };
+  assert.ok(!planSlotReconcile(ts, bk, TODAY, { [`${D}/slot1400`]: "free" }).updates[`timeslots/${D}/slot1400/available`]);
 });
 
 test("зайнятий слот під активним записом (time+durationHours) не чіпаємо", () => {

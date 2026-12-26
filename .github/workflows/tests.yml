@@ -30,12 +30,6 @@ jobs:
       - name: Спільні модулі слотів синхронізовані (functions → src/shared)
         run: npm run check-shared
 
-      - name: Auto-slots + slot rules tests (запис, скасування, перенесення)
-        run: node --test functions/autoSlots.test.js functions/slotRules.test.js functions/slotReconcile.test.js functions/calendarFeed.test.js
-
-      - name: Admin booking price tests (ціна запису в адмінці)
-        run: node --test tests/bookingPrice.test.mjs
-
       - name: Install rules test dependencies
         run: npm ci
         working-directory: tests/rules
@@ -43,12 +37,12 @@ jobs:
       - name: Rules tests (emulator)
         run: npx --yes firebase-tools@13 emulators:exec --only database --project demo-rt "node tests/rules/rules.test.mjs"
 
-      - name: Pricing tests
-        run: node functions/pricing.test.js
-
       - name: Install functions dependencies
         run: npm ci
         working-directory: functions
+
+      - name: Юніт-тести (слоти, ціни, оплата, пакети, календар) — той самий набір, що й локально
+        run: npm test
 
       - name: Серверні сценарії (черга, нагадування, оплата, календар) на емуляторі
         run: npm run test:functions

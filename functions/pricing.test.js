@@ -50,4 +50,12 @@ r = c({ booking: mk({ price: 1, rescheduledFrom: "x y" }), user: {}, services: s
   A.strictEqual(price({ slot0900: sl("09:00") }, { discount: "150" }, 1).price, 450);
   A.strictEqual(price({ slot0900: sl("09:00") }, { customPrice: "500", discount: "" }, 1).price, 500);
 }
+// Послуга на 2 год (1400) після перенесення лишається 1400, а не множиться ще раз на години
+{
+  const S2 = [{ id: "s2", type: "school", duration: 120, price: 1400, active: true }];
+  const old = { o: { id: "o", date: "2026-11-01", time: "09:00", status: "confirmed", serviceId: "s2", createdBy: "admin", durationHours: 2, createdAt: 1 } };
+  const e = (u) => c({ booking: { date: "2026-12-05", time: "09:00", durationHours: 2, serviceId: "s2", serviceType: "school", rescheduledFrom: "2026-11-01 09:00" }, user: u, services: S2, day: {}, userBookings: old }).expected.price;
+  assert.equal(e({}), 1400);
+  assert.equal(e({ discount: 100 }), 1200);
+}
 console.log("pricing tests OK");

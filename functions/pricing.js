@@ -24,6 +24,9 @@ function effectivePrice(svc, dateStr) {
   return svc.price || 0;
 }
 
+// Ціна послуги за ГОДИНУ: послуга «2 год · 1400» — це 700 за годину (як bookingPrice.js в адмінці)
+const hourlyPrice = (svc, dateStr) => effectivePrice(svc, dateStr) * 60 / (Number(svc?.duration) > 0 ? Number(svc.duration) : 60);
+
 const servicesList = (val) => (Array.isArray(val) ? val : Object.values(val || {})).filter((s) => s && typeof s === "object");
 
 // Базова погодинна послуга цього типу (60 хв) — як baseService у BookTab.jsx.
@@ -103,12 +106,12 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
     const oldPrice = num(old.price);
     // Коректна ціна для тривалості (тариф × години + надбавка − знижка). Приймаємо ЛИШЕ її:
     // стара формула клієнта (тариф без множення на години) більше не допустима — сервер виправить.
-    const proper = svcAny ? Math.max(0, Math.round(effectivePrice(svcAny, b.date) * hours) + newSurcharge - discTot) : null;
+    const proper = svcAny ? Math.max(0, Math.round(hourlyPrice(svcAny, b.date) * hours) + newSurcharge - discTot) : null;
     // Послуги вже немає — стара ціна + різниця надбавки (як у клієнта)
     const delta = oldPrice != null ? Math.max(0, oldPrice + (newSurcharge - (num(old.surcharge) || 0))) : null;
     // Ціна слота: у нового часу своя фіксована; інакше зберігаємо погоджену вручну (або фіксовану) ціну уроку
     const hourPrice = (sur) => customPrice != null ? customPrice + sur
-      : svcAny ? Math.max(0, effectivePrice(svcAny, b.date) + sur - disc)
+      : svcAny ? Math.max(0, hourlyPrice(svcAny, b.date) + sur - disc)
         : ((oldPrice || 0) - (num(old.surcharge) || 0)) / hours + sur;
     const manual = fixedTotal(day, startMin, hours, hourPrice) || num(old.manualPrice);
     if (manual != null) {
@@ -142,7 +145,7 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
 
   const surcharge = sumSurcharge(day, startMin, hours, false);
   const fixedPrice = fixedTotal(day, startMin, hours, (sur) => customPrice != null
-    ? customPrice + sur : Math.max(0, effectivePrice(svc, b.date) + sur - Math.max(0, discount)));
+    ? customPrice + sur : Math.max(0, hourlyPrice(svc, b.date) + sur - Math.max(0, discount)));
   let total;
   let manualPrice = null;
   let surchargeField = surcharge || null;
@@ -152,7 +155,7 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
   } else if (customPrice != null) {
     total = Math.round(customPrice * hours) + surcharge;
   } else {
-    total = Math.round(effectivePrice(svc, b.date) * hours) + surcharge;
+    total = Math.round(hourlyPrice(svc, b.date) * hours) + surcharge;
     if (discount > 0) { total = Math.max(0, total - discount * hours); discountField = discount; }
   }
   const price = total || null; // клієнт: `totalPrice || undefined`
