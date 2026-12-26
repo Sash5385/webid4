@@ -151,3 +151,6 @@ code {
 /* Неоморфні кнопки (neu() у theme.js): при натисканні «втискаються» */
 .neu { transition: transform .12s, box-shadow .12s, background .15s; }
 .neu:active, .neu-host:active > .neu { transform: translateY(1px) scale(.97); box-shadow: var(--neu-in) !important; }
+/* Неоморф для всіх кнопок: при натисканні «втискаються» (.neu має власний ефект) */
+button:not(.neu) { transition: box-shadow .12s, transform .12s, background .15s; }
+button:not(.neu):not(:disabled):active { transform: scale(.98); box-shadow: inset 3px 3px 7px rgba(0,0,0,.35), inset -2px -2px 5px rgba(255,255,255,.08) !important; }
