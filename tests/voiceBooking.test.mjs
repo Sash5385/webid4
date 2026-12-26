@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseVoiceBooking, matchStudents } from "../src/shared/voiceBooking.js";
+import { parseVoiceBooking, matchStudents, isFullMatch } from "../src/shared/voiceBooking.js";
 
 // Неділя, 20 грудня 2026, 12:00
 const NOW = new Date(2026, 11, 20, 12, 0);
@@ -41,4 +41,23 @@ test("пошук учня за відмінком і двома словами",
   assert.deepEqual(matchStudents(["андрія", "коваля"], st).map(s => s.id), ["4"]);
   assert.deepEqual(matchStudents(["иру"], st).map(s => s.id), ["2"]);
   assert.deepEqual(matchStudents(["іру"], [...st, { id: "5", name: "Іра Бондар" }]).map(s => s.id), ["2", "5"]);
+});
+
+test("«двадцять перша», «чверть на десяту»", () => {
+  assert.equal(parseVoiceBooking("Іра завтра о двадцять першій", NOW).startMin, 21 * 60);
+  assert.equal(parseVoiceBooking("Іра завтра о двадцятій тридцять", NOW).startMin, 20 * 60 + 30);
+  assert.equal(parseVoiceBooking("Іра завтра о чверть на десяту", NOW).startMin, 9 * 60 + 15);
+  assert.deepEqual(parseVoiceBooking("Іра завтра о двадцять першій", NOW).nameTokens, ["іра"]);
+});
+test("числа, якого немає в місяці, — не вгадуємо дату; «21-ше», «31 числа» розуміємо", () => {
+  assert.equal(parseVoiceBooking("Іра на 31 квітня о 10", NOW).dayOffset, null);
+  assert.equal(parseVoiceBooking("Іра на 31 квітня о 10", NOW).startMin, 600);
+  assert.equal(parseVoiceBooking("Іра на 21-ше о 10", NOW).dayOffset, 1);
+  assert.equal(parseVoiceBooking("Іра 31 числа о 10", NOW).dayOffset, 11);
+});
+test("без питань — лише коли збіглось кожне слово імені", () => {
+  const oleg = { name: "Олег Петренко" };
+  assert.equal(isFullMatch(["олега"], oleg), true); assert.equal(isFullMatch(["петренка", "олега"], oleg), true);
+  assert.equal(isFullMatch(["олег", "бондаренко"], oleg), false);
+  assert.equal(isFullMatch(["марко"], { name: "Марія Кривенко" }), false);
 });

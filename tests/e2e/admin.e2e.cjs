@@ -328,6 +328,139 @@ const scenarios = {
     await noErrors(errs, p); await p.close()
   },
 
+  async 'ціна: знижка учня враховується у майстрі й лишається після перетягування'(browser) {
+    await L.seed(); const d = L.dayPlus(1), errs = []; await L.put(`users/${L.STUDENT}/discount`, 100)
+    const p = await newPage(browser, errs)
+    await login(p)
+    await p.getByRole('button', { name: 'Новий запис' }).first().click()
+    await p.getByTestId('nb-student-' + L.STUDENT).click()
+    await p.locator('[data-testid^=nb-day-]').first().waitFor({ timeout: 5000 })
+    if (!(await p.getByTestId('nb-day-' + d).count())) await p.getByRole('button', { name: 'Наступний місяць' }).click()
+    await p.getByTestId('nb-day-' + d).click()
+    await p.getByTestId('nb-time-10:00').click()
+    await p.getByTestId('nb-svc-svc1').click()
+    await p.getByTestId('nb-confirm').click({ timeout: 5000 })
+    await p.waitForTimeout(1500)
+    const one = async () => Object.values((await L.read(`bookings/${L.STUDENT}`)) || {})[0] || {}
+    const b = await one()
+    check(b.price === 500 && b.discountAmt === 100, `ціна зі знижкою: ${b.price}, знижка ${b.discountAmt}`)
+    check(b.serviceName === 'Урок водіння', 'назва послуги збережена')
+    await p.waitForTimeout(1500)
+    const bb = await p.locator('.slot-base', { hasText: 'Петро' }).first().boundingBox()
+    const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2
+    await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+    for (let i = 1; i <= 10; i++) { await p.mouse.move(x, y + 25 * i); await p.waitForTimeout(40) }
+    await p.mouse.up(); await p.waitForTimeout(3500)
+    const a = await one()
+    check(a.time !== '10:00' && a.price === 500 && a.discountAmt === 100, `після перенесення на ${a.time}: ${a.price}`)
+    await noErrors(errs, p); await p.close()
+  },
+  async 'свайп по картці не «заморожує» її: скасування видно одразу'(browser) {
+    await L.seed(); const d = L.dayPlus(1), errs = []; const id = await L.seedBooking(d, '10:00')
+    const p = await newPage(browser, errs)
+    await login(p)
+    const card = p.locator('.slot-base', { hasText: 'Петро' }), bb = await card.first().boundingBox()
+    const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2
+    await p.mouse.move(x, y); await p.mouse.down()
+    for (let i = 1; i <= 8; i++) { await p.mouse.move(x - 4 * i, y); await p.waitForTimeout(15) }
+    await p.mouse.up()
+    await L.put(`bookings/${L.STUDENT}/${id}/status`, 'cancelled')
+    await card.first().waitFor({ state: 'detached', timeout: 6000 }).catch(() => {})
+    check(await card.count() === 0, 'скасований урок зник з розкладу')
+    await noErrors(errs, p); await p.close()
+  },
+  async 'майстер: недописаний номер нового учня далі не пускає'(browser) {
+    await L.seed(); const errs = []
+    const p = await newPage(browser, errs)
+    await login(p)
+    await p.getByRole('button', { name: 'Новий запис' }).first().click()
+    await p.getByRole('button', { name: /Новий учень/ }).first().click()
+    await p.getByPlaceholder(/імʼя|ім'я/i).first().fill('Нова Учениця')
+    const next = p.getByRole('button', { name: /^Далі/ }), tel = p.locator('input[type=tel]').first()
+    await tel.fill('67111'); check(await next.isDisabled(), 'номер з 5 цифр — «Далі» неактивна')
+    await tel.fill('671112233'); check(await p.getByTestId('nb-dupe').count() === 1, 'номер наявного учня — попередження')
+    await tel.fill('671112244'); check(await next.isEnabled() && await p.getByTestId('nb-dupe').count() === 0, 'повний новий номер — можна далі')
+    await noErrors(errs, p); await p.close()
+  },
+  async 'відміна зміни тривалості'(browser) {
+    await L.seed(); const d = L.dayPlus(1), errs = []; const id = await L.seedBooking(d, '10:00')
+    const p = await newPage(browser, errs)
+    await login(p)
+    const h = await p.locator('.slot-base', { hasText: 'Петро' }).first().locator('.slot-handle.bottom').boundingBox()
+    const x = h.x + h.width / 2, y = h.y + h.height / 2
+    await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(900)
+    for (let i = 1; i <= 10; i++) { await p.mouse.move(x, y + 5 * i); await p.waitForTimeout(40) }
+    await p.mouse.up(); await p.waitForTimeout(3000)
+    const a = await L.read(`bookings/${L.STUDENT}/${id}`)
+    check(a.durMin > 60 && a.price > 600, `подовжено: ${a.durMin} хв, ${a.price}`)
+    await p.getByRole('button', { name: 'Відмінити' }).click(); await p.waitForTimeout(3500)
+    const b = await L.read(`bookings/${L.STUDENT}/${id}`)
+    check(b.durMin === 60 && b.price === 600 && b.time === '10:00', `повернуто: ${b.durMin} хв, ${b.price}`)
+    await noErrors(errs, p); await p.close()
+  },
+  async 'картка запису: форма не закривається від чужих змін, ціна лишається авто; скасований урок видно'(browser) {
+    await L.seed(); const d = L.dayPlus(1), errs = [], bk = `bookings/${L.STUDENT}/bk-1`; await L.seedBooking(d, '10:00')
+    const other = { id: 'bk-9', date: d, time: '15:00', durationHours: 1, price: 600, serviceId: 'svc1', serviceType: 'private', status: 'confirmed', studentName: 'Олег Інший', createdAt: 1 }
+    await L.put('bookings/stu-9/bk-9', other)
+    const p = await newPage(browser, errs)
+    await login(p)
+    const card = p.locator('.slot-base', { hasText: 'Петро' }).first(), cancel = p.getByRole('button', { name: 'Скасувати запис' })
+    await card.click(); await cancel.waitFor({ timeout: 5000 })
+    await p.getByRole('button', { name: /Редагувати ціну/ }).click()
+    await L.put('bookings/stu-9/bk-9/note', 'зміна в іншому записі'); await p.waitForTimeout(1200)
+    const save = p.getByRole('button', { name: 'Зберегти', exact: true }).first()
+    check(await save.isVisible(), 'змінився інший запис — форма лишилась відкритою')
+    await p.getByRole('button', { name: '90', exact: false }).filter({ hasText: /^(90|1,5|1:30)/ }).first().click()
+    await save.click(); await p.waitForTimeout(3000)
+    let b = await L.read(bk)
+    check(b.durMin === 90 && b.manualPrice == null && b.price === 900, `змінено лише тривалість — ціна авто (${b.durMin} хв, ${b.price}, ручна: ${b.manualPrice ?? 'ні'})`)
+    await cancel.click(); await cancel.waitFor({ state: 'detached', timeout: 4000 }).catch(() => {})
+    check(await cancel.count() === 0, 'після зміни й скасування вікно закрилось')
+    // Скасування з іншого пристрою, поки картка відкрита
+    await p.locator('.slot-base', { hasText: 'Олег' }).first().click(); await cancel.waitFor({ timeout: 5000 })
+    await L.put('bookings/stu-9/bk-9/status', 'cancelled')
+    await p.getByTestId('booking-gone').waitFor({ timeout: 4000 }).catch(() => {})
+    check(await p.getByTestId('booking-gone').count() === 1, 'видно «Цей урок уже скасовано»')
+    await cancel.waitFor({ state: 'detached', timeout: 7000 }).catch(() => {})
+    check(await cancel.count() === 0, 'вікно закрилось саме')
+    await noErrors(errs, p); await p.close()
+  },
+  async 'слоти дня: «Сітка» й тап по даті не чіпають закриті вручну, VIP і ціни'(browser) {
+    await L.seed(); const errs = [], d = L.dayPlus(1), ts = `timeslots/${d}`; await L.put('admin_settings/slotGenDays', 2); await L.put('admin_settings/weekSchedule', Array.from({ length: 7 }, () => ({ enabled: true, start: 9, end: 18 }))); // не залежить від дня тижня
+    await L.put('admin_settings/lunchEnabled', false)
+    await L.put(ts, { slot0900: { time: '09:00', available: true }, slot1000: { time: '10:00', available: false, adminBlocked: true }, slot1100: { time: '11:00', available: true, vipOnly: true }, slot1400: { time: '14:00', available: true, fixedPrice: 900 } })
+    const p = await newPage(browser, errs); p.on('dialog', x => x.accept())
+    await login(p)
+    const btn = p.getByTestId('slots-grid-btn')
+    await btn.click(); await p.waitForTimeout(2500)
+    let v = await L.read(ts)
+    check(!v.slot0900 && v.slot1000?.adminBlocked === true && v.slot1100?.vipOnly === true && v.slot1400?.fixedPrice === 900, '«Сітка» прибрала лише звичайні вільні: ' + Object.keys(v))
+    await btn.click(); await p.waitForTimeout(3000)
+    v = await L.read(ts)
+    check(v.slot0900?.available === true && v.slot1000?.available === false && v.slot1000.adminBlocked === true && v.slot1100?.vipOnly === true && v.slot1400?.fixedPrice === 900, '«Сітка» знову відкрила вільні, решту не зачепила' + JSON.stringify(v).slice(0, 700))
+    const head = p.getByTestId(`col-${d}`).first()
+    await head.click(); await p.waitForTimeout(1800); v = await L.read(ts)
+    check(!v.slot0900 && v.slot1000?.adminBlocked === true, 'тап по даті прибрав вільні, закритий лишився')
+    await head.click(); await p.waitForTimeout(1800); v = await L.read(ts)
+    check(v.slot0900?.available === true && v.slot1000?.available === false, 'другий тап повернув вільні, закритий лишився закритим' + JSON.stringify(v).slice(0, 700))
+    await noErrors(errs, p); await p.close()
+  },
+  async 'меню: ✕ на особистій події повертає час учням; «Вільний слот» не відкриває час уроку'(browser) {
+    await L.seed(); const errs = [], d = L.dayPlus(1); await L.put('admin_settings/lunchEnabled', false)
+    await L.seedBooking(d, '10:00')
+    await L.put(`timeslots/${d}/slot1500`, { time: '15:00', available: false, personal: true, bookingStart: true })
+    await L.put('bookings/personal/pe1', { id: 'pe1', type: 'personal', status: 'personal', date: d, time: '15:00', startMin: 900, durMin: 60, studentName: 'Лікар', name: 'Лікар' })
+    const p = await newPage(browser, errs); await login(p)
+    const c = await p.locator('.slot-base', { hasText: 'Лікар' }).first().boundingBox()
+    await p.mouse.move(c.x + c.width / 2, c.y + c.height / 2); await p.mouse.down(); await p.waitForTimeout(900); await p.mouse.up(); await p.waitForTimeout(600)
+    await p.locator('[data-qc]').first().click(); await p.waitForTimeout(2500)
+    const s = await L.read(`timeslots/${d}/slot1500`)
+    check(s?.available === true && s.personal == null, 'слот 15:00 вільний і без позначки «особисте»')
+    await longTap(p, d, '11:00')
+    await p.getByRole('button', { name: /Вільний слот/ }).waitFor({ timeout: 5000 })
+    check(await p.getByRole('button', { name: '10:00', exact: true }).count() === 0 && await p.getByRole('button', { name: '12:00', exact: true }).count() === 1, 'час уроку серед варіантів не показано')
+    await noErrors(errs, p); await p.close()
+  },
   async 'майстер нового запису (з банером встановлення)'(browser) {
     await L.seed(); const d = L.dayPlus(2); const errs = []
     const p = await newPage(browser, errs, { withBanner: true }) // регрес: банер перекривав «Далі»/«Створити»
@@ -497,7 +630,8 @@ const scenarios = {
   try {
     await waitFor(URL)
     const only = process.env.E2E_ONLY
-    for (const [name, fn] of Object.entries(scenarios)) {
+    const [part, parts] = (process.env.E2E_SHARD || '1/1').split('/').map(Number) // «2/3» — кожен третій сценарій, починаючи з другого (паралельні запуски)
+    for (const [name, fn] of Object.entries(scenarios).filter((_, i) => i % parts === part - 1)) {
       if (only && !name.includes(only)) continue
       console.log('Сценарій: ' + name)
       try { await fn(browser) } catch (e) { fail.push(name + ': ' + e.message.split('\n')[0]); console.error('  ✗ виняток:', e.message.split('\n').slice(0, 3).join(' | ')) }

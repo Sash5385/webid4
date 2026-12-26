@@ -1,5 +1,6 @@
 import { RAD } from "../radius.js";
-import { useState, useEffect, useContext, useRef } from "react";
+import { studentRates, withStudentRate } from "../lessonPrice.js";
+import { useState, useEffect, useContext, useRef, useMemo } from "react";
 import { ref, onValue, get, update } from "firebase/database";
 import { db } from "../firebase";
 import { LangContext } from "../App";
@@ -31,10 +32,11 @@ function effectivePrice(svc, dateStr) {
 }
 function bkIncome(b, svcs) {
   if (b.manualPrice != null) return b.manualPrice;
-  if (typeof b.price === "number" && b.price > 0 && (b.durMin == null || Math.round((b.durationHours != null ? b.durationHours : (b.durMin||60)/60) * 60) === b.durMin)) return b.price;
+  if (typeof b.price === "number" && b.price >= 0 && (b.durMin == null || Math.round((b.durationHours != null ? b.durationHours : (b.durMin||60)/60) * 60) === b.durMin)) return b.price;
   const svc = (svcs||[]).find(s => s.id === b.serviceId);
   const dur = b.durMin || (b.durationHours ? b.durationHours * 60 : 60);
-  if (svc && svc.price && svc.duration) return Math.round((effectivePrice(svc, b.date) / svc.duration) * dur);
+  if (b.customPrice > 0) return Math.round(b.customPrice * dur / 60) + (b.surcharge || 0);
+  if (svc && svc.price && svc.duration) return Math.max(0, Math.round((effectivePrice(svc, b.date) / svc.duration - (b.discount || 0) / 60) * dur) + (b.surcharge || 0));
   if (b.price && b.durationHours && b.durMin) return Math.round((b.price / (b.durationHours * 60)) * b.durMin);
   return b.price || 0;
 }
@@ -231,7 +233,10 @@ export default function StatsView() {
   const lang = useContext(LangContext);
   const t = createT(lang);
   const [period,     setPeriod]    = useState("month");
-  const [bookings,   setBookings]  = useState([]);
+  const [bookingsRaw, setBookings] = useState([]);
+  const [rates, setRates] = useState({}); // знижки й індивідуальні ціни з карток учнів
+  useEffect(() => onValue(ref(db, "users"), s => setRates(studentRates(s.val())), () => {}), []);
+  const bookings = useMemo(() => bookingsRaw.map(b => withStudentRate(b, rates)), [bookingsRaw, rates]);
   const [services,   setServices]  = useState([]);
   const [topBy,      setTopBy]     = useState("paid");
   const [selectedDays, setSelectedDays] = useState(() => new Set());
@@ -264,6 +269,7 @@ export default function StatsView() {
         Object.entries(userBkgs).forEach(([bkId, raw]) => {
           if (!raw) return;
           all.push({ ...raw, _uid: uid, _key: bkId,
+            userId: uid,
             name: raw.studentName || raw.name || "Без імені",
           });
         });
@@ -273,9 +279,10 @@ export default function StatsView() {
   }, []);
 
   useEffect(() => {
-    return onValue(ref(db, "admin_settings/services"), snap => {
+    // Послуги живуть в admin_data (admin_settings/services — старий порожній вузол)
+    return onValue(ref(db, "admin_data/services"), snap => {
       const d = snap.val();
-      setServices(Array.isArray(d) ? d : []);
+      setServices(Object.values(d || {}).filter(Boolean));
     }, () => {});
   }, []);
 

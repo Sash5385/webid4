@@ -84,18 +84,20 @@ export function parseVoiceBooking(text, now = new Date(), dayStartMin = 0) {
   // Дата: «22 грудня», «на 22-ге», «22-го»
   if (dayOffset == null) {
     for (let i = 0; i < words.length; i++) {
-      const m = words[i].match(/^(\d{1,2})(-?(ге|го|е|те|тє))?$/);
+      const m = words[i].match(/^(\d{1,2})(-?(ге|го|е|те|тє|ше))?$/);
       if (!m) continue;
       const day = Number(m[1]);
       const nextW = words[i + 1] || "";
       let mon = MONTHS.findIndex(p => nextW.startsWith(p));
       if (mon < 0) mon = MONTHS_RU.findIndex(p => nextW.startsWith(p) && !(p === "ма" && !nextW.startsWith("ма")));
-      const isDateWord = mon >= 0 || m[2] || (words[i - 1] === "на" && !/^о|об|в$/.test(words[i - 2] || ""));
+      const numWord = nextW === "числа" || nextW === "число";
+      const isDateWord = mon >= 0 || m[2] || numWord || (words[i - 1] === "на" && !/^о|об|в$/.test(words[i - 2] || ""));
       if (!isDateWord || day < 1 || day > 31) continue;
       const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       const target = new Date(base.getFullYear(), mon >= 0 ? mon : base.getMonth(), day);
       if (target < base) mon >= 0 ? target.setFullYear(target.getFullYear() + 1) : target.setMonth(target.getMonth() + 1);
-      dayOffset = Math.round((target - base) / 86400000);
+      // Такого числа в місяці немає (31 квітня, 30-те в лютому) — перепитаємо, а не підставимо сусідню дату
+      if (target.getDate() === day) dayOffset = Math.round((target - base) / 86400000);
       used.add(i); if (mon >= 0) used.add(i + 1);
       break;
     }
@@ -125,8 +127,17 @@ export function parseVoiceBooking(text, now = new Date(), dayStartMin = 0) {
         if (h != null) { startMin = (h - 1) * 60 + 30; [i, i + 1, i + 2].forEach(k => used.add(k)); }
         continue;
       }
-      const h = hourFromWord(words[i]);
+      // «чверть на десяту» = 9:15
+      if (words[i] === "чверть" && words[i + 1] === "на") {
+        const h = hourFromWord(words[i + 2] || "");
+        if (h != null) { startMin = (h - 1) * 60 + 15; [i, i + 1, i + 2].forEach(k => used.add(k)); }
+        continue;
+      }
+      let h = hourFromWord(words[i]);
       if (h == null || !["о", "об", "в", "у", "на"].includes(words[i - 1] || "")) continue;
+      // «о двадцять першій» = 21:00
+      const unit = h === 20 && words[i + 1] !== "час" ? hourFromWord(words[i + 1] || "") : null;
+      if (unit >= 1 && unit <= 3) { h += unit; used.add(i + 1); i++; used.add(i - 1); }
       let min = 0;
       for (const [forms, mm] of MIN_WORDS) if (forms.includes(words[i + 1] || "")) { min = mm; used.add(i + 1); break; }
       startMin = h * 60 + min; used.add(i);
@@ -149,6 +160,12 @@ export function stem(w) {
   // и/ы → і, щоб «Иру» (рос.) і «Кирило» порівнювались однаково з обох боків
   const s = norm(w).replace(/[иы]/g, "і").replace(/э/g, "е").replace(/ъ/g, "").replace(/[^a-zа-яіїєґ']/g, "");
   return s.length > 3 ? s.replace(/(ові|еві|ою|ею|ом|ем|ій|ія|ію|ю|я|у|а|і|и|о|е|є|ї|ь|й)$/, "") : s.replace(/[аяуюіиоеєїьй]$/, "");
+}
+
+// Чи збіглось КОЖНЕ назване слово з якимось словом імені учня (без «схожих») — лише тоді можна записувати без питань
+export function isFullMatch(nameTokens, student) {
+  const want = (nameTokens || []).map(stem).filter(Boolean), parts = norm(student?.name).split(/\s+/).map(stem);
+  return want.length > 0 && want.every(w => parts.includes(w));
 }
 
 // Учні, чиє ім'я (будь-яке слово імені) збігається з першим словом імені з команди.

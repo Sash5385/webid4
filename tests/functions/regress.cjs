@@ -36,6 +36,13 @@ const cancelBy = async (date, by = "admin") => {
 const titles = async (uid) => Object.values(await get(`notifications/${uid}`) || {}).map((n) => n.title);
 
 const T = {
+  async "розсилка «Є вільний слот»: доходить усім з токеном, крім заблокованих"() {
+    await seed({ users: { a: { name: "A" }, b: { name: "B", blocked: true } }, studentTokens: { a: { d1: "t1" }, b: { d2: "t2" } }, push_tasks: { p: { status: "pending" } } });
+    const task = { date: D(2), slots: ["10:00"], createdAt: Date.now(), status: "pending" };
+    await F.onPushTask.run({ params: { taskId: "p" }, data: { val: () => task, ref: db.ref("push_tasks/p") } });
+    assert.equal(await get("push_tasks/p/status"), "sent");
+    assert.equal((await titles("a")).length, 1); assert.deepEqual(await titles("b"), []);
+  },
   async "шаблони: вимкнений мовчить, інструктор і ціна підставляються; push з картки учня"() {
     const d = D(3), tpl = (o) => ({ id: "t", channel: "chat", active: true, body: "{ім'я}: {послуга} {ціна}, {інструктор}", ...o });
     const run = async (active) => {
