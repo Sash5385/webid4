@@ -6,6 +6,7 @@ import { ref, get, update, remove, onValue } from "firebase/database";
 import { db, auth } from "../firebase";
 import { LangContext } from "../App";
 import { APP_VERSION } from "../version.js";
+import { LogoutButton } from "../logout.jsx";
 import { UI_SCALES, readUiScale, setUiScale } from "../uiScale.js";
 import { ThemeContext, plaqueInk } from "../theme.js";
 import { UICss, useFX } from "../ui";
@@ -1401,6 +1402,7 @@ select{color-scheme:${isKava?"light":"dark"}}
           padding:"10px 24px", borderRadius:RAD.md, fontSize:13, fontWeight:700,
         }}>📲 Встановити додаток</button>
       )}
+      <LogoutButton/>
       <div onClick={forceUpdate} style={{textAlign:"center",padding:"8px 0 2px",color:FAINT,fontSize:13,fontWeight:600,letterSpacing:0.5,cursor:"pointer"}}>
         {APP_VERSION}
       </div>

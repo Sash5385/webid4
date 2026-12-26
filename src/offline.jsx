@@ -37,9 +37,11 @@ export async function cacheGet(key) {
 }
 
 const pending = {};
+let cleared = false;
 // Запис із затримкою: великі вузли (bookings) оновлюються часто — не пишемо на кожну зміну
 export function cacheSet(key, value) {
   clearTimeout(pending[key]);
+  if (cleared) return;
   pending[key] = setTimeout(async () => {
     try {
       const d = await openDb();
@@ -47,6 +49,20 @@ export function cacheSet(key, value) {
       tx.objectStore(STORE).put(value ?? null, key);
     } catch { /* немає місця або приватний режим — просто без копії */ }
   }, 1500);
+}
+
+// Вихід з акаунта: стираємо копію й більше нічого не зберігаємо до перезавантаження
+export async function cacheClear() {
+  cleared = true;
+  Object.values(pending).forEach(clearTimeout);
+  try {
+    const d = await openDb();
+    await new Promise((resolve) => {
+      const tx = d.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = tx.onerror = tx.onabort = resolve;
+    });
+  } catch { /* копії немає */ }
 }
 
 // Знімок, схожий на DataSnapshot (для існуючих обробників, що читають лише .val()/.exists())

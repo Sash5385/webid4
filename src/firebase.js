@@ -36,7 +36,9 @@ function getDeviceId() {
   }
 }
 
+let loggingOut = false; // поки триває вихід, токен не реєструємо знову
 export async function registerAdminFCM() {
+  if (loggingOut) return;
   if (!("Notification" in window)) { console.warn("FCM: Notification API not supported"); return; }
   try {
     const permission = await Notification.requestPermission();
@@ -79,7 +81,7 @@ export async function registerAdminFCM() {
     const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: swReg });
     console.log("FCM token obtained:", !!token, token?.slice(0, 20));
 
-    if (token) {
+    if (token && !loggingOut) {
       const deviceId = getDeviceId();
       await set(ref(db, `admin/fcmTokens/${deviceId}`), token);
       console.log("FCM token saved to admin/fcmTokens/" + deviceId);
@@ -89,6 +91,21 @@ export async function registerAdminFCM() {
   } catch (e) {
     console.error("Admin FCM error:", e.code, e.message);
   }
+}
+
+// Вихід: цей пристрій більше не отримує пушів. Кидає помилку, якщо база не підтвердила за 8 с
+export async function unregisterAdminFCM() {
+  loggingOut = true;
+  try {
+    await Promise.race([
+      set(ref(db, `admin/fcmTokens/${getDeviceId()}`), null),
+      new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 8000)),
+    ]);
+  } catch (e) { loggingOut = false; throw e; }
+  // Показані сповіщення містять імена учнів — прибираємо
+  try {
+    for (const reg of await navigator.serviceWorker.getRegistrations()) (await reg.getNotifications()).forEach(n => n.close());
+  } catch { /* браузер без сповіщень */ }
 }
 
 // Реєстрація воркера пушів (firebase-messaging-sw.js); якщо її ще нема — основний воркер

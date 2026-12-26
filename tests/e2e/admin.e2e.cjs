@@ -136,6 +136,24 @@ const scenarios = {
     await p.screenshot({ path: 'dist-e2e/journal-diff.png' })
     await noErrors(errs, p); await p.close()
   },
+  async 'вихід: питає, прибирає токен пушів і локальну копію, показує вхід'(browser) {
+    await L.seed(); const errs = [], d = L.dayPlus(2); await L.seedBooking(d, '10:00', 'b1')
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'settings')); await p.reload(); await p.waitForTimeout(4000)
+    const id = await p.evaluate(() => { const k = 'id4_admin_device_id'; if (!localStorage.getItem(k)) localStorage.setItem(k, 'dev1'); return localStorage.getItem(k) })
+    await L.put(`admin/fcmTokens/${id}`, 'tok'); await L.put('admin/fcmTokens/other', 'tok2')
+    const cached = () => p.evaluate(() => new Promise(r => { const q = indexedDB.open('offline-cache', 1); q.onsuccess = () => { const g = q.result.transaction('kv').objectStore('kv').count(); g.onsuccess = () => { q.result.close(); r(g.result) } } }))
+    check(await cached() > 0, 'до виходу локальна копія є')
+    await p.getByTestId('logout').click(); await p.getByTestId('logout-no').click()
+    check(await p.getByTestId('logout').count() === 1, '«Скасувати» лишає в акаунті')
+    await p.getByTestId('logout').click(); await p.screenshot({ path: 'dist-e2e/logout.png' }); await p.getByTestId('logout-yes').click(); await p.waitForTimeout(4000)
+    check(await p.locator('input[type=password]').count() === 1, 'показано вхід')
+    check((await L.read(`admin/fcmTokens/${id}`)) == null && (await L.read('admin/fcmTokens/other')) === 'tok2', 'токен прибрано лише цього пристрою')
+    check(await cached() === 0, 'локальну копію стерто')
+    await p.reload(); await p.waitForTimeout(2500)
+    check(await p.locator('input[type=password]').count() === 1, 'після перезавантаження — знову вхід')
+    await noErrors(errs, p); await p.close()
+  },
   async 'учні: двійник, блокування з підтвердженням, видалення прибирає чергу і чат'(browser) {
     await L.seed(); const errs = [], d = L.dayPlus(3)
     // Гість із власною карткою і уроком; «Олена» — зайва картка з тим самим номером
