@@ -1,11 +1,12 @@
 import { RAD } from "../radius.js";
+import { normalizePhoneUA } from "../phone.js";
 import { isClosedDay as isClosedDate, dayWindow } from "../availability.js";
 import { stickyCheck, timeToMin } from "../sticky.js";
 import { isPlainFree, openDayUpdates, clearDayUpdates, toggleDayOverride } from "../daySlots.js";
 import { newLessonPrice, studentRates } from "../lessonPrice.js";
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useContext } from "react";
 import { createPortal } from "react-dom";
-import { ref, update, get, onValue, off, remove } from "firebase/database";
+import { ref, update, get, onValue, remove } from "firebase/database";
 import { db } from "../firebase";
 import { cacheGet, cacheSet, cachedSnap, isDbConnected, usePendingSync, isPendingBooking } from "../offline";
 import { dbFail } from "../errorReporter.js";
@@ -1959,7 +1960,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
       ratesRef.current = studentRates(snap.val());
       setManualStudentColors(m);
     });
-    return () => off(r, "value", h);
+    return h; // onValue повертає функцію відписки
   }, []);
   const studentColor = (b) => {
     if (settings.autoStudentColors === false) return manualStudentColors[b.userId] || MANUAL_DEFAULT_COLOR;
@@ -4307,7 +4308,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               </button>
               {surchargeEditing && (
                 <div style={{display:"flex",gap:6,padding:"2px 2px 6px"}}>
-                  {(settings.surcharges?.length ? settings.surcharges : [100,200,300]).map(amt=>{
+                  {(settings.surcharges || []).map(amt=>{
                     const _isActive = _so.slot?.surcharge === amt;
                     return (
                       <button key={amt} onClick={()=>{ applySlotOption(_so.dateStr, fmtTime(_soSelMin), amt); setSurchargeEditing(false); }} style={{
@@ -4479,7 +4480,8 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
             // Інакше запис невидимий для власного розкладу/списків адмінки і не
             // отримує жодної логіки з onBookingChanged (блокування слоту, синк
             // з Google Calendar, звільнення черги тощо).
-            const phone = (b.phone || '').replace(/\D/g, '');
+            const phoneUA = normalizePhoneUA(b.phone); // 067… і +38067… — одна картка
+            const phone = phoneUA.replace(/\D/g, '');
             if (phone) {
               update(ref(db, `bookings/guest_${phone}/${b.id}`), fbData).catch(dbFail("admin-v5:5379"));
               // Дзеркалимо у users/, звідки читається вкладка "Учні" — інакше
@@ -4487,10 +4489,10 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
               const studentRef = ref(db, `users/guest_${phone}`);
               get(studentRef).then(s => {
                 if (s.exists()) {
-                  update(studentRef, { name: b.name, phone: b.phone }).catch(dbFail("admin-v5:4213"));
+                  update(studentRef, { name: b.name, phone: phoneUA }).catch(dbFail("admin-v5:4213"));
                 } else {
                   update(studentRef, {
-                    name: b.name, phone: b.phone, type: b.type || "private",
+                    name: b.name, phone: phoneUA, type: b.type || "private",
                     discount: 0, notes: "", blocked: false, isVip: false, hours: 0,
                     createdAt: Date.now(),
                   }).catch(dbFail("admin-v5:4219"));

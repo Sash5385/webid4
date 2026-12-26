@@ -36,6 +36,33 @@ const cancelBy = async (date, by = "admin") => {
 const titles = async (uid) => Object.values(await get(`notifications/${uid}`) || {}).map((n) => n.title);
 
 const T = {
+  async "реєстрація: дві картки з підтвердженим номером зливаються обидві; порожнє не затирає заповнене; зіпсоване запрошення не заважає"() {
+    const d = D(5), b = (time) => ({ date: d, time, durationHours: 1, status: "confirmed", studentName: "Оля", serviceType: "school" });
+    const auth = admin.auth(), orig = auth.getUser; auth.getUser = async () => ({ phoneNumber: "+380501112233" });
+    try {
+      const profile = { name: "Оля", phone: "+380501112233", inviteToken: "bad" };
+      await seed({ invites: { bad: { studentKey: "gone" } },
+        users: { u: { profile, discount: 100, notes: "важливо", isVip: true, maneuverCounts: { parking90: 2 } },
+          guest_380501112233: { name: "Оля", phone: "0501112233", discount: 0, notes: "", isVip: false, blocked: false, maneuverCounts: { parking90: 1 } },
+          card2: { name: "Оля К", phone: "+380 50 111 22 33", discount: 50, notes: "з картки", customPrice: 600, badges: { m1: { label: "x" } } } },
+        bookings: { guest_380501112233: { b1: b("10:00") }, card2: { b2: b("12:00") } } });
+      await F.onNewStudentRegistered.run({ params: { uid: "u" }, data: { val: () => profile } });
+      const u = await get("users/u");
+      assert.deepEqual(Object.keys(await get("bookings/u")).sort(), ["b1", "b2"]);
+      assert.equal(await get("users/card2"), null); assert.equal(await get("users/guest_380501112233"), null);
+      assert.equal(u.discount, 100); assert.equal(u.customPrice, 600); assert.equal(u.isVip, true);
+      assert.equal(u.notes, "важливо\nз картки"); assert.equal(u.maneuverCounts.parking90, 3); assert.ok(u.badges.m1);
+    } finally { auth.getUser = orig; }
+  },
+  async "реєстрація: номер не підтверджено — лише підказка адміну, навіть коли карток дві"() {
+    const auth = admin.auth(), orig = auth.getUser; auth.getUser = async () => ({});
+    try {
+      const profile = { name: "Оля", phone: "+380501112233" };
+      await seed({ users: { u: { profile }, c1: { name: "A", phone: "0501112233" }, c2: { name: "B", phone: "+380501112233" } } });
+      await F.onNewStudentRegistered.run({ params: { uid: "u" }, data: { val: () => profile } });
+      assert.equal((await get("users/u/mergeCandidate")).by, "phone"); assert.ok(await get("users/c1")); assert.ok(await get("users/c2"));
+    } finally { auth.getUser = orig; }
+  },
   async "розсилка «Є вільний слот»: доходить усім з токеном, крім заблокованих"() {
     await seed({ users: { a: { name: "A" }, b: { name: "B", blocked: true } }, studentTokens: { a: { d1: "t1" }, b: { d2: "t2" } }, push_tasks: { p: { status: "pending" } } });
     const task = { date: D(2), slots: ["10:00"], createdAt: Date.now(), status: "pending" };

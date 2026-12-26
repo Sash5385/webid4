@@ -1,4 +1,5 @@
 import { RAD } from "../radius.js";
+import { plural } from "../lessonMerge.js";
 import React, { useState, useEffect, useContext } from "react";
 import { createPortal } from "react-dom";
 import { ref, onValue } from "firebase/database";
@@ -75,7 +76,7 @@ function buildDayGroups(events) {
   return [...map.values()];
 }
 
-const noun = n => n === 1 ? "подія" : n < 5 ? "події" : "подій";
+const noun = n => plural(n, "подія", "події", "подій");
 const TYPE_PREFIX = { new: "✓", cancel: "✕", reschedule: "↻", new_student: "🆕" };
 
 // Нові реєстрації — окреме джерело даних (users), а не bookings: подія
@@ -213,7 +214,7 @@ function buildEvents(data) {
   return evs.sort((a, b) => b.ts - a.ts);
 }
 
-const BY_LABEL = { admin: "адмін", client: "учень", student: "учень", reschedule: "перенос учнем", finddrive: "FindDrive", finddrive_client: "FindDrive · учень", finddrive_instructor: "FindDrive · інструктор", finddrive_system: "FindDrive · авто" };
+const BY_LABEL = { admin: "адмін", client: "учень", student: "учень", reschedule: "перенос учнем", queue_auto: "автозапис із черги", payment_timeout: "не оплачено вчасно", finddrive: "FindDrive", finddrive_client: "FindDrive · учень", finddrive_instructor: "FindDrive · інструктор", finddrive_system: "FindDrive · авто" };
 
 function EventDetailSheet({ ev, meta, onClose, theme }) {
   const [closing, setClosing] = useState(false);
@@ -355,7 +356,8 @@ export default function JournalView() {
     const unsub = onValue(ref(db, "bookings"), snap => {
       setBookingEvents(buildEvents(snap.val()));
     });
-    return unsub;
+    // Події, що прийшли, поки журнал відкритий, уже переглянуто — бейдж після виходу не потрібен
+    return () => { unsub(); setJournalReadAt(); window.dispatchEvent(new Event("journal-read")); };
   }, []);
 
   useEffect(() => {
@@ -371,7 +373,7 @@ export default function JournalView() {
   // очікує "бронювання" з полями day (зсув від сьогодні) і startMin.
   // Журнал натомість зберігає плоскі події (new/cancel/reschedule) з ts —
   // конвертуємо їх у ту саму форму, щоб показати кількість подій за день.
-  const calToday = React.useMemo(() => { const d = new Date(); d.setHours(12,0,0,0); return d; }, []);
+  const calToday = React.useMemo(() => { const d = new Date(); d.setHours(12,0,0,0); return d; }, [calOpenKey]); // eslint-disable-line react-hooks/exhaustive-deps -- «сьогодні» на момент відкриття календаря
   const calBookings = React.useMemo(() => events.map(ev => {
     const d = new Date(ev.ts);
     const dayOnly = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);

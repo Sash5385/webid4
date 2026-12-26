@@ -49,16 +49,14 @@ function addDays(dateStr, d) {
 // Mon=0..Sun=6
 const dowOf = (dateStr) => (new Date(`${dateStr}T12:00:00Z`).getUTCDay() + 6) % 7;
 
-// Обід на дату: той самий порядок пріоритетів, що getLunchForDate у BookTab.jsx
+// Обід на дату: той самий порядок, що в кабінеті учня (webID4client/src/utils/lunch.js)
 function lunchFor(date, settings) {
   const s = settings || {};
   const ov = (s.dateOverrides || []).find((o) => o && o.date === date);
-  if (ov && ov.type !== "closed") {
-    return { lunchEnabled: ov.lunchEnabled ?? s.lunchEnabled, lunchStart: ov.lunchStart ?? s.lunchStart ?? 12, lunchEnd: ov.lunchEnd ?? s.lunchEnd ?? 13 };
-  }
-  const ws = (s.weekSchedule || [])[dowOf(date)];
-  if (ws) return { lunchEnabled: ws.lunchEnabled ?? true, lunchStart: ws.lunchStart ?? 12, lunchEnd: ws.lunchEnd ?? 13 };
-  return { lunchEnabled: s.lunchEnabled, lunchStart: s.lunchStart || 12, lunchEnd: s.lunchEnd || 13 };
+  const day = ov && ov.type !== "closed" ? ov : null;
+  const ws = (s.weekSchedule || [])[dowOf(date)] || {};
+  const pick = (k, d) => day?.[k] ?? ws[k] ?? s[k] ?? d;
+  return { lunchEnabled: pick("lunchEnabled", true), lunchStart: pick("lunchStart", 12), lunchEnd: pick("lunchEnd", 13) };
 }
 
 // Активний резерв слота (запрошення з черги / reservedFor)

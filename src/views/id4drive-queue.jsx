@@ -1,6 +1,6 @@
 import { RAD } from "../radius.js";
 import { useState, useEffect, useRef, useMemo, useContext } from "react";
-import { ref, onValue, update, remove } from "firebase/database";
+import { ref, onValue, update, remove, serverTimestamp } from "firebase/database";
 import { db } from "../firebase";
 import { ThemeContext, plaqueInk } from "../theme.js";
 import { UICss, Section, useFX } from "../ui";
@@ -130,8 +130,8 @@ function QueueRow({ item, pos, onInvite, onBooked, onArchive, onDelete, dragHand
 
       {/* actions row */}
       {item.status !== "archived" && (
-        <div style={{display:"grid",gridTemplateColumns:`repeat(${item.status==="waiting"?4:item.status==="offered"?3:2},1fr)`,borderTop:`1px solid ${BORDER}`}}>
-          {item.status === "waiting" && (
+        <div style={{display:"grid",gridTemplateColumns:`repeat(${item.status==="waiting"?(onInvite?4:3):item.status==="offered"?3:2},1fr)`,borderTop:`1px solid ${BORDER}`}}>
+          {item.status === "waiting" && onInvite && (
             <button onClick={onInvite} style={{padding:"8px 0",border:"none",borderRight:`1px solid ${BORDER}`,cursor:"pointer",background:"transparent",color:PURPLE,fontSize:11,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
               <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#c084fc,#7c3aed)",borderRadius:RAD.xs}}>
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:1}}><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -224,10 +224,15 @@ export default function QueueView({ settings }) {
   const archived = all.filter(q => q.status === "archived");
 
   const setStatus = (id, status) => update(ref(db,`queue/${id}`),{status});
-  const invite    = id => setStatus(id,"offered");
+  const invite    = id => update(ref(db,`queue/${id}`),{status:"offered", offeredAt:serverTimestamp()}); // offeredAt — від нього рахуються 30 хв запрошення
   const booked    = id => setStatus(id,"booked");
   const archive   = id => setStatus(id,"archived");
-  const del       = id => remove(ref(db,`queue/${id}`));
+  // Разом із запрошенням: інакше в учня лишається банер «місце ваше», який уже не працює
+  const del       = id => {
+    const x = all.find(q => q.id === id);
+    if (!x?.uid || !x.slotKey) return remove(ref(db,`queue/${id}`));
+    return update(ref(db), { [`queue/${id}`]: null, [`userQueue/${x.uid}/${x.slotKey}`]: null, [`users/${x.uid}/queueOffers/${x.slotKey}`]: null });
+  };
 
   const queueMode = settings?.queueAutoFifo ? "fifo"
     : settings?.queueBroadcast ? "broadcast" : "manual";
@@ -303,7 +308,6 @@ export default function QueueView({ settings }) {
               <QueueRow
                 key={item.id} item={item} pos="—" isDragging={false}
                 svcMap={svcMap}
-                onInvite={()=>invite(item.id)}
                 onBooked={()=>booked(item.id)}
                 onArchive={()=>archive(item.id)}
                 onDelete={()=>del(item.id)}

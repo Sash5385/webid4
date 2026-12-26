@@ -226,6 +226,16 @@ ${FOG?`
     return unsub;
   }, []);
 
+  // Чат відкритий на екрані — нове повідомлення одразу прочитане
+  const openUnread = openId && openId !== BROADCAST_ID && openId !== GENERAL_ID ? unreadMeta[openId] || 0 : 0;
+  useEffect(() => {
+    if (!openUnread) return;
+    const read = () => { if (document.visibilityState === "visible") set(ref(db, `chatMeta/${openId}/unreadForAdmin`), 0).catch(dbFail("chats:read")); };
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [openUnread, openId]);
+
   // ── Load students ─────────────────────────────────────────────
   useEffect(() => {
     const unsub = onValue(ref(db, "users"), snap => {

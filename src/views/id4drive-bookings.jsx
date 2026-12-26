@@ -1,4 +1,6 @@
 import { RAD } from "../radius.js";
+import { lessonSpan } from "../lessonMerge.js";
+import { dbFail } from "../errorReporter.js";
 import { useState, useEffect, useContext } from "react";
 import { ref, onValue, update, remove } from "firebase/database";
 import { db } from "../firebase";
@@ -138,7 +140,7 @@ function BkCard({ b, st }) {
         <div style={{flex:1,minWidth:0}}>
           <div style={{fontSize:13,fontWeight:800,color:"#fff",textShadow:`0 1px 3px ${shade(0.5)}`,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{b.name}</div>
           <div style={{fontSize:10,color:"rgba(255,255,255,0.7)",marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
-            {b.time || "—"}{b.phone ? ` · ${b.phone}` : ""}{b.serviceName ? ` · ${b.serviceName}` : ""}{b.price != null ? ` · ${b.price}₴` : ""}
+            {b.time || "—"}{b.phone ? ` · ${b.phone}` : ""}{b.serviceName ? ` · ${b.serviceName}` : ""}{(b.manualPrice ?? b.price) != null ? ` · ${b.manualPrice ?? b.price}₴` : ""}
           </div>
           {b.studentNote && (
             <div style={{fontSize:11,color:GOLD,marginTop:3,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>💬 {b.studentNote}</div>
@@ -154,13 +156,16 @@ function BkCard({ b, st }) {
   );
 }
 
-function QCard({ q, pos, svc, now, onInvite, onRemove }) {
+function QCard({ q, pos, svc, now, past, busy, onInvite, onRemove }) {
   const { BORDER, GOLD, GREEN, PURPLE, RED, BG_DEEP } = useContext(ThemeContext);
   const { shade } = useFX();
   const color = q.status === "offered" ? GOLD : q.status === "booked" ? GREEN : PURPLE;
   const label = q.status === "offered" ? "Запрошено" : q.status === "booked" ? "Записаний" : "Очікує";
   const hrs = q.durationHours || (svc.name || "").match(/(\d+)г/)?.[1];
-  const waiting = q.status === "waiting";
+  // Запрошення діє 30 хв — далі можна запросити ще раз. На зайнятий чи минулий час не запрошуємо: учень не зможе записатись
+  const again = q.status === "offered" && now - (q.offeredAt || 0) > 30 * 60000;
+  const canInvite = (q.status === "waiting" || again) && !past && !busy;
+  const hint = (q.status === "waiting" || again) && (past ? "Час минув" : busy ? "Час ще зайнятий" : "");
   const btn = { padding:"8px 0",border:"none",cursor:"pointer",background:"transparent",fontSize:11,fontWeight:700,fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:5 };
   return (
     <CardShell color={color}>
@@ -196,13 +201,14 @@ function QCard({ q, pos, svc, now, onInvite, onRemove }) {
           {q.addedAt ? <div style={{fontSize:9.5,color:"rgba(255,255,255,0.7)"}}>{fmtWait(q.addedAt, now)}</div> : null}
         </div>
       </div>
-      <div style={{display:"grid",gridTemplateColumns:waiting?"1fr 1fr":"1fr",borderTop:`1px solid ${BORDER}`}}>
-        {waiting && (
+      <div style={{display:"grid",gridTemplateColumns:canInvite||hint?"1fr 1fr":"1fr",borderTop:`1px solid ${BORDER}`}}>
+        {hint && <div style={{...btn,cursor:"default",borderRight:`1px solid ${BORDER}`,color:"rgba(255,255,255,0.6)"}}>{hint}</div>}
+        {canInvite && (
           <button onClick={onInvite} style={{...btn,borderRight:`1px solid ${BORDER}`,color:PURPLE}}>
             <div className="icon3d" style={{width:22,height:22,background:"linear-gradient(165deg,#c084fc,#7c3aed)",borderRadius:RAD.xs}}>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" style={{position:"relative",zIndex:1}}><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
             </div>
-            Запросити
+            {again ? "Запросити ще раз" : "Запросити"}
           </button>
         )}
         <button onClick={onRemove} style={{...btn,color:`${RED}cc`}}>
@@ -243,14 +249,19 @@ textarea{color-scheme:dark}
     const end = new Date(`${b.date}T${b.time}:00`).getTime() + (b.durMin || (b.durationHours || 1) * 60) * 60000;
     return end < now ? { ...b, status: "completed" } : b;
   });
+  const nowKey = new Date(now).toLocaleString("sv").slice(0, 16).replace(" ", "");
   const filteredBookings = lessons
     .filter(b => statusFilter === "all" || (b.status || "pending") === statusFilter)
     .filter(b => {
       const q = search.trim().toLowerCase();
       if (!q) return true;
-      return (b.name || "").toLowerCase().includes(q) || (b.phone || "").includes(q);
+      return (b.name || "").toLowerCase().includes(q) || (/\d/.test(q) && !/[^\d\s()+-]/.test(q) && String(b.phone || "").replace(/\D/g, "").includes(q.replace(/\D/g, "")));
     })
-    .sort((a, b) => `${a.date || ""}${a.time || ""}`.localeCompare(`${b.date || ""}${b.time || ""}`));
+    // Спершу найближчі майбутні, під ними минулі — від останнього
+    .sort((a, b) => {
+      const ka = `${a.date || ""}${a.time || ""}`, kb = `${b.date || ""}${b.time || ""}`, fa = ka >= nowKey, fb = kb >= nowKey;
+      return fa !== fb ? (fa ? -1 : 1) : fa ? ka.localeCompare(kb) : kb.localeCompare(ka);
+    });
 
   useEffect(() => {
     return onValue(ref(db,"admin_data/services"),snap=>{
@@ -270,7 +281,7 @@ textarea{color-scheme:dark}
           Object.entries(v.entries).forEach(([uid,entry])=>{
             arr.push({id:`${id}__${uid}`,_slotKey:id,_uid:uid,_nested:true,
               name:entry.name||'—',phone:entry.phone||'',status:entry.status||'waiting',
-              addedAt:entry.addedAt||0,studentType:entry.studentType,durationHours:entry.durationHours,slotKey:id});
+              addedAt:entry.addedAt||0,offeredAt:entry.offeredAt||0,studentType:entry.studentType,durationHours:entry.durationHours,slotKey:id});
           });
         } else { arr.push({id,...v}); }
       });
@@ -282,7 +293,8 @@ textarea{color-scheme:dark}
 
   const removeFromQueue= item => {
     if(typeof item==="string"){remove(ref(db,`queue/${item}`));return;}
-    if(item._nested)remove(ref(db,`queue/${item._slotKey}/entries/${item._uid}`));
+    // Разом із запрошенням: інакше в учня лишається банер «місце ваше», який уже не працює
+    if (item._nested) update(ref(db), { [`queue/${item._slotKey}/entries/${item._uid}`]: null, [`userQueue/${item._uid}/${item._slotKey}`]: null, [`users/${item._uid}/queueOffers/${item._slotKey}`]: null }).catch(dbFail("queue:remove"));
     else remove(ref(db,`queue/${item.id}`));
   };
   const markOffered = item => {
@@ -296,6 +308,12 @@ textarea{color-scheme:dark}
   const activeQueue = queue.filter(q=>q.status!=="archived");
   // Час уже минув — людина більше не «очікує» (як у розділі «Черга»)
   const past = q => { const m = /^(\d{4}-\d{2}-\d{2})_(\d{1,2}):(\d{2})$/.exec(q.slotKey || ""); return !!m && new Date(`${m[1]}T${m[2].padStart(2,"0")}:${m[3]}:00`).getTime() < now; };
+  // На цей час зараз стоїть чийсь урок (чи особиста подія)
+  const busyAt = q => {
+    const m = /^(\d{4}-\d{2}-\d{2})_(\d{1,2}):(\d{2})$/.exec(q.slotKey || ""); if (!m) return false;
+    const at = Number(m[2]) * 60 + Number(m[3]);
+    return (bookings || []).some(b => { if (b.status === "cancelled" || b.date !== m[1]) return false; const l = lessonSpan(b); return l.startMin <= at && at < l.startMin + l.durMin; });
+  };
   const cnt = st => activeQueue.filter(q=>q.status===st && !(st==="waiting" && past(q))).length;
   const waitingCount = cnt("waiting");
 
@@ -370,7 +388,7 @@ textarea{color-scheme:dark}
                 </div>
               ) : activeQueue.map((q,i)=>(
                 <QCard key={q.id} q={q} pos={i+1} now={now} svc={(svcsMap||SERVICES)[q.svcId]||{}}
-                  onInvite={()=>markOffered(q)} onRemove={()=>removeFromQueue(q)}/>
+                  past={past(q)} busy={busyAt(q)} onInvite={()=>markOffered(q)} onRemove={()=>removeFromQueue(q)}/>
               ))}
             </div>
           )}

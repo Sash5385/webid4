@@ -158,7 +158,7 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
     total = Math.round(hourlyPrice(svc, b.date) * hours) + surcharge;
     if (discount > 0) { total = Math.max(0, total - discount * hours); discountField = discount; }
   }
-  const price = total || null; // клієнт: `totalPrice || undefined`
+  const price = total; // 0 — безкоштовний урок (знижка покрила ціну): лишаємо 0, а не «ціни немає»
   return { ok: true, expected: { price, manualPrice, surcharge: surchargeField, discountAmt: discountField }, acceptedPrices: [price], flags };
 }
 

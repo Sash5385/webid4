@@ -2,9 +2,9 @@ import { RAD } from "./radius.js";
 import React, { useState, useEffect, useRef, lazy, Suspense, createContext, useContext } from "react";
 import { studentRates, withStudentRate, lessonDiscount } from "./lessonPrice.js";
 import { ref, onValue, update, remove, get } from "firebase/database";
-import { db, registerAdminFCM, onAdminForegroundMessage } from "./firebase";
+import { db, registerAdminFCM, getPushSwReg, onAdminForegroundMessage } from "./firebase";
 import { cacheGet, cacheSet, isDbConnected, wasDbEverConnected, onDbConnected, markOfflineBookingChanges, mergeOverCache, OfflineBadge } from "./offline";
-import { useAdminAuth, LoginScreen } from "./AdminAuth";
+import { useAdminAuth, LoginScreen, AuthPending } from "./AdminAuth";
 import { useAppUpdate } from "./hooks/useAppUpdate"
 import { setGlobalLang, createT } from "./lang";
 import { ThemeContext, getTheme, neu } from "./theme.js";
@@ -72,7 +72,7 @@ body,html{margin:0;padding:0;background:${theme.BG}${theme.BG_IMAGE ? `;backgrou
 // першому вході — раз показали (banner з'явився), більше не пропонуємо,
 // незалежно від того, встановив користувач чи закрив). Android/Chrome —
 // нативний beforeinstallprompt; iOS Safari його не підтримує, тож для
-// iPhone показуємо власну підказку "Поділитися → На екран Домівка".
+// iPhone показуємо власну підказку "Поділитися → На початковий екран".
 const IOS_UA_RE = /iphone|ipad|ipod/i;
 function useInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -121,7 +121,7 @@ function InstallBanner({ theme }) {
       <div style={{flex:1, minWidth:0}}>
         <div style={{fontSize:13, fontWeight:800, color:theme.TEXT}}>Встановіть застосунок</div>
         <div style={{fontSize:11, color:theme.DIM, marginTop:2}}>
-          {ios && !deferredPrompt ? 'Поділитися → «На екран Домівка»' : 'Швидкий доступ з головного екрана, без браузера'}
+          {ios && !deferredPrompt ? 'Поділитися → «На початковий екран»' : 'Швидкий доступ з головного екрана, без браузера'}
         </div>
       </div>
       {deferredPrompt && (
@@ -621,7 +621,7 @@ const DEFAULT_SETTINGS = {
   navTabs:["schedule","journal","bookings","students","services","chats","templates","stats","settings"],
   autoReminders:[
     {enabled:true,  hoursBefore:24},
-    {enabled:false, hoursBefore:2},
+    {enabled:true,  hoursBefore:2}, // як на сервері (reminderHoursList), доки список не збережено,
     {enabled:false, hoursBefore:1},
   ],
   autoWelcome:{enabled:true}, autoConfirm:{enabled:true},
@@ -640,9 +640,29 @@ const DEFAULT_SETTINGS = {
 };
 
 // ─── VIEW RENDERER ───────────────────────────────────────────────
-function ViewRenderer({ tab, settings, setSettings, bookings, setBookings, onSlotClick, onEmptySlotClick, openInfos, toggleInfo, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, studentJump, onStudentJumpHandled, newBookingReq, onNewBookingHandled, newStudentReq, onNewStudentHandled }) {
+// Куди веде пуш: ?date=… — урок у розкладі, ?chat=… — чат, ?uid=… — картка учня
+function parseLink(search) {
+  const p = new URLSearchParams(search), date = p.get("date"), chat = p.get("chat"), uid = p.get("uid");
+  return {
+    jump: date ? { date, time: p.get("time") || null, uid: uid || null, bookingId: p.get("bookingId") || null } : null,
+    student: !date && !chat && uid ? { uid, openHistory: false, ts: Date.now() } : null,
+    chat: !date && chat ? chat : null,
+  };
+}
+const startLink = parseLink(window.location.search);
+if (startLink.chat) window.__openChatUid = startLink.chat; // забирає вкладка «Чати»
+
+// Напис — лише якщо налаштування вантажаться довше за секунду
+function SettingsWait({ ready }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 1000); return () => clearTimeout(t); }, []);
+  return !ready && slow ? <div data-testid="settings-wait" style={{ textAlign:"center", fontSize:12, opacity:0.75, padding:"4px 0 10px" }}>Підключення… Змінювати налаштування можна буде після звʼязку із сервером.</div> : null;
+}
+
+function ViewRenderer({ settingsLoaded, tab, settings, setSettings, bookings, setBookings, onSlotClick, onEmptySlotClick, openInfos, toggleInfo, activeDragIds, navTo, slotExistsRef, openSlotsRef, jumpTarget, setJumpTarget, onViewStudent, studentJump, onStudentJumpHandled, newBookingReq, onNewBookingHandled, newStudentReq, onNewStudentHandled }) {
   if (tab === "schedule")  return <ScheduleView settings={settings} setSettings={setSettings} bookings={bookings} setBookings={setBookings} onSlotClick={onSlotClick} onEmptySlotClick={onEmptySlotClick} activeDragIds={activeDragIds} navTo={navTo} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} newBookingReq={newBookingReq} onNewBookingHandled={onNewBookingHandled}/>;
-  if (tab === "settings")  return <SettingsView settings={settings} setSettings={setSettings}/>;
+  // До відповіді сервера зміни нікуди зберегти: показуємо, але не даємо перемикати
+  if (tab === "settings")  return <><SettingsWait ready={settingsLoaded}/><div inert={!settingsLoaded}><SettingsView settings={settings} setSettings={setSettings}/></div></>;
   if (tab === "bookings")  return <BookingsView settings={settings} bookings={bookings}/>;
   if (tab === "queue")     return <QueueView settings={settings}/>;
   if (tab === "students")  return <StudentsView studentJump={studentJump} onStudentJumpHandled={onStudentJumpHandled} bookings={bookings} settings={settings} newStudentReq={newStudentReq} onNewStudentHandled={onNewStudentHandled}/>;
@@ -675,24 +695,13 @@ export default function App() {
   const adminUser = useAdminAuth();
   const { needRefresh, updateServiceWorker, isUpdating } = useAppUpdate()
   // Deep-link з push-сповіщення (?date=&time=&uid=&bookingId=) — одразу відкриваємо розклад на потрібній даті
-  const [jumpTarget, setJumpTarget] = useState(() => {
-    const p = new URLSearchParams(window.location.search);
-    const date = p.get("date");
-    if (!date) return null;
-    return { date, time: p.get("time") || null, uid: p.get("uid") || null, bookingId: p.get("bookingId") || null };
-  });
+  const [jumpTarget, setJumpTarget] = useState(startLink.jump);
   // Deep-link з пушу "Новий учень" (?uid=... без date) — одразу відкриваємо картку учня
-  const [studentJump, setStudentJump] = useState(() => {
-    if (jumpTarget) return null;
-    const p = new URLSearchParams(window.location.search);
-    const uid = p.get("uid");
-    if (!uid) return null;
-    return { uid, openHistory: false, ts: Date.now() };
-  });
-  const [tab,        setTab]      = useState(() => (jumpTarget ? "schedule" : studentJump ? "students" : (localStorage.getItem("admin_tab") || "schedule")));
+  const [studentJump, setStudentJump] = useState(startLink.student);
+  const [tab,        setTab]      = useState(() => (jumpTarget ? "schedule" : studentJump ? "students" : startLink.chat ? "chats" : (localStorage.getItem("admin_tab") || "schedule")));
   const [displayedTab, mosaicPhase] = useMosaicSwitch(tab, 0.5);
   useEffect(() => {
-    if (jumpTarget || studentJump) window.history.replaceState(null, "", window.location.pathname);
+    if (jumpTarget || studentJump || startLink.chat) window.history.replaceState(null, "", window.location.pathname);
   }, []);
   const [tabVisits,  setTabVisits]= useState({});
   const [uiScale, setUiScaleState] = useState(readUiScale);
@@ -746,16 +755,17 @@ export default function App() {
   const [journalUnreadBookings, setJournalUnreadBookings] = useState(0);
   const [journalUnreadStudents, setJournalUnreadStudents] = useState(0);
   const journalUnread = journalUnreadBookings + journalUnreadStudents;
+  useEffect(() => {
+    const read = () => { setJournalUnreadBookings(0); setJournalUnreadStudents(0); };
+    window.addEventListener("journal-read", read);
+    return () => window.removeEventListener("journal-read", read);
+  }, []);
 
   const switchTab = t => {
     setTab(t);
     localStorage.setItem("admin_tab", t);
     setTabVisits(v => ({...v, [t]: (v[t]||0) + 1}));
     setOpenInfos({});
-    if (t === 'chats') {
-      setChatUnread(0);
-      if ('clearAppBadge' in navigator) navigator.clearAppBadge();
-    }
     if (t === 'journal') { setJournalUnreadBookings(0); setJournalUnreadStudents(0); }
   };
 
@@ -765,6 +775,20 @@ export default function App() {
     setStudentJump({ uid, openHistory: !!openHistory, ts: Date.now() });
     switchTab("students");
   };
+  // Тап по пушу, коли застосунок уже відкритий: службовий воркер не може сам змінити адресу сторінки — надсилає посилання сюди
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMsg = e => {
+      if (e.data?.type !== "push-nav") return;
+      let link; try { link = parseLink(new URL(e.data.url, window.location.origin).search); } catch { return; }
+      const go = t => { if (tab !== t) switchTab(t); }; // на відкритій вкладці екран не перемальовуємо — введене не зникне
+      if (link.jump) { setJumpTarget(link.jump); go("schedule"); }
+      else if (link.student) { setStudentJump(link.student); go("students"); }
+      else if (link.chat) { window.__openChatUid = link.chat; switchTab("chats"); }
+    };
+    navigator.serviceWorker.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker.removeEventListener("message", onMsg);
+  }, [tab]);
   const toggleInfo = key => setOpenInfos(s => ({...s, [key]: !s[key]}));
 
   // Initialize journal read timestamp on first ever app load
@@ -834,6 +858,9 @@ export default function App() {
       window.location.reload();
     };
     const check = async () => {
+      // Застосунок на екрані — не перезавантажуємо: недописаний запис чи повідомлення зникли б.
+      // Оновить згортання (version guard у vite.config.js); критичну версію він застосовує одразу сам.
+      if (document.visibilityState === "visible") return;
       try {
         const res = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
         const { version } = await res.json();
@@ -845,9 +872,10 @@ export default function App() {
         }
       } catch {}
     };
+    document.addEventListener("visibilitychange", check);
     const t0 = setTimeout(check, 10 * 1000);
     const id = setInterval(check, 60 * 1000);
-    return () => { clearTimeout(t0); clearInterval(id); };
+    return () => { clearTimeout(t0); clearInterval(id); document.removeEventListener("visibilitychange", check); };
   }, []);
 
   // Subscribe to unread chat count from chatMeta
@@ -863,15 +891,6 @@ export default function App() {
     });
     return unsub;
   }, [adminUser]);
-
-  // Clear badge when app comes into focus
-  useEffect(() => {
-    const onFocus = () => {
-      if (tab === 'chats' && 'clearAppBadge' in navigator) navigator.clearAppBadge();
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [tab]);
 
   // Register FCM token on login, every time tab becomes visible, and every 15
   // хвилин поки вкладка відкрита — FCM може протухнути токен сам по собі
@@ -904,7 +923,8 @@ export default function App() {
       const isAlarm = payload.data?.alarm === "1";
       const isNewBooking = !isAlarm && /^📋/.test(title);
       if (Notification.permission === "granted" && "serviceWorker" in navigator) {
-        navigator.serviceWorker.ready.then(reg => {
+        // Через воркер пушів: лише він знає, куди вести після тапу
+        getPushSwReg().then(reg => {
           reg.showNotification(title, {
             body,
             icon: "/icon-192.png",
@@ -923,9 +943,8 @@ export default function App() {
     if (!adminUser) return;
     let gotLive = false;
     const apply = arr => {
-      if (Array.isArray(arr) && arr.length > 0) {
-        setSettings(s => ({ ...s, services: arr }));
-      }
+      // false — інструктор видалив усі послуги (null — ще нічого не заведено)
+      if (arr === false || (Array.isArray(arr) && arr.length > 0)) setSettings(s => ({ ...s, services: arr || [] }));
     };
     cacheGet("services").then(c => { if (!gotLive) apply(c); });
     return onValue(ref(db, "admin_data/services"), snap => {
@@ -937,6 +956,7 @@ export default function App() {
   }, [adminUser]);
 
   const settingsSyncTimer = React.useRef(null);
+  const settingsSave = React.useRef(null); // відкладене збереження — надсилаємо одразу, якщо застосунок згортають
   const settingsSynced = React.useRef(null); // ключ → JSON того, що вже є в базі
 
   // Load settings from Firebase on login
@@ -964,7 +984,9 @@ export default function App() {
           : s.navTabs,
           autoReminders: Array.isArray(d.autoReminders) ? d.autoReminders : s.autoReminders,
           weekSchedule:  Array.isArray(d.weekSchedule)  ? d.weekSchedule  : s.weekSchedule,
-          dateOverrides: Array.isArray(d.dateOverrides)  ? d.dateOverrides : s.dateOverrides,
+          // Порожній список база не зберігає: немає ключа — винятків немає (їх міг прибрати інший пристрій)
+          dateOverrides: Array.isArray(d.dateOverrides)  ? d.dateOverrides : [],
+          surcharges:    d.surcharges === false ? [] : Array.isArray(d.surcharges) ? d.surcharges : s.surcharges, // false — інструктор прибрав усі
         }));
       }
     };
@@ -994,7 +1016,7 @@ export default function App() {
     const offLive = onValue(ref(db, 'admin_settings'), snap => {
       const d = snap.val(), base = settingsSynced.current;
       if (!d || !done || cancelled || !base || settingsSyncTimer.current) return;
-      if (("payments" in d) === ("payments" in base) && Object.keys(base).every(k => !(k in d) || JSON.stringify(d[k]) === base[k])) return;
+      if (("payments" in d) === ("payments" in base) && Object.keys(base).every(k => !(k in d) ? (k !== "dateOverrides" || base[k] === "[]") : JSON.stringify(d[k]) === base[k])) return;
       settingsSynced.current = null;
       applySettings(d);
     }, () => {});
@@ -1060,7 +1082,8 @@ export default function App() {
       voiceAutoBook:     settings.voiceAutoBook     ?? false,
       // Онлайн-оплата уроків — пишемо лише якщо вже є (не затираємо, поки не завантажено)
       ...(settings.payments ? { payments: settings.payments } : {}),
-      surcharges:      settings.surcharges      ?? [100, 200, 300],
+      // Порожній список база не зберігає — після перезапуску поверталися б типові суми, тому пишемо false
+      surcharges:      settings.surcharges?.length === 0 ? false : (settings.surcharges ?? [100, 200, 300]),
       slotGenDays:     settings.slotGenDays     ?? 30,
     };
     // Пишемо лише змінене: вкладка, відкрита давно, не затирає налаштування, змінені в іншому місці
@@ -1069,8 +1092,10 @@ export default function App() {
     cur.__card = card;
     if (!settingsSynced.current) { settingsSynced.current = cur; return; }
     clearTimeout(settingsSyncTimer.current);
-    settingsSyncTimer.current = setTimeout(() => {
+    settingsSave.current = () => {
+      clearTimeout(settingsSyncTimer.current);
       settingsSyncTimer.current = null;
+      settingsSave.current = null;
       const was = settingsSynced.current || {};
       const changed = Object.keys(payload).filter(k => cur[k] !== was[k]);
       settingsSynced.current = cur;
@@ -1078,8 +1103,15 @@ export default function App() {
       if (changed.length) update(ref(db, 'admin_settings'), Object.fromEntries(changed.map(k => [k, payload[k] ?? null])))
         .catch(e => { retry(changed); dbFail("App:settingsSync")(e); });
       if (card !== was.__card) update(ref(db, 'admin_data'), { paymentCard: card }).catch(e => { retry(["__card"]); dbFail("App:paymentCard")(e); });
-    }, 800);
+    };
+    settingsSyncTimer.current = setTimeout(() => settingsSave.current?.(), 800);
   }, [settings, adminUser, settingsLoaded]);
+  useEffect(() => {
+    const flush = (e) => { if (e.type === "pagehide" || document.visibilityState === "hidden") settingsSave.current?.(); };
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", flush);
+    return () => { document.removeEventListener("visibilitychange", flush); window.removeEventListener("pagehide", flush); };
+  }, []);
 
   // Нова доба: day — номер дня відносно «сьогодні», тож після опівночі його треба перерахувати з дати,
   // інакше уроки стоять у колонці наступного дня і перетягування пише чужу дату.
@@ -1145,6 +1177,7 @@ export default function App() {
     if (!adminUser) {
       Object.values(moveSaveTimers.current).forEach(clearTimeout);
       moveSaveTimers.current = {};
+      moveSaveFns.current = {};
       return;
     }
     // Офлайн: спершу збережена копія з телефону, потім живі дані
@@ -1166,7 +1199,7 @@ export default function App() {
       if (readAt && data) {
         let cnt = 0;
         Object.values(data).forEach(u => { if (u) Object.values(u).forEach(b => {
-          if (!b) return;
+          if (!b || b.type === "personal") return; // особиста подія в журнал не потрапляє
           if (b.createdAt     && b.createdAt     > readAt) cnt++;
           if (b.cancelledAt   && b.cancelledAt   > readAt) cnt++;
           if (b.rescheduledAt && b.rescheduledAt > readAt) cnt++;
@@ -1208,12 +1241,32 @@ export default function App() {
   }, [processBookingsSnap]);
   // Debounce map for move/resize saves (avoids Firebase write on every pointermove)
   const moveSaveTimers = React.useRef({});
+  // Останні відкладені збереження переміщення/розміру { id: doSaveMove } — щоб надіслати їх одразу,
+  // якщо застосунок згортають/закривають (інакше запис чекав ~1,5 с після жесту і міг загубитись)
+  const moveSaveFns = React.useRef({});
   // Запис переносу в журнал (rescheduledAt) — із затримкою 20 с: якщо за цей час запис повернули
   // на початкове місце (↩️ або перетягуванням назад), у журнал нічого не пишемо.
   const journalTimers = React.useRef({});
   const journalOrig = React.useRef({});
+  const journalFns = React.useRef({});
   const bookingsLiveRef = React.useRef([]);
   useEffect(() => { bookingsLiveRef.current = bookings; }, [bookings]);
+  // Застосунок згортають/закривають — відкладені збереження жестів надсилаємо негайно
+  // (жест уже перервано, тож не чекаємо звичайних ~1,5 с після відпускання пальця)
+  useEffect(() => {
+    const flush = (e) => {
+      if (e.type !== "pagehide" && document.visibilityState !== "hidden") return;
+      for (const [id, fn] of Object.entries(moveSaveFns.current)) {
+        clearTimeout(moveSaveTimers.current[id]);
+        activeDragIds.current.delete(id);
+        fn();
+      }
+      Object.values(journalFns.current).forEach(fn => fn());
+    };
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", flush);
+    return () => { document.removeEventListener("visibilitychange", flush); window.removeEventListener("pagehide", flush); };
+  }, []);
   // Original positions captured at drag start — used for slot restoration
   const moveOriginals = React.useRef({});
   // Tracks bookings currently being dragged/resized (set at onPointerDown, before first save timer)
@@ -1308,6 +1361,7 @@ const pendingDeletesRef = React.useRef(new Set());
           // Cancel pending drag-save so doSaveMove won't fire for a deleted booking
           clearTimeout(moveSaveTimers.current[b.id]);
           delete moveSaveTimers.current[b.id];
+          delete moveSaveFns.current[b.id];
           // Free original slot (before any drag) if booking was moved before deletion
           const orig = moveOriginals.current[b.id];
           if (orig && orig.date) freeSlots(orig.date, orig.startMin, orig.durMin);
@@ -1376,15 +1430,18 @@ const pendingDeletesRef = React.useRef(new Set());
           // Журнал: початкове положення фіксуємо один раз, запис rescheduledAt — через 20 с тиші
           if (!journalTimers.current[b.id]) journalOrig.current[b.id] = { day: p.day, startMin: p.startMin, durMin: p.durMin };
           clearTimeout(journalTimers.current[b.id]);
-          journalTimers.current[b.id] = setTimeout(() => {
+          journalFns.current[b.id] = () => {
             const o = journalOrig.current[b.id];
+            clearTimeout(journalTimers.current[b.id]);
+            delete journalFns.current[b.id];
             delete journalTimers.current[b.id];
             delete journalOrig.current[b.id];
             const cur = bookingsLiveRef.current.find(x => x.id === b.id);
             if (!o || !cur || !cur.userId) return;
             if (cur.day === o.day && cur.startMin === o.startMin) return; // змінилась лише тривалість — це не перенесення
             update(ref(db, `bookings/${cur.userId}/${cur._fbKey || cur.id}`), { rescheduledAt: Date.now() }).catch(dbFail("App:1074"));
-          }, 20000);
+          };
+          journalTimers.current[b.id] = setTimeout(() => journalFns.current[b.id]?.(), 20000);
           clearTimeout(moveSaveTimers.current[b.id]);
           const doSaveMove = () => {
             // Defer write until drag is fully released (activeDragIds cleared after 700ms)
@@ -1470,7 +1527,9 @@ const pendingDeletesRef = React.useRef(new Set());
               delete moveSaveTimers.current[b.id];
               delete moveOriginals.current[b.id];
             });
+            delete moveSaveFns.current[b.id];
           };
+          moveSaveFns.current[b.id] = doSaveMove;
           moveSaveTimers.current[b.id] = setTimeout(doSaveMove, 50);
         }
       });
@@ -1495,7 +1554,7 @@ const pendingDeletesRef = React.useRef(new Set());
     if (m) m.setAttribute("content", sysBarColor);
   }, [sysBarColor]);
 
-  if (adminUser === undefined) return null;
+  if (adminUser === undefined) return <AuthPending/>;
   if (adminUser === null) return <LoginScreen/>;
 
   return (
@@ -1540,7 +1599,7 @@ const pendingDeletesRef = React.useRef(new Set());
         }}>
           <div style={displayedTab==="schedule" ? {display:"contents"} : {zoom: uiScaleZoom(uiScale), ...(desk ? {maxWidth:1200, margin:"0 auto"} : null)}}>
           <Suspense fallback={<Loader/>}>
-            <ViewRenderer tab={displayedTab} settings={settings} setSettings={setSettings} bookings={bookings} setBookings={handleSetBookings} onSlotClick={setSelectedBooking} onEmptySlotClick={setNewBookingData} openInfos={openInfos} toggleInfo={toggleInfo} activeDragIds={activeDragIds} navTo={switchTab} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} studentJump={studentJump} onStudentJumpHandled={()=>setStudentJump(null)} newBookingReq={newBookingReq} onNewBookingHandled={()=>setNewBookingReq(0)} newStudentReq={newStudentReq} onNewStudentHandled={()=>setNewStudentReq(0)}/>
+            <ViewRenderer settingsLoaded={settingsLoaded} tab={displayedTab} settings={settings} setSettings={setSettings} bookings={bookings} setBookings={handleSetBookings} onSlotClick={setSelectedBooking} onEmptySlotClick={setNewBookingData} openInfos={openInfos} toggleInfo={toggleInfo} activeDragIds={activeDragIds} navTo={switchTab} slotExistsRef={slotExistsRef} openSlotsRef={openSlotsRef} jumpTarget={jumpTarget} setJumpTarget={setJumpTarget} onViewStudent={onViewStudent} studentJump={studentJump} onStudentJumpHandled={()=>setStudentJump(null)} newBookingReq={newBookingReq} onNewBookingHandled={()=>setNewBookingReq(0)} newStudentReq={newStudentReq} onNewStudentHandled={()=>setNewStudentReq(0)}/>
           </Suspense>
           </div>
           <MosaicOverlay phase={mosaicPhase} tileColor={theme.BG_IMAGE ? "#d4ba96" : theme.BG} speed={0.5}/>

@@ -20,9 +20,9 @@ assert.equal(r.expected.price, 450); assert.deepEqual(p(mk({ time: "12:00", pric
 // nextPrice, запис без ціни (claimQueueOffer: без serviceId) -> заповнюється
 r = c({ booking: mk({ serviceId: undefined, serviceType: "private", date: "2026-12-05", time: "15:00" }), user: {}, services: svcs, day });
 assert.equal(r.expected.price, 800); assert.deepEqual(p(mk({ serviceId: undefined, serviceType: "private", date: "2026-12-05", time: "15:00" }), r), { price: 800 });
-// безкоштовно (знижка > ціни) -> ціни нема
+// безкоштовно (знижка > ціни) -> саме 0, а не «ціни немає»: інакше статистика додає повний тариф
 r = c({ booking: mk({}), user: { discount: 900 }, services: svcs, day });
-assert.equal(r.expected.price, null);
+assert.equal(r.expected.price, 0);
 // невідома послуга / тип -> не перевіряємо, позначаємо
 assert.equal(c({ booking: mk({ serviceId: "zz" }), user: {}, services: svcs, day }).ok, false);
 assert.equal(c({ booking: mk({ serviceType: "private" }), user: {}, services: svcs, day }).ok, false);

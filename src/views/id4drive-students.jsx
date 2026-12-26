@@ -1,4 +1,6 @@
 import { RAD } from "../radius.js";
+import { normalizePhoneUA } from "../phone.js";
+import { lessonDone, mergedContinuations } from "../lessonMerge.js";
 import { useState, useEffect, useContext, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { ref, onValue, update, push, remove, get } from "firebase/database";
@@ -14,18 +16,6 @@ import { STUDENT_COLOR_CHOICES } from "../studentColors";
 const M = ["","Січ","Лют","Бер","Кві","Тра","Чер","Лип","Сер","Вер","Жов","Лис","Гру"];
 const fmtS = d => { if(!d) return "—"; const [,m,day]=d.split("-"); return `${parseInt(day)} ${M[parseInt(m)]}`; };
 const navTo = tab => window.dispatchEvent(new CustomEvent("id4drive-nav", {detail:tab}));
-
-// Приводить телефон до того ж канонічного формату, що пише клієнтський
-// застосунок при реєстрації (webID4client/src/utils/format.js normalizePhone) —
-// інакше "0671234567" (як типово вводить адмін) і "+380671234567" (як завжди
-// пише клієнт) ніколи не збігаються в Cloud Function-мерджі дублікатів.
-function normalizePhoneUA(input) {
-  const digits = (input || "").replace(/\D/g, "");
-  if (digits.length === 9) return `+380${digits}`;
-  if (digits.length === 10 && digits.startsWith("0")) return `+380${digits.slice(1)}`;
-  if (digits.length === 12 && digits.startsWith("380")) return `+${digits}`;
-  return (input || "").trim();
-}
 
 // Мітки поля "Досвід водіння" — те саме, що учень бачить у себе в анкеті
 // (webID4client/src/pages/cabinet/ProfileTab.jsx), тут лише для показу адміну.
@@ -58,14 +48,14 @@ const ICONS = {
 };
 
 // ─── ACTION BUTTON ───────────────────────────────────────────────
-function ActBtn({ icon, label, onClick, color, danger }) {
+function ActBtn({ icon, label, onClick, color, danger, off }) {
   const { SURFACE, SURF_HI, BG_DEEP, DIM, SO } = useContext(ThemeContext);
   const tint = danger ? "#ef4444" : color;
   const bg = tint
     ? `linear-gradient(155deg,color-mix(in srgb,${tint} 45%,${BG_DEEP}) 0%,${BG_DEEP} 100%)`
     : `linear-gradient(145deg,${SURF_HI},${SURFACE})`;
   return (
-    <button className="act-btn" onClick={onClick} style={{background:bg,boxShadow:SO}}>
+    <button className="act-btn" disabled={off} onClick={onClick} style={{background:bg,boxShadow:SO,...(off && {opacity:0.4,cursor:"default"})}}>
       {icon}
       <span style={{color:tint?"#fff":DIM}}>{label}</span>
     </button>
@@ -105,11 +95,13 @@ function Progress({ hours, offset }) {
 }
 
 // ─── STUDENT FORM (shared: new + edit) ───────────────────────────
-function StudentForm({ initial, onSave, onCancel, saveLabel="Зберегти" }) {
-  const { BG_DEEP, TEXT, FAINT, BORDER } = useContext(ThemeContext);
+function StudentForm({ initial, onSave, onCancel, saveLabel="Зберегти", students=[], selfId=null }) {
+  const { BG_DEEP, TEXT, FAINT, BORDER, GOLD } = useContext(ThemeContext);
   const [d, setD] = useState(initial);
   const upd = (k,v) => setD(x=>({...x,[k]:v}));
   const valid = (d.name||"").trim();
+  // Той самий номер (останні 9 цифр) у іншої картки
+  const dupe = last9(d.phone).length === 9 ? students.find(x => x.id !== selfId && last9(x.phone) === last9(d.phone)) : null;
   const save = () => {
     if (!valid) return;
     onSave({ ...d, phone: normalizePhoneUA(d.phone), email: (d.email||"").trim() || null });
@@ -132,6 +124,9 @@ function StudentForm({ initial, onSave, onCancel, saveLabel="Зберегти" }
           </div>
         </div>
       </div>
+      {dupe && (
+        <div style={{fontSize:12,color:GOLD,background:`${GOLD}1f`,border:`1px solid ${GOLD}59`,borderRadius:RAD.sm,padding:"8px 10px"}}>⚠️ Учень з цим номером уже є: <b>{dupe.name}</b></div>
+      )}
       <Field label="Індивідуальна фікс. ціна ₴/год" value={d.customPrice||""} onChange={v=>upd("customPrice",v.replace(/[^\d]/g,""))} placeholder="Стандартна ціна послуги" type="text" inputMode="numeric" style={{marginBottom:0}}/>
       <div onClick={()=>upd("isVip",!d.isVip)} style={{
         display:"flex",alignItems:"center",justifyContent:"space-between",
@@ -191,7 +186,6 @@ function NewStudentWizard({ initial, onSave, onClose, students = [] }) {
   ];
   const nameOk = (d.name || "").trim().length > 1;
   // Дубль: той самий номер (останні 9 цифр) у вже існуючого учня
-  const last9 = p => (p || "").replace(/\D/g, "").slice(-9);
   const key = last9(d.phone);
   const dupe = key.length === 9 ? students.find(x => last9(x.phone) === key) : null;
   const last = step === STEPS.length - 1;
@@ -342,6 +336,8 @@ function StudentCard({ s, onSelect, settings }) {
   );
 }
 
+const last9 = p => String(p||"").replace(/\D/g,"").slice(-9);
+
 // Новий учень схожий на «заглушку» адміна, але збіг не підтверджено (SMS/Google) — сервер не обʼєднав сам.
 // Адмін перевіряє й обʼєднує (функція mergeStudent) або відхиляє.
 function MergeRow({ uid, cand }) {
@@ -361,7 +357,7 @@ function MergeRow({ uid, cand }) {
     } catch (e) { setErr(String(e?.message || e)); }
     setBusy(false);
   };
-  const dismiss = () => remove(ref(db, `users/${uid}/mergeCandidate`)).catch(dbFail("students:merge-dismiss"));
+  const dismiss = () => update(ref(db, `users/${uid}`), { mergeCandidate: null, [`mergeDismissed/${cand.key}`]: true }).catch(dbFail("students:merge-dismiss"));
   const btn = (c) => ({ fontSize:11, fontWeight:800, padding:"6px 10px", borderRadius:RAD.xs, border:"none", cursor:"pointer", fontFamily:"inherit", color:c, background:`${c}1f` });
   return (
     <div data-testid="merge-row" style={{display:"flex",flexDirection:"column",gap:8,borderRadius:RAD.sm,padding:"10px 13px",background:glow(0.04),border:`1px solid ${GOLD}66`}}>
@@ -431,7 +427,7 @@ function TrainerRuns({ runs }) {
   );
 }
 
-function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveBadge, autoOpenHistory, slotColor, autoColors, onColorChange }) {
+function StudentDetailSheet({ s, students=[], onClose, onUpdate, onDelete, onBlock, onRemoveBadge, autoOpenHistory, slotColor, autoColors, onColorChange }) {
   const { BG_DEEP, SURF_HI, SURFACE, BORDER, TEXT, DIM, FAINT, GREEN, BLUE, GOLD, RED, SO, SI, SHEET } = useContext(ThemeContext);
   const { shade, glow, ink } = useFX();
   const [closing,      setClosing]     = useState(false);
@@ -469,7 +465,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
       const data = { ...((gSnap && gSnap.val()) || {}), ...(snap.val() || {}) };
       const today = new Date(new Date().toDateString());
       const list = Object.entries(data).filter(([, b]) => b).map(([id, b]) => ({ id, ...b }))
-        .filter(b => b.date && new Date(b.date) < today)
+        .filter(b => b.date && (new Date(b.date) < today || lessonDone(b))) // і сьогоднішні, що вже закінчились
         .sort((a, b) => b.date.localeCompare(a.date) || (b.time||'').localeCompare(a.time||''));
       setHistory(list);
     }).catch(() => setHistory([]))
@@ -482,9 +478,9 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
     return (Number.isInteger(h) ? h : h.toFixed(1)) + " год";
   };
   const historyStats = (() => {
-    const attended = (history || []).filter(b => b.status !== "cancelled" && b.status !== "noshow");
+    const attended = (history || []).filter(b => lessonDone(b));
     const totalMin = attended.reduce((sum, b) => sum + getDurMin(b), 0);
-    return { count: attended.length, hours: totalMin / 60 };
+    return { count: attended.length - mergedContinuations(attended, () => 1, b => b.id).size, hours: totalMin / 60 };
   })();
 
   // Перехід із модалки запису ("Історія") — розгорнути історію одразу при відкритті картки
@@ -514,7 +510,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
   // Персональне повідомлення учню: пишемо запит у adminPush/{id}, cloud function onAdminPush
   // читає токен учня й шле FCM (плюс внутрішнє сповіщення в NotifTab).
   const sendPushToStudent = async () => {
-    if (!pushBody.trim() || pushSending) return;
+    if (!s.registered || !pushBody.trim() || pushSending) return;
     setPushSending(true); setPushError(null);
     try {
       await push(ref(db, "adminPush"), {
@@ -606,7 +602,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
           <div style={{flex:1,overflowY:"auto",padding:"14px 16px calc(28px + env(safe-area-inset-bottom))",display:"flex",flexDirection:"column",gap:10}}>
 
             {editMode ? (
-              <StudentForm
+              <StudentForm students={students} selfId={s.id}
                 initial={{name:s.name,phone:s.phone,email:s.email||"",discount:s.discount??0,customPrice:s.customPrice??"",notes:s.notes||"",type:s.type,isVip:s.isVip||false,noIntervalLimit:s.noIntervalLimit||false}}
                 onSave={patch=>{
                   onUpdate(s.id,{...patch, discount:Number(patch.discount)||0, customPrice:patch.customPrice?Number(patch.customPrice):null});
@@ -626,6 +622,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
             ) : pushOpen ? (
               <div style={{display:"flex",flexDirection:"column",gap:10}}>
                 <div style={{fontSize:13,fontWeight:800,color:GOLD}}>📢 Повідомлення учню: {s.name}</div>
+                {!s.registered && <div style={{fontSize:12,color:"#fca5a5",lineHeight:1.4}}>В учня ще немає акаунта — повідомлення він не отримає. Зателефонуйте або надішліть запрошення.</div>}
                 <input value={pushTitle} onChange={e=>{setPushTitle(e.target.value);setPushSent(false);}} placeholder="Заголовок"
                   style={{background:glow(0.04),border:`1px solid ${BORDER}`,outline:"none",color:TEXT,fontSize:13,padding:"9px 12px",borderRadius:RAD.sm,boxShadow:SI,width:"100%",boxSizing:"border-box",fontFamily:"inherit"}}/>
                 <textarea value={pushBody} onChange={e=>{setPushBody(e.target.value);setPushSent(false);}} placeholder="Текст сповіщення" rows={3}
@@ -633,8 +630,8 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                 {pushError && <div style={{fontSize:12,color:"#fca5a5"}}>{pushError}</div>}
                 {pushSent && <div style={{fontSize:12,fontWeight:700,color:GREEN}}>✓ Надіслано</div>}
                 <div style={{display:"flex",gap:7}}>
-                  <button disabled={!pushBody.trim()||pushSending} onClick={sendPushToStudent}
-                    style={{flex:1,padding:"10px",borderRadius:RAD.sm,border:"none",cursor:(!pushBody.trim()||pushSending)?"default":"pointer",opacity:(!pushBody.trim()||pushSending)?0.5:1,background:`linear-gradient(145deg,${GOLD}cc,${GOLD}88)`,color:"#1a1a1a",fontSize:13,fontWeight:800,boxShadow:SO,fontFamily:"inherit"}}>{pushSending?"…":"Надіслати"}</button>
+                  <button disabled={!s.registered||!pushBody.trim()||pushSending} onClick={sendPushToStudent}
+                    style={{flex:1,padding:"10px",borderRadius:RAD.sm,border:"none",cursor:(!s.registered||!pushBody.trim()||pushSending)?"default":"pointer",opacity:(!s.registered||!pushBody.trim()||pushSending)?0.5:1,background:`linear-gradient(145deg,${GOLD}cc,${GOLD}88)`,color:"#1a1a1a",fontSize:13,fontWeight:800,boxShadow:SO,fontFamily:"inherit"}}>{pushSending?"…":"Надіслати"}</button>
                   <button onClick={()=>{setPushOpen(false);setPushSent(false);setPushError(null);}}
                     style={{flex:1,padding:"10px",borderRadius:RAD.sm,border:"none",cursor:"pointer",background:`linear-gradient(145deg,${SURF_HI},${SURFACE})`,color:DIM,fontSize:13,fontWeight:700,boxShadow:SO,fontFamily:"inherit"}}>Назад</button>
                 </div>
@@ -781,9 +778,9 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                 {/* Action buttons — 10 кнопок: 2 рівні колонки, щоб остання не стояла сама (правило: симетрично) */}
                 <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:7}}>
                   <ActBtn icon={ICONS.repeat}   label="Як минулого" onClick={()=>{window.dispatchEvent(new CustomEvent("id4drive-repeat-booking",{detail:{student:{id:s.id,name:s.name,phone:s.phone}}}));_close();}} color={GREEN}/>
-                  <ActBtn icon={ICONS.phone}    label="Дзвонити"   onClick={()=>{window.location.href=`tel:${s.phone}`;}}                    color={GREEN}/>
-                  <ActBtn icon={ICONS.viber}    label="Вайбер"     onClick={()=>{window.open(`viber://chat?number=%2B${phone}`,"_blank");}}    color={BLUE}/>
-                  <ActBtn icon={ICONS.telegram} label="Телеграм"   onClick={()=>{window.open(`https://t.me/+${phone}`,"_blank");}}            color="#5b9bff"/>
+                  <ActBtn icon={ICONS.phone} off={!phone}    label="Дзвонити"   onClick={()=>{window.location.href=`tel:${s.phone}`;}}                    color={GREEN}/>
+                  <ActBtn icon={ICONS.viber} off={!phone}    label="Вайбер"     onClick={()=>{window.open(`viber://chat?number=%2B${phone}`,"_blank");}}    color={BLUE}/>
+                  <ActBtn icon={ICONS.telegram} off={!phone} label="Телеграм"   onClick={()=>{window.open(`https://t.me/+${phone}`,"_blank");}}            color="#5b9bff"/>
                   <ActBtn icon={ICONS.chat}     label="Чат"        onClick={()=>{window.__openChatUid=s.id;navTo("chats");_close();}}                                   color={BLUE}/>
                   <ActBtn icon={ICONS.bell}     label="Повідомлення" onClick={()=>{setPushOpen(true);setPushSent(false);setPushError(null);}} color={GOLD}/>
                   <ActBtn icon={ICONS.link}     label="Запросити"  onClick={generateInvite} color={GOLD}/>
@@ -838,7 +835,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   }}>{s.filmingConsent===undefined?"Не вказано":(s.filmingConsent?"Так":"Ні")}</span>
                 </div>
 
-                {s.mergeWith && <MergeRow uid={s.id} cand={s.mergeWith}/>}
+                {s.mergeWith && <MergeRow key={s.mergeWith.key} uid={s.id} cand={s.mergeWith}/>}
 
                 {/* Підписка на календар уроків: calFetchedAt пише функція calendarFeed, коли календар телефону забирає уроки */}
                 {(()=>{
@@ -886,7 +883,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   ) : (
                     <div style={{display:"flex",flexWrap:"wrap",gap:7}}>
                       {Object.entries(s.badges).sort((a,b)=>(b[1].awardedAt||0)-(a[1].awardedAt||0)).map(([bid,b])=>(
-                        <div key={bid} onClick={()=>onRemoveBadge(s.id,bid)} title="Тап — прибрати" style={{
+                        <div key={bid} onClick={()=>{ if (window.confirm(`Прибрати заохочення «${b.label}» в учня?`)) onRemoveBadge(s.id,bid); }} title="Тап — прибрати" style={{
                           display:"flex",alignItems:"center",gap:5,padding:"5px 9px",borderRadius:RAD.lg,
                           background:`${GOLD}18`,border:`1px solid ${GOLD}44`,cursor:"pointer",
                         }}>
@@ -961,7 +958,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
                   {history.map((b,i)=>{
                     const cancelled = b.status==="cancelled"||b.status==="noshow";
                     const dotColor = cancelled?RED:GREEN;
-                    const statusLabel = b.status==="cancelled"?"скасовано":b.status==="noshow"?"неявка":"відвідано";
+                    const statusLabel = b.status==="cancelled"?"скасовано":b.status==="noshow"?"неявка":lessonDone(b)?"відвідано":"не підтверджено";
                     return (
                       <div key={b.id||i} style={{position:"relative",paddingBottom:i===history.length-1?0:16}}>
                         <div style={{position:"absolute",left:-20,top:2,width:11,height:11,borderRadius:"50%",background:dotColor,boxShadow:`0 0 0 3px ${BG_DEEP}`}}/>
@@ -1009,16 +1006,17 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   const [sortMode,     setSortMode]     = useState("name");
   const [loading,      setLoading]      = useState(true);
   const [showNew,      setShowNew]      = useState(false);
+  const [prefill,      setPrefill]      = useState(null);
   // Довге натискання «+» у нижній панелі — одразу вікно нового учня
   // (одноразовий міст «подія з батька → відкрити вікно», тому setState в ефекті свідомий)
   useEffect(() => {
     if (!newStudentReq) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPrefill(null); // без контакту, вибраного минулого разу
     setShowNew(true);
     onNewStudentHandled?.();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newStudentReq]);
-  const [prefill,      setPrefill]      = useState(null);
   const [autoOpenHistory, setAutoOpenHistory] = useState(false);
   useBackClose(showNew, () => setShowNew(false));
 
@@ -1036,7 +1034,8 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   useEffect(() => {
     const unsub = onValue(ref(db, "users"), snap => {
       const data = snap.val() || {};
-      setStudents(Object.entries(data).map(([uid, u]) => {
+      // Вузол без анкети, імені й телефону — не учень (людина лише відкрила застосунок або картку щойно видалено)
+      setStudents(Object.entries(data).filter(([, u]) => u && (u.profile || u.name || u.phone)).map(([uid, u]) => {
         const p = u.profile || {};
         return {
           id:uid, name:p.name||u.name||"Учень", phone:p.phone||u.phone||"", email:p.email||u.email||"",
@@ -1047,7 +1046,10 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
           filmingConsent:p.filmingConsent,
           // хвилин від останнього оновлення календаря учня (рахуємо тут, а не під час рендеру)
           // кандидат на обʼєднання з «заглушкою» (пише onNewStudentRegistered) — лише якщо заглушка ще існує
-          mergeWith:(()=>{ const k=u.mergeCandidate?.key, o=k&&data[k]; return o&&!o.profile ? { key:k, by:u.mergeCandidate.by, name:o.name||o.phone||"Учень" } : null; })(),
+          mergeWith:(()=>{ const k=u.mergeCandidate?.key, o=k&&data[k]; if (o&&!o.profile) return { key:k, by:u.mergeCandidate.by, name:o.name||o.phone||"Учень" };
+            // Картка без акаунта з тим самим номером зʼявилась уже після реєстрації
+            const n9=last9(p.phone); const e=u.profile&&n9.length===9&&Object.entries(data).find(([x,c])=>c&&!c.profile&&x!==uid&&!u.mergeDismissed?.[x]&&last9(c.phone)===n9);
+            return e ? { key:e[0], by:"phone", name:e[1].name||e[1].phone||"Учень" } : null; })(),
           calAgeMin:Number(u.calFetchedAt)>0?Math.max(1,Math.round((Date.now()-Number(u.calFetchedAt))/60000)):null,
           experience:p.experience||u.experience||null,
           createdAt:p.createdAt||u.createdAt||null,
@@ -1061,27 +1063,34 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
   }, []);
 
   // Майбутні уроки учня скасовуємо; те, що вже почалось чи пройшло, не чіпаємо. Слоти звільняє сервер (onBookingChanged)
-  const guestOf = id => { const d = String(students.find(x=>x.id===id)?.phone||"").replace(/\D/g,""); return d ? `guest_${d}` : id; };
-  const cancelFuture = id => (bookings||[])
-    .filter(b => (b.userId === id || b.userId === guestOf(id)) && b.status !== "cancelled" && b.date && new Date(`${b.date}T${b.time || "23:59"}:00`) > new Date())
+  const guestOf = id => { const d = String(students.find(x=>x.id===id)?.phone||"").replace(/\D/g,""); const k = `guest_${d}`;
+    // Уроки гостя чіпаємо, лише якщо в нього немає власної картки; без повного номера гостя не шукаємо
+    return d.length >= 9 && !students.some(x => x.id === k) ? k : id; };
+  const futureOf = id => (bookings||[])
+    .filter(b => (b.userId === id || b.userId === guestOf(id)) && b.status !== "cancelled" && b.date && new Date(`${b.date}T${b.time || "23:59"}:00`) > new Date());
+  const cancelFuture = id => futureOf(id)
     .forEach(b => [...new Set([b._fbKey, b.id].filter(Boolean))].forEach(k => update(ref(db, `bookings/${b.userId}/${k}`),
       { status:"cancelled", cancelledAt:Date.now(), cancelledBy:"admin" }).catch(dbFail("students:cancelFuture"))));
+
+  // Прибрати учня з усіх черг разом із запрошеннями
+  const leaveQueues = id => get(ref(db,"queue")).then(snap => {
+    const upd = { [`userQueue/${id}`]: null, [`users/${id}/queueOffers`]: null };
+    Object.entries(snap.val() || {}).forEach(([slotKey, sq]) => { if (sq?.entries?.[id]) upd[`queue/${slotKey}/entries/${id}`] = null; });
+    return update(ref(db), upd);
+  }).catch(dbFail("students:leaveQueues"));
 
   const block = id => {
     const s=students.find(x=>x.id===id); if(!s) return;
     const next=!s.blocked;
+    const cnt = next ? futureOf(id).length : 0;
+    if (next && !window.confirm(`Заблокувати «${s.name}»? ${cnt ? `Майбутні уроки (${cnt}) буде скасовано, і розблокування їх не поверне.` : "Учень не зможе записуватись."}`)) return;
     setStudents(ss=>ss.map(x=>x.id===id?{...x,blocked:next}:x));
     update(ref(db,`users/${id}`),{blocked:next}).catch(dbFail("students:854"));
     if (next) {
       // Блокування — скасовуємо всі майбутні незавершені записи учня і
       // прибираємо його з активних черг, щоб він не отримав слот в обхід.
       cancelFuture(id);
-      get(ref(db,"queue")).then(snap=>{
-        const q = snap.val() || {};
-        Object.entries(q).forEach(([slotKey, sq]) => {
-          if (sq?.entries?.[id]) remove(ref(db,`queue/${slotKey}/entries/${id}`)).catch(dbFail("students:879"));
-        });
-      }).catch(dbFail("students:884"));
+      leaveQueues(id);
     }
   };
   const updateStudent = (id,patch) => {
@@ -1091,10 +1100,18 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     const upd = Object.fromEntries(Object.entries(patch).map(([k,v]) => [reg && ["name","phone","email","type"].includes(k) ? `profile/${k === "type" ? "studentType" : k}` : k, v]));
     update(ref(db,`users/${id}`),upd).catch(dbFail("students:886"));
   };
-  const deleteStudent = id => {
+  const deleteStudent = async id => {
+    const had = futureOf(id).length > 0;
     cancelFuture(id);
     setStudents(ss=>ss.filter(x=>x.id!==id));
-    remove(ref(db,`users/${id}`)).catch(dbFail("students:890"));
+    await leaveQueues(id);
+    update(ref(db), { [`chatMeta/${id}`]: null }).catch(dbFail("students:chatMeta"));
+    const fail = dbFail("students:delete");
+    if (!had) { remove(ref(db,`users/${id}`)).catch(fail); return; }
+    // Сервер ще шле учню «урок скасовано» — адреси пушів лишаємо на пів хвилини, решту картки стираємо одразу
+    const cur = (await get(ref(db,`users/${id}`)).catch(() => null))?.val() || {};
+    await update(ref(db,`users/${id}`), Object.fromEntries(Object.keys(cur).filter(k => k !== "fcmTokens").map(k => [k, null]))).catch(fail);
+    setTimeout(() => remove(ref(db,`users/${id}`)).catch(fail), 30000);
   };
   const removeBadge = (id, badgeId) => {
     remove(ref(db,`users/${id}/badges/${badgeId}`)).catch(dbFail("students:893"));
@@ -1127,9 +1144,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
       const cur = map[b.userId] || { lastKey: "", lessons: 0, schoolHours: 0 };
       cur.lessons += 1;
       // Проведені години автошколи — як у кабінеті учня (getConfirmedSchoolHours)
-      const h = b.durationHours || (b.durMin ? b.durMin / 60 : 1);
-      if ((b.serviceType || b.type) === "school" && (b.status === "confirmed" || b.status === "completed") && b.date
-        && new Date(`${b.date}T${b.time || "00:00"}:00`).getTime() + h * 3600000 < new Date().getTime()) cur.schoolHours += h;
+      if ((b.serviceType || b.type) === "school" && lessonDone(b)) cur.schoolHours += b.durationHours || (b.durMin ? b.durMin / 60 : 1);
       const key = `${b.date || ""} ${b.time || ""}`;
       if (key > cur.lastKey) cur.lastKey = key;
       map[b.userId] = cur;
@@ -1137,10 +1152,14 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
     return map;
   }, [bookings]);
 
-  const q    = search.toLowerCase();
-  const withHours = students.map(s => ({ ...s, hours: studentStats[s.id]?.schoolHours || 0 }));
+  const q    = search.trim().toLowerCase();
+  // «067 123 45 67» і «+38 (067)…» — шукаємо за самими цифрами
+  const qDigits = /^[\d\s()+-]+$/.test(q) ? q.replace(/\D/g,"") : "";
+  // Записи, зроблені до реєстрації (guest_<телефон>), — теж години учня, як і в «Історії»
+  const guestKey = s => { const d = String(s.phone || "").replace(/\D/g, ""), k = `guest_${d}`; return d.length >= 9 && k !== s.id ? k : null; };
+  const withHours = students.map(s => ({ ...s, hours: (studentStats[s.id]?.schoolHours || 0) + (studentStats[guestKey(s)]?.schoolHours || 0) }));
   const list = withHours
-    .filter(s=>(!q||(s.name||"").toLowerCase().includes(q)||(s.phone||"").includes(q))&&(filterType==="all"||s.type===filterType))
+    .filter(s=>(!q||(s.name||"").toLowerCase().includes(q)||(s.phone||"").includes(q)||(qDigits && String(s.phone||"").replace(/\D/g,"").includes(qDigits)))&&(filterType==="all"||s.type===filterType))
     .sort((a,b)=>{
       if (sortMode === "lastBooking") {
         const ka = studentStats[a.id]?.lastKey || "";
@@ -1251,7 +1270,8 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
       {liveDetail && createPortal(
         <StudentDetailSheet
           s={liveDetail}
-          onClose={()=>setDetailStudent(null)}
+          onClose={()=>{setDetailStudent(null);setAutoOpenHistory(false);}}
+          students={students}
           onUpdate={updateStudent}
           onDelete={deleteStudent}
           onBlock={block}

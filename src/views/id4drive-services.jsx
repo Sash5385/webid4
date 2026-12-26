@@ -27,6 +27,10 @@ const makeCategories = ({TEXT, PURPLE, BLUE, TEAL}) => ({
   "cat-new": { name:"Новачок",  color:TEAL   },
 });
 
+// Запланована ціна вже діє — далі вона і є звичайною ціною послуги
+const settlePrice = (svc) => svc?.nextPrice != null && svc.nextPriceFrom && svc.nextPriceFrom <= new Date().toLocaleDateString("sv")
+  ? { ...svc, price: svc.nextPrice, nextPrice: null, nextPriceFrom: null } : svc;
+
 const INIT_SERVICES = [
   { id:"sv1", name:"Автошкола 1 год", type:"school",  duration:60,  price:700,  colorId:"green",  active:true,  archived:false, description:"", accessCats:["cat-all"], lessons:0, income:0, instructions:"" },
   { id:"sv2", name:"Автошкола 2 год", type:"school",  duration:120, price:1400, colorId:"green",  active:true,  archived:false, description:"", accessCats:["cat-all"], lessons:0, income:0, instructions:"" },
@@ -83,13 +87,13 @@ function ServiceFormModal({ svc, onSave, onClose }) {
   const PALETTE = makePalette(theme);
   const { glow, shade } = useFX();
   const isNew = !svc;
-  const [form, setForm] = useState(svc || {
+  const [form, setForm] = useState(settlePrice(svc) || {
     id:`sv-${Date.now()}`,name:"",type:"school",duration:60,price:0,
     colorId:"green",active:true,archived:false,description:"",instructions:"",
     accessCats:["cat-all"],lessons:0,income:0,
   });
   const upd = (k,v) => setForm(f=>({...f,[k]:v}));
-  const valid = form.name.trim() && form.accessCats.length > 0;
+  const valid = form.name.trim() && form.accessCats.length > 0 && form.duration > 0;
   const accentColor = PALETTE.find(p=>p.id===form.colorId)?.color || theme.GREEN;
 
   return (
@@ -109,7 +113,7 @@ function ServiceFormModal({ svc, onSave, onClose }) {
         <div style={{fontSize:10,color:"rgba(255,255,255,0.55)",letterSpacing:1.5,textTransform:"uppercase",marginBottom:8}}>ПОПЕРЕДНІЙ ПЕРЕГЛЯД СЛОТУ</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
           <SlotPreview svc={form} height={72}/>
-          <SlotPreview svc={{...form,duration:form.duration*2}} height={72}/>
+          <SlotPreview svc={{...form,duration:form.duration*2,price:form.price*2}} height={72}/>
         </div>
         <div style={{fontSize:10,color:"rgba(255,255,255,0.55)",marginTop:4,textAlign:"center"}}>1 слот · 2 слоти (подвійний)</div>
       </div>
@@ -161,6 +165,7 @@ function ServiceFormModal({ svc, onSave, onClose }) {
         </div>
       </div>
 
+        {!(form.price > 0) && <div style={{fontSize:12,color:GOLD,fontWeight:700,margin:"-6px 0 14px"}}>Ціна 0 ₴ — учні записуватимуться безкоштовно</div>}
       {/* scheduled price change */}
       <div style={{marginBottom:14}}>
         <div style={{fontSize:10,color:"rgba(255,255,255,0.55)",letterSpacing:1,marginBottom:6}}>ЗАПЛАНОВАНА ЗМІНА ЦІНИ (опційно)</div>
@@ -270,7 +275,7 @@ function ServiceCard({ svc, isDragging, onEdit, onToggle, onDelete, dragHandlePr
 
       {/* ROW 2: metrics */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",borderTop:`1px solid ${BORDER}`,borderBottom:`1px solid ${BORDER}`}}>
-        {[{val:fmtDur(svc.duration),label:"Тривалість",c:BLUE},{val:`${svc.price} ₴`,label:"Ціна",c:GOLD},{val:svc.lessons,label:"Уроків",c:TEXT},{val:`${(svc.income/1000).toFixed(0)}к ₴`,label:"Дохід",c:GREEN}]
+        {[{val:fmtDur(svc.duration),label:"Тривалість",c:BLUE},{val:`${settlePrice(svc).price} ₴`,label:"Ціна",c:GOLD},{val:svc.lessons,label:"Уроків",c:TEXT},{val:`${(svc.income/1000).toFixed(0)}к ₴`,label:"Дохід",c:GREEN}]
           .map((m,i,arr)=>(
           <div key={m.label} style={{padding:"10px 0",textAlign:"center",borderRight:i<arr.length-1?`1px solid ${BORDER}`:"none"}}>
             <div style={{fontSize:13,fontWeight:800,color:m.c}}>{m.val}</div>
@@ -348,7 +353,7 @@ function ServiceRow({ svc, onEdit, onToggle, onDelete, dragHandleProps, isDraggi
             </div>
           </div>
         </div>
-        <div style={{fontSize:15,fontWeight:800,color:"#fff",textShadow:`0 1px 3px ${shade(0.5)}`,flexShrink:0,whiteSpace:"nowrap"}}>{svc.price} ₴</div>
+        <div style={{fontSize:15,fontWeight:800,color:"#fff",textShadow:`0 1px 3px ${shade(0.5)}`,flexShrink:0,whiteSpace:"nowrap"}}>{settlePrice(svc).price} ₴</div>
       </div>
 
       <div style={{position:"relative",zIndex:2,display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:6}}>
@@ -408,7 +413,7 @@ export default function ServicesView() {
 @keyframes fade-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 .fade-in{animation:fade-in .2s ease both}
 `;
-  const [services,     setServices]     = useState(INIT_SERVICES);
+  const [services,     setServices]     = useState([]);
   const [loaded,       setLoaded]       = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [editSvc,      setEditSvc]      = useState(null);
@@ -417,13 +422,20 @@ export default function ServicesView() {
   const dirtyRef = useRef(false); // true щойно юзер щось поміняв — щоб пізній get() не затер це старими даними
 
   useEffect(() => {
-    get(ref(db,'admin_data/services')).then(snap=>{const d=snap.val();if(!dirtyRef.current && Array.isArray(d))setServices(d);setLoaded(true);}).catch(()=>setLoaded(true));
+    get(ref(db, 'admin_data/services')).then(snap => {
+      const d = snap.val();
+      // false — інструктор сам видалив усі послуги; порожня база (null) — новий застосунок, тоді пропонуємо зразок
+      if (d === false) setServices([]);
+      else if (d) setServices((Array.isArray(d) ? d : Object.values(d)).filter(Boolean));
+      else { dirtyRef.current = true; setServices(INIT_SERVICES); }
+      setLoaded(true);
+    }).catch(dbFail("services:load")); // без відповіді бази список не показуємо й не пишемо — інакше зразкові ціни затерли б справжні
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !dirtyRef.current) return; // пишемо лише після правки
     clearTimeout(saveTimer.current);
-    saveTimer.current=setTimeout(()=>set(ref(db,'admin_data/services'),services).catch(dbFail("services:425")),800);
+    saveTimer.current=setTimeout(()=>set(ref(db,'admin_data/services'),services.length?services:false).catch(dbFail("services:425")),800);
   }, [services, loaded]);
 
   const active   = services.filter(s=>!s.archived);
@@ -456,7 +468,8 @@ export default function ServicesView() {
           ))}
         </div>
 
-        {shown.length===0 && (
+        {!loaded && <div data-testid="svc-loading" style={{textAlign:"center",padding:"40px 20px",color:FAINT,fontSize:14,fontWeight:700}}>Завантаження…</div>}
+        {loaded && shown.length===0 && (
           <div style={{textAlign:"center",padding:"40px 20px",color:FAINT}}>
             <div style={{fontSize:32,marginBottom:10}}>📋</div>
             <div style={{fontSize:14,fontWeight:700}}>Немає послуг</div>
@@ -471,7 +484,7 @@ export default function ServicesView() {
           }}>📦 Архів ({archived.length})</button>
         )}
 
-        <Btn variant="primary" onClick={()=>setEditSvc(false)} style={{width:"100%"}}>
+        <Btn variant="primary" disabled={!loaded} onClick={()=>loaded&&setEditSvc(false)} style={{width:"100%"}}>
           {Ic.plus(28)} Додати нову послугу
         </Btn>
       </div>

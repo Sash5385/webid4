@@ -102,6 +102,86 @@ const scenarios = {
     check(await L.readAs(L.ADMIN_UID, 'chatMeta') === 200, 'адмін читає лічильники чатів')
     await noErrors(errs, p); await p.close()
   },
+  async 'учні: двійник, блокування з підтвердженням, видалення прибирає чергу і чат'(browser) {
+    await L.seed(); const errs = [], d = L.dayPlus(3)
+    // Гість із власною карткою і уроком; «Олена» — зайва картка з тим самим номером
+    await L.put('users/guest_380501112233', { name: 'Гість Олена', phone: '+380501112233', type: 'private' })
+    await L.put('bookings/guest_380501112233/g1', { id: 'g1', userId: 'guest_380501112233', date: d, time: '12:00', startMin: 720, durMin: 60, status: 'confirmed', studentName: 'Гість Олена' })
+    await L.put('users/dbl', { name: 'Зайва Олена', phone: '+380501112233', type: 'private' })
+    await L.put('users/empty1', { firstLoginAt: 1 })
+    await L.seedBooking(d, '10:00', 'b1')
+    await L.put(`queue/${d}_15:00/entries/${L.STUDENT}`, { uid: L.STUDENT, addedAt: 1 }); await L.put(`chatMeta/${L.STUDENT}`, { unreadForAdmin: 2 })
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'students')); await p.reload(); await p.waitForTimeout(2500)
+    check(await p.getByText('Учень', { exact: true }).count() <= 1, 'порожній вузол не показано як учня')
+    const find = async q => { await p.getByPlaceholder(/телефон…/).fill(q); await p.waitForTimeout(400) }
+    await find('+38 (050) 111-22-33'); check(await p.getByText('Зайва Олена').count() > 0, 'пошук за номером із дужками й пробілами')
+    await L.put(`users/${L.STUDENT}/profile/phone`, '0671112233'); await L.put('users/late', { name: 'Пізня картка', phone: '+380671112233', type: 'private' })
+    await find('Петро'); await p.getByText('Петро Учень').first().click(); await p.waitForTimeout(900)
+    check(/Пізня картка/.test(await p.getByTestId('merge-row').innerText()), 'картку з тим самим номером пропонуємо обʼєднати')
+    await p.getByTestId('merge-no').click(); await p.waitForTimeout(800)
+    check(await p.getByTestId('merge-row').count() === 0 && (await L.read(`users/${L.STUDENT}/mergeDismissed/late`)) === true, '«Ні» запамʼятовується')
+    await p.reload(); await p.waitForTimeout(2500); await find('+38 (050) 111-22-33')
+    let asked = ''; let answer = false
+    p.on('dialog', x => { asked = x.message(); answer ? x.accept() : x.dismiss() })
+    await p.getByText('Зайва Олена').first().click(); await p.waitForTimeout(900)
+    await p.getByText('Видалити учня').click(); await p.waitForTimeout(300)
+    await p.getByRole('button', { name: 'Так, видалити' }).click(); await p.waitForTimeout(2000)
+    check(!(await L.read('users/dbl')) && (await L.read('bookings/guest_380501112233/g1/status')) === 'confirmed', 'двійника видалено, урок гостя цілий')
+    await find('Петро'); await p.getByText('Петро Учень').first().click(); await p.waitForTimeout(900)
+    await p.getByText('Заблок.').click(); await p.waitForTimeout(700)
+    check(/уроки \(1\)/.test(asked) && !(await L.read(`users/${L.STUDENT}/blocked`)) && (await L.read(`bookings/${L.STUDENT}/b1/status`)) === 'confirmed', `блокування питає: ${asked}`)
+    await p.getByText('Видалити учня').click(); await p.waitForTimeout(300)
+    await p.getByRole('button', { name: 'Так, видалити' }).click(); await p.waitForTimeout(2500)
+    check((await L.read(`bookings/${L.STUDENT}/b1/status`)) === 'cancelled', 'майбутній урок скасовано')
+    check(!(await L.read(`queue/${d}_15:00/entries/${L.STUDENT}`)) && !(await L.read(`chatMeta/${L.STUDENT}`)), 'із черги й лічильника чатів прибрано')
+    check(!(await L.read(`users/${L.STUDENT}/profile`)), 'картку стерто')
+    await noErrors(errs, p); await p.close()
+  },
+
+  async 'послуги: видалені всі не повертаються, ціна 0 з попередженням'(browser) {
+    await L.seed(); const errs = []
+    await L.put('admin_data/services', [{ id: 's1', name: 'Тестова послуга', price: 700, duration: 60, color: '#4ade80', active: true, order: 0 }])
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'services')); await p.reload()
+    await p.getByText('Тестова послуга').first().waitFor({ timeout: 8000 }); await p.waitForTimeout(1500)
+    check((await L.read('admin_data/services')).length === 1, 'перегляд нічого не перезаписує')
+    await L.put('admin_data/services', false); await p.reload(); await p.waitForTimeout(3000)
+    check(await p.getByTestId('svc-loading').count() === 0 && (await L.read('admin_data/services')) === false, 'порожній список лишається порожнім, зразки не підставляються')
+    await noErrors(errs, p); await p.close()
+  },
+
+  async 'тап по пушу у відкритому застосунку веде до уроку, учня, чату'(browser) {
+    await L.seed(); const errs = [], d = L.dayPlus(2); await L.seedBooking(d, '10:00')
+    await L.put(`chatMeta/${L.STUDENT}`, { unreadForAdmin: 2 }); await L.put(`chats/${L.STUDENT}/m1`, { from: 'student', text: 'Привіт з чату', time: '10:00', ts: 1 })
+    const p = await newPage(browser, errs); await login(p)
+    const tap = async q => { await p.evaluate(u => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'push-nav', url: u } })), q); await p.waitForTimeout(2500) }
+    await tap(`https://admin/?chat=${L.STUDENT}`)
+    check(await p.getByText('Привіт з чату').count() > 0 && (await L.read(`chatMeta/${L.STUDENT}/unreadForAdmin`)) === 0, 'чат відкрито, прочитано')
+    await L.put(`chatMeta/${L.STUDENT}/unreadForAdmin`, 1); await p.waitForTimeout(1200)
+    check((await L.read(`chatMeta/${L.STUDENT}/unreadForAdmin`)) === 0, 'нове повідомлення у відкритому чаті одразу прочитане')
+    await tap(`https://admin/?uid=${L.STUDENT}`)
+    check(await p.getByText('Редагувати').count() > 0, 'картку учня відкрито')
+    await tap(`https://admin/?date=${d}&time=10:00`)
+    check(await p.getByTestId(`col-${d}`).count() > 0, 'розклад на потрібній даті')
+    await noErrors(errs, p); await p.close()
+  },
+
+  async 'черга: на зайнятий час не запрошуємо, прострочене — ще раз, прибрати — разом із запрошенням'(browser) {
+    await L.seed(); const errs = [], d = L.dayPlus(3), k1 = `${d}_10:00`, k2 = `${d}_12:00`
+    await L.put('users/stu-2', { profile: { name: 'Інша Учениця', phone: '+380670000002', studentType: 'private' } })
+    await L.put('bookings/stu-2/x1', { id: 'x1', userId: 'stu-2', date: d, time: '10:00', startMin: 600, durMin: 60, status: 'confirmed', studentName: 'Інша Учениця' })
+    await L.put(`queue/${k1}/entries/${L.STUDENT}`, { uid: L.STUDENT, name: 'Петро Учень', addedAt: 1, status: 'waiting' })
+    await L.put(`queue/${k2}/entries/${L.STUDENT}`, { uid: L.STUDENT, name: 'Петро Учень', addedAt: 1, status: 'offered', offeredAt: Date.now() - 3600000 })
+    await L.put(`users/${L.STUDENT}/queueOffers/${k2}`, { date: d, time: '12:00' })
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'bookings')); await p.reload(); await p.waitForTimeout(2500)
+    // блок черги на вкладці «Записи» відкритий одразу
+    check(await p.getByText('Час ще зайнятий').count() === 1, 'зайнятий час — без «Запросити»')
+    check(await p.getByText('Запросити ще раз').count() === 1, 'прострочене запрошення можна повторити')
+    await noErrors(errs, p); await p.close()
+  },
+
   async 'правила БД діють для адміна'() {
     await L.seed()
     check(await L.readAs(L.ADMIN_UID, 'users') === 200, 'адмін читає список учнів')

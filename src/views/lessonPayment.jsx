@@ -2,7 +2,7 @@ import { RAD } from "../radius.js";
 // Онлайн-оплата уроків (Monobank): стан оплати в картці запису й список скасованих оплачених уроків.
 // Стан пише лише сервер (functions: createLessonInvoice, monobankLessonCallback, processLessonPayments).
 import { useState, useEffect, useContext } from "react";
-import { ref, get, onValue, off, update, runTransaction } from "firebase/database";
+import { ref, get, onValue, update, runTransaction } from "firebase/database";
 import { db, auth } from "../firebase";
 import { dbFail } from "../errorReporter.js";
 import { ThemeContext } from "../theme.js";
@@ -160,7 +160,7 @@ export function PaidCancelledList() {
       out.sort((x, y) => String(y.b.date).localeCompare(String(x.b.date)));
       setRows(out);
     }, dbFail("lessonPayment:paidCancelled"));
-    return () => off(r, "value", h);
+    return h;
   }, []);
   if (!rows.length) return <div style={{ fontSize: 12, color: DIM, marginTop: 10 }}>Скасованих оплачених уроків немає.</div>;
   return (
@@ -254,7 +254,7 @@ export function StudentPackagesList() {
       out.sort((a, b) => (b.p.paidAt || 0) - (a.p.paidAt || 0));
       setRows(out);
     }, dbFail("lessonPayment:packages"));
-    return () => off(r, "value", h);
+    return h;
   }, []);
   useEffect(() => {
     const uids = [...new Set(rows.map(r => r.uid))].filter(u => !(u in names));

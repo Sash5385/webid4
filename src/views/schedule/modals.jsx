@@ -1,4 +1,5 @@
 import { RAD } from "../../radius.js";
+import { plural } from "../../lessonMerge.js";
 // Винесено з id4drive-admin-v5.jsx без змін логіки.
 import { useState, useRef, useEffect, useMemo, useContext } from "react";
 import PhoneField from "../../PhoneField.jsx";
@@ -897,7 +898,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
           )}
           {/* Action buttons */}
           <div style={{padding:"10px 10px 0",display:"flex",gap:8}}>
-            <button onClick={() => onAction("call", booking)} style={{
+            <button disabled={!String(booking.phone || "").replace(/\D/g, "")} onClick={() => onAction("call", booking)} style={{ ...(!String(booking.phone || "").replace(/\D/g, "") && { opacity:0.4 }),
               flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:7,
               padding:"11px",borderRadius:RAD.md,border:"none",cursor:"pointer",fontFamily:"inherit",
               background:`${GREEN}1f`,color:GREEN,fontSize:13,fontWeight:800,
@@ -1001,7 +1002,7 @@ function BookingModal({ booking, onClose, onAction, settings, bookings, onViewSt
               {[
                 { label:"Дата",  val:`${day.num} ${day.month}`, sub:day.label },
                 { label:"Час",   val:`${fmtTime(booking.startMin)}`, sub:`–${fmtTime(booking.startMin+durMinDisplay)}` },
-                { label:"Ціна",  val:`${price}₴`, sub: mergeInfo ? `${mergeInfo.count} записи, ${durMinDisplay}хв` : booking.surcharge && discountAmtDisplay ? `+${booking.surcharge}₴ / −${discountAmtDisplay}₴` : booking.surcharge ? `+${booking.surcharge}₴` : discountAmtDisplay ? `−${discountAmtDisplay}₴ знижка` : (svc ? `${svc.duration}хв` : "—"), gold: !!booking.surcharge && !mergeInfo },
+                { label:"Ціна",  val:`${price}₴`, sub: mergeInfo ? `${mergeInfo.count} ${plural(mergeInfo.count, "запис", "записи", "записів")}, ${durMinDisplay}хв` : booking.surcharge && discountAmtDisplay ? `+${booking.surcharge}₴ / −${discountAmtDisplay}₴` : booking.surcharge ? `+${booking.surcharge}₴` : discountAmtDisplay ? `−${discountAmtDisplay}₴ знижка` : (svc ? `${svc.duration}хв` : "—"), gold: !!booking.surcharge && !mergeInfo },
               ].map(({ label, val, sub, gold }, i) => (
                 <div key={i} style={{
                   padding:"4px 6px",

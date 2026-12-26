@@ -52,7 +52,7 @@ const TRIGGERS = [
   { id:"manual",         label:"Ручна відправка" },
 ];
 
-const VARS = ["{ім'я}","{дата}","{час}","{послуга}","{ціна}","{ТСЦ}","{інструктор}"];
+const VARS = ["{ім'я}","{дата}","{час}","{послуга}","{ціна}","{інструктор}"];
 
 const INIT_TEMPLATES = [
   { id:"t1", catId:"reminder", title:"Нагадування за 24 год", channel:"chat", trigger:"auto_reminder", reminderHours:24, active:true,
@@ -79,15 +79,15 @@ const STD_INFO = {
   t3: { emoji:"✅", title:"Підтвердження запису",  hint:"Коли ви підтвердили запис учня",  color:GREEN  },
   t4: { emoji:"❌", title:"Скасування запису",      hint:"Коли запис скасовано",            color:RED    },
   t5: { emoji:"👋", title:"Вітання нового учня",    hint:"Після реєстрації учня в застосунку", color:TEAL },
-  t6: { emoji:"⏳", title:"Вільний слот із черги",  hint:"Коли слот звільнився і хтось чекає в черзі", color:PURPLE },
+  t6: { emoji:"⏳", title:"Звільнився час",  hint:"Коли звільняється час — усім учням", color:PURPLE },
   t7: { emoji:"⭐", title:"Прохання про відгук",    hint:"Надсилаєте вручну після уроку",   color:BLUE   },
 };
 const VAR_LABELS = [
   { v:"{ім'я}", label:"Ім'я учня" }, { v:"{дата}", label:"Дата" }, { v:"{час}", label:"Час" },
-  { v:"{послуга}", label:"Послуга" }, { v:"{ціна}", label:"Ціна" }, { v:"{ТСЦ}", label:"ТСЦ" }, { v:"{інструктор}", label:"Інструктор" },
+  { v:"{послуга}", label:"Послуга" }, { v:"{ціна}", label:"Ціна" }, { v:"{інструктор}", label:"Інструктор" },
 ];
 // приклад для попереднього перегляду
-const SAMPLE_VARS = { "ім'я":"Олексій", "дата":"5 жовтня, пн", "час":"14:00", "послуга":"Автошкола", "ціна":"900", "ТСЦ":"ТСЦ №1234", "інструктор":"Ваш інструктор" };
+const SAMPLE_VARS = { "ім'я":"Олексій", "дата":"5 жовтня, пн", "час":"14:00", "послуга":"Автошкола", "ціна":"900", "ТСЦ":"ТСЦ", "інструктор":"Ваш інструктор" };
 
 // Hardcoded list removed — students are loaded from Firebase in SendModal
 
@@ -118,8 +118,7 @@ async function nextBookingVars(uid, wantPast = false) {
     let next = null, past = null; // past — останній проведений (для прохання про відгук або коли майбутніх немає)
     for (const b of list) {
       if (!b || b.status === "cancelled" || b.cancelledBy || !b.date || !b.time) continue;
-      const [h,m] = b.time.split(":").map(Number);
-      const ms = new Date(`${b.date}T00:00:00`).getTime() + (h*60+m)*60000;
+      const ms = new Date(`${b.date}T${b.time}:00`).getTime();
       if (ms <= now) { if (!past || ms > past.ms) past = { ...b, ms }; continue; }
       if (!next || ms < next.ms) next = { ...b, ms };
     }
@@ -130,7 +129,7 @@ async function nextBookingVars(uid, wantPast = false) {
       "час": next.time,
     };
     if (next.serviceName || next.service) vars["послуга"] = next.serviceName || next.service;
-    if (next.price != null) vars["ціна"] = String(next.price);
+    if ((next.manualPrice ?? next.price) != null) vars["ціна"] = String(next.manualPrice ?? next.price);
     return vars;
   } catch { return {}; }
 }

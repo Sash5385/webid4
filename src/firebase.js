@@ -91,6 +91,12 @@ export async function registerAdminFCM() {
   }
 }
 
+// Реєстрація воркера пушів (firebase-messaging-sw.js); якщо її ще нема — основний воркер
+export async function getPushSwReg() {
+  const regs = await navigator.serviceWorker.getRegistrations();
+  return regs.find(r => (r.active?.scriptURL || "").includes("firebase-messaging-sw")) || navigator.serviceWorker.ready;
+}
+
 export function onAdminForegroundMessage(callback) {
   try {
     const messaging = getMessaging(app);

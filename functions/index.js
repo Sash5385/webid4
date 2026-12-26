@@ -325,7 +325,7 @@ async function autoBookFromQueue(next, date, time, slotKey, freedDurationHours =
     serviceType: baseService.type,
     serviceId: baseService.id,
     serviceName: `${svcName} ${durationHours * 60} хвилин`.trim(),
-    price: price || undefined,
+    price: price ?? undefined,
     manualPrice: manualPrice ?? undefined,
     surcharge: surcharge || undefined,
     discountAmt: discountAmt || undefined,
@@ -461,7 +461,7 @@ async function lessonVars(uid, b) {
     const [u, s, d] = await Promise.all([db.ref(`users/${uid}`).get(), db.ref("admin_data/services").get(), db.ref(`timeslots/${b.date}`).get()]);
     const booking = { date: b.date, time: b.time, durationHours: b.durationHours || (b.durMin ? b.durMin / 60 : 1), serviceId: b.serviceId, serviceType: b.serviceType };
     const r = computeExpectedBookingPrice({ booking, user: u.val() || {}, services: s.val(), day: d.val() || {} });
-    if (r.ok && r.expected.price) v["ціна"] = String(r.expected.price);
+    if (r.ok && r.expected.price != null) v["ціна"] = String(r.expected.price);
   } catch { /* без ціни */ }
   return v;
 }
@@ -1016,7 +1016,8 @@ exports.enforceBookingPrice = onValueCreated(
       const patch = buildPricePatch(b, res);
       if (Object.keys(patch).length) {
         console.warn(`enforceBookingPrice: corrected uid=${uid} booking=${bookingId} client=${b.price} patch=${JSON.stringify(patch)}`);
-        await ref.update({ ...patch, priceClientSent: b.price != null ? b.price : "none", priceCorrectedAt: Date.now() });
+        // Безкоштовний урок застосунок учня надсилає без ціни — це не підміна, попередження не потрібне
+        await ref.update({ ...patch, ...(b.price == null && patch.price === 0 ? {} : { priceClientSent: b.price != null ? b.price : "none", priceCorrectedAt: Date.now() }) });
       }
       // Тривалість із запрошення черги (звільнився довший урок) — законна
       if (res.flags.includes("duration-mismatch")) {
@@ -1099,8 +1100,7 @@ function normEmail(e) {
 // себе через посилання ("🔗 Запросити" в картці учня) або просто
 // самостійно зареєструвався — зіставляємо з такою заглушкою по черзі:
 // invite-токен → телефон → email → ПІБ (лише коли збіг однозначний,
-// рівно 1 кандидат — інакше нічого не зливаємо, щоб не зачепити чужий
-// запис навмання). Далі зливаємо операційні поля (знижку/фікс.ціну/
+// за телефоном і поштою карток може бути кілька, за ПІБ — рівно 1 кандидат). Далі зливаємо операційні поля (знижку/фікс.ціну/
 // нотатки/години/VIP/медалі) в щойно зареєстрований акаунт і переносимо
 // bookings/{oldKey}/* -> bookings/{uid}/* — інакше урок, записаний
 // адміном ДО реєстрації учня, лишався б невидимим у кабінеті клієнта.
@@ -1121,37 +1121,37 @@ async function mergeInvitedStudentRecord(uid, profile) {
     const token = profile?.inviteToken;
     if (token) {
       const invite = (await db.ref(`invites/${token}`).get()).val();
-      if (invite?.studentKey) oldKey = invite.studentKey;
+      // Картку могли вже видалити чи приєднати — тоді шукаємо як без запрошення
+      const card = invite?.studentKey ? (await db.ref(`users/${invite.studentKey}`).get()).val() : null;
+      if (card && !card.profile) oldKey = invite.studentKey;
     }
 
     if (!oldKey) {
       const usersVal = (await db.ref("users").get()).val() || {};
       const placeholders = Object.entries(usersVal).filter(([key, u]) => key !== uid && !u.profile);
 
-      const findUniqueMatch = (predicate) => {
-        const matches = placeholders.filter(([, u]) => predicate(u));
-        return matches.length === 1 ? matches[0][0] : null;
-      };
+      const find = (predicate) => placeholders.filter(([, u]) => u && predicate(u)).map(([key]) => key);
+      const phone = normPhone(profile?.phone), email = normEmail(profile?.email), name = normName(profile?.name);
 
-      // Кандидат за анкетою (телефон → пошта → ім'я)
-      let cand = null, by = null;
-      const phone = normPhone(profile?.phone);
-      if (phone) { cand = findUniqueMatch((u) => normPhone(u.phone) === phone); by = "phone"; }
-      const email = normEmail(profile?.email);
-      if (!cand && email) { cand = findUniqueMatch((u) => normEmail(u.email) === email); by = "email"; }
-      const name = normName(profile?.name);
-      if (!cand && name) { cand = findUniqueMatch((u) => normName(u.name) === name); by = "name"; }
+      // Кандидати за анкетою (телефон → пошта → ім'я). Карток з одним номером чи поштою може бути кілька — це та сама людина.
+      // За ім'ям — лише однозначний збіг
+      let keys = [], by = null;
+      if (phone) { keys = find((u) => normPhone(u.phone) === phone); by = "phone"; }
+      if (!keys.length && email) { keys = find((u) => normEmail(u.email) === email); by = "email"; }
+      if (!keys.length && name) { keys = find((u) => normName(u.name) === name); by = "name"; if (keys.length > 1) keys = []; }
 
-      if (cand) {
+      if (keys.length) {
         // Зливаємо автоматично лише за підтвердженим номером/поштою. Інакше хто завгодно, вписавши
         // чужий телефон чи ім'я, забрав би чужі записи, знижку й нотатки інструктора.
         const v = await verifiedIdentity(uid);
         const trusted = (by === "phone" && v.phone === phone) || (by === "email" && v.email === email);
-        if (trusted) oldKey = cand;
-        else {
-          await db.ref(`users/${uid}/mergeCandidate`).set({ key: cand, by, at: Date.now() }).catch(() => {});
-          console.log(`mergeInvitedStudentRecord: ${uid} схожий на ${cand} (${by}, не підтверджено) — чекає на адміна`);
-          return { candidate: cand, by };
+        if (trusted) {
+          for (const key of keys.slice(1)) await mergeStubInto(uid, key);
+          oldKey = keys[0];
+        } else {
+          await db.ref(`users/${uid}/mergeCandidate`).set({ key: keys[0], by, at: Date.now() }).catch(() => {});
+          console.log(`mergeInvitedStudentRecord: ${uid} схожий на ${keys[0]} (${by}, не підтверджено) — чекає на адміна`);
+          return { candidate: keys[0], by };
         }
       }
     }
@@ -1171,12 +1171,23 @@ async function mergeStubInto(uid, oldKey) {
   // ніколи не чіпаємо чужий реальний зареєстрований акаунт.
   if (!old || old.profile) return false;
 
+  const cur = (await db.ref(`users/${uid}`).get()).val() || {};
   const patch = {};
-  [
-    "discount", "customPrice", "notes", "hours", "hoursOffset",
-    "isVip", "noIntervalLimit", "blocked", "badges",
-    "maneuverCounts", "maneuverSuccessCounts", "createdAt", "slotColor", "payRequired", "payRequiredAt",
-  ].forEach((f) => { if (old[f] !== undefined) patch[`users/${uid}/${f}`] = old[f]; });
+  const put = (f, v) => { if (v !== undefined && v !== null) patch[`users/${uid}/${f}`] = v; };
+  // Те, що інструктор уже заповнив у картці учня, порожнім чи іншим значенням із заглушки не затираємо
+  ["discount", "customPrice", "hours", "hoursOffset", "slotColor"].forEach((f) => { if (!cur[f]) put(f, old[f]); });
+  ["isVip", "noIntervalLimit", "blocked"].forEach((f) => { if (cur[f] !== undefined || old[f] !== undefined) put(f, !!(cur[f] || old[f])); });
+  if (!cur.payRequired) { put("payRequired", old.payRequired); put("payRequiredAt", old.payRequiredAt); }
+  put("notes", [...new Set([cur.notes, old.notes].map((x) => String(x || "").trim()).filter(Boolean))].join("\n") || undefined);
+  put("createdAt", Math.min(...[cur.createdAt, old.createdAt].map(Number).filter((x) => x > 0)) || undefined);
+  if (patch[`users/${uid}/createdAt`] === Infinity) delete patch[`users/${uid}/createdAt`];
+  if (old.badges) put("badges", { ...old.badges, ...(cur.badges || {}) });
+  ["maneuverCounts", "maneuverSuccessCounts"].forEach((f) => {
+    if (!old[f]) return;
+    const sum = { ...(cur[f] || {}) };
+    Object.entries(old[f]).forEach(([k, v]) => { sum[k] = (Number(sum[k]) || 0) + (Number(v) || 0); });
+    put(f, sum);
+  });
   patch[`users/${oldKey}`] = null;
   patch[`users/${uid}/profile/inviteToken`] = null;
   patch[`users/${uid}/mergeCandidate`] = null;

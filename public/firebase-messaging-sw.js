@@ -50,8 +50,9 @@ self.addEventListener('notificationclick', (e) => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       for (const c of list) {
         if (c.url.startsWith('https://admin.id4drive.pro') && 'focus' in c) {
-          c.focus()
-          return c.navigate(fullUrl)
+          // navigate() тут не працює: сторінкою керує інший воркер (sw.js). Перехід робить сам застосунок (App.jsx)
+          c.postMessage({ type: 'push-nav', url: fullUrl })
+          return c.focus()
         }
       }
       if (clients.openWindow) return clients.openWindow(fullUrl)

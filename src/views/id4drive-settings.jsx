@@ -1,7 +1,8 @@
 import { RAD } from "../radius.js";
+import { plural } from "../lessonMerge.js";
 import { useState, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { ref, get, update, remove, onValue, off } from "firebase/database";
+import { ref, get, update, remove, onValue } from "firebase/database";
 import { db, auth } from "../firebase";
 import { LangContext } from "../App";
 import { APP_VERSION } from "../version.js";
@@ -323,9 +324,10 @@ function WeekScheduleEditor({ weekSchedule, updDay, setWeek, step = 5, setStep }
   const [sel, setSel] = useState(0);
   const day = weekSchedule[sel];
   const lS = day.lunchStart ?? 12, lE = day.lunchEnd ?? 13;
-  const fmt = x => `${String(Math.floor(x)).padStart(2,"0")}:${x % 1 >= 0.5 ? "30" : "00"}`;
-  const hrs = d => d.enabled ? Math.max(0, d.end - d.start - (d.lunchEnabled ? Math.max(0, (d.lunchEnd ?? 13) - (d.lunchStart ?? 12)) : 0)) : 0;
-  const total = weekSchedule.reduce((s, d) => s + hrs(d), 0);
+  const fmt = x => { const m = Math.round(x * 60); return `${String(Math.floor(m / 60)).padStart(2,"0")}:${String(m % 60).padStart(2,"0")}`; };
+  const r1 = x => Math.round(x * 10) / 10; // 7.666… → 7.7
+  const hrs = d => d.enabled ? r1(Math.max(0, d.end - d.start - (d.lunchEnabled ? Math.max(0, (d.lunchEnd ?? 13) - (d.lunchStart ?? 12)) : 0))) : 0;
+  const total = r1(weekSchedule.reduce((s, d) => s + hrs(d), 0));
   const pct = x => `${(Math.max(0, Math.min(24, x)) / 24) * 100}%`;
   const slots = day.enabled ? daySlotStarts(day) : [];
   const gaps = [];
@@ -458,7 +460,7 @@ select{color-scheme:${isKava?"light":"dark"}}
 
   const reminders = settings.autoReminders || [
     {enabled:true, hoursBefore:24},
-    {enabled:false,hoursBefore:2},
+    {enabled:true, hoursBefore:2},
     {enabled:false,hoursBefore:1},
   ];
   const updReminder = (idx, patch) => upd("autoReminders", reminders.map((r,i)=>i===idx?{...r,...patch}:r));
@@ -498,7 +500,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       setReviews(list);
     });
-    return () => off(r, "value", handler);
+    return handler;
   }, []);
   // ── журнал помилок (function reportError → system/errorLog) ──
   const [errorLog, setErrorLog] = useState([]);
@@ -508,7 +510,7 @@ select{color-scheme:${isKava?"light":"dark"}}
       const v = snap.val() || {};
       setErrorLog(Object.entries(v).map(([id, e]) => ({ id, ...e, fresh: Date.now() - (e.last || 0) < 86400000 })).sort((a, b) => (b.last || 0) - (a.last || 0)));
     }, () => {});
-    return () => off(r, "value", handler);
+    return handler;
   }, []);
   // Тост замість системного alert() (той блокує екран і виглядає чужорідно)
   const [toast, setToast] = useState(null);
@@ -524,7 +526,7 @@ select{color-scheme:${isKava?"light":"dark"}}
   useEffect(() => {
     const r = ref(db, "system/backup");
     const handler = onValue(r, snap => setBackup(snap.val() || {}), () => setBackup({}));
-    return () => off(r, "value", handler);
+    return handler;
   }, []);
   const backupFetch = async (url, opts = {}) => {
     const token = await auth.currentUser?.getIdToken();
@@ -571,7 +573,7 @@ select{color-scheme:${isKava?"light":"dark"}}
   })();
   const copyErrorsReport = async () => {
     const text = errorLog.slice(0, 20).map((e, i) =>
-      `#${i + 1} [${e.app === "client" ? "учень" : "адмінка"}] ×${e.count || 1} ${e.message}\n  версія: ${e.version || "?"} · сторінка: ${e.url || "?"} · востаннє: ${new Date(e.last).toLocaleString("uk-UA")}\n  браузер: ${e.ua || "?"}${e.stack ? `\n  stack:\n${String(e.stack).split("\n").slice(0, 8).map(l => "    " + l).join("\n")}` : ""}`
+      `#${i + 1} [${e.app === "client" ? "учень" : e.app === "server" ? "сервер" : "адмінка"}] ×${e.count || 1} ${e.message}\n  версія: ${e.version || "?"} · сторінка: ${e.url || "?"} · востаннє: ${new Date(e.last).toLocaleString("uk-UA")}\n  браузер: ${e.ua || "?"}${e.stack ? `\n  stack:\n${String(e.stack).split("\n").slice(0, 8).map(l => "    " + l).join("\n")}` : ""}`
     ).join("\n\n");
     try { await navigator.clipboard.writeText(text); }
     catch {
@@ -996,6 +998,10 @@ select{color-scheme:${isKava?"light":"dark"}}
           ...(m !== "off" && payMode === "off" ? { enabledAt: Date.now() } : {}),
           ...(m === "required" && payMode !== "required" ? { enabledAt: Date.now() } : {}) });
         const n = (v, d) => (typeof v === "number" ? v : d);
+        // Ті самі правила, що на сервері (lessonPayments.normalizeSettings): сповіщення > нагадування > скасування
+        const payH = { notify: n(pay.notifyHours, 24) || 24, remind: n(pay.remindHours, 22), deadline: n(pay.deadlineHours, 20) };
+        if (payH.deadline >= payH.notify) payH.deadline = Math.max(0, payH.notify - 4);
+        if (!(payH.remind < payH.notify && payH.remind > payH.deadline)) payH.remind = (payH.notify + payH.deadline) / 2;
         return (
           <div>
             {showHint && <Info color={GOLD} title="Онлайн-оплата уроків"
@@ -1009,19 +1015,19 @@ select{color-scheme:${isKava?"light":"dark"}}
                 ))}
               </div>
               <div style={{fontSize:10,color:DIM,opacity:0.8,marginTop:6}}>
-                {payMode==="optional" ? "Учень бачить кнопку «Оплатити» за добу до уроку, без нагадувань і автоскасування."
+                {payMode==="optional" ? "Учень бачить кнопку «Оплатити» одразу після запису. Автоскасування немає."
                   : payMode==="required" ? `Неоплачений урок скасовується автоматично.${pay.enabledAt ? ` Для записів з ${new Date(pay.enabledAt).toLocaleString("uk",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}.` : ""}`
                   : "Окремим учням можна зробити оплату обов'язковою в їхній картці (Учні)."}
               </div>
             </div>
             <Row compact label="Сповіщення з оплатою" hint="За скільки годин до уроку">
-              <NumInput compact value={n(pay.notifyHours, 24)} onChange={v=>updPay("notifyHours", v)} min={2} max={72} suffix={` ${t('hr')}`}/>
+              <NumInput compact value={payH.notify} onChange={v=>updPay("notifyHours", v)} min={payH.remind+1} max={72} suffix={` ${t('hr')}`}/>
             </Row>
             <Row compact label="Нагадування" hint="Якщо ще не оплачено">
-              <NumInput compact value={n(pay.remindHours, 22)} onChange={v=>updPay("remindHours", v)} min={1} max={71} suffix={` ${t('hr')}`}/>
+              <NumInput compact value={payH.remind} onChange={v=>updPay("remindHours", v)} min={payH.deadline+1} max={payH.notify-1} suffix={` ${t('hr')}`}/>
             </Row>
             <Row compact label="Скасувати, якщо не оплачено" hint="За скільки годин до уроку">
-              <NumInput compact value={n(pay.deadlineHours, 20)} onChange={v=>updPay("deadlineHours", v)} min={0} max={70} suffix={` ${t('hr')}`}/>
+              <NumInput compact value={payH.deadline} onChange={v=>updPay("deadlineHours", v)} min={0} max={payH.remind-1} suffix={` ${t('hr')}`}/>
             </Row>
             <Row compact label="Пізній запис: час на оплату" hint="Якщо записався пізніше, ніж приходить сповіщення">
               <NumInput compact value={n(pay.lateBookingPayMinutes, 60)} onChange={v=>updPay("lateBookingPayMinutes", v)} min={10} max={240} step={10} suffix=" хв"/>
@@ -1189,7 +1195,7 @@ select{color-scheme:${isKava?"light":"dark"}}
                     <div style={{fontSize:11,fontWeight:800,color:RED,flexShrink:0}}>×{e.count || 1}</div>
                   </div>
                   <div style={{fontSize:11,color:DIM,marginTop:4,wordBreak:"break-word"}}>
-                    {e.app === "client" ? "учень" : "адмінка"} · {e.version} · {e.url} · {new Date(e.last).toLocaleString("uk-UA")}
+                    {e.app === "client" ? "учень" : e.app === "server" ? "сервер" : "адмінка"} · {e.version} · {e.url} · {new Date(e.last).toLocaleString("uk-UA")}
                   </div>
                   {e.stack && <pre style={{fontSize:10,color:FAINT,whiteSpace:"pre-wrap",wordBreak:"break-all",margin:"8px 0 0",maxHeight:120,overflow:"auto"}}>{e.stack}</pre>}
                   <div style={{fontSize:10,color:FAINT,marginTop:6,wordBreak:"break-word"}}>{e.ua}</div>
@@ -1236,7 +1242,7 @@ select{color-scheme:${isKava?"light":"dark"}}
                 const rated = lessonRatings.filter(x => Number(x.rating) >= 1);
                 const avg = rated.length ? (rated.reduce((s, x) => s + Number(x.rating), 0) / rated.length) : 0;
                 return rated.length > 0 && (
-                  <div style={{textAlign:"center",fontSize:12,color:DIM,marginBottom:8}}>Середня оцінка <b style={{color:GOLD}}>{avg.toFixed(1)}</b> з 5 · {rated.length} {rated.length === 1 ? "урок" : "уроків"}</div>
+                  <div style={{textAlign:"center",fontSize:12,color:DIM,marginBottom:8}}>Середня оцінка <b style={{color:GOLD}}>{avg.toFixed(1)}</b> з 5 · {rated.length} {plural(rated.length, "урок", "уроки", "уроків")}</div>
                 );
               })()}
               {(showAllRatings ? lessonRatings : lessonRatings.slice(0, 10)).map(x => (

@@ -1,4 +1,5 @@
 import { RAD } from "../radius.js";
+import { lessonSpan, mergedContinuations } from "../lessonMerge.js";
 import { studentRates, withStudentRate } from "../lessonPrice.js";
 import { useState, useEffect, useContext, useRef, useMemo } from "react";
 import { ref, onValue, get, update } from "firebase/database";
@@ -45,22 +46,7 @@ function bkIncome(b, svcs) {
 // показує ОДНІЄЮ карткою в розкладі — тут так само рахуємо їх ОДНИМ уроком,
 // а не по кожному окремому Firebase-запису (інакше 2-годинний урок,
 // збережений як два сусідні 1-годинні записи, рахувався як "2 уроки").
-function markMergedContinuations(bookings) {
-  const byGroup = {};
-  bookings.forEach(b => {
-    const st = b.status || "confirmed";
-    if ((st !== "confirmed" && st !== "pending") || !b.date || b.startMin == null || !b.durMin) return;
-    (byGroup[`${b.date}_${b._uid}`] ||= []).push(b);
-  });
-  const continuations = new Set();
-  Object.values(byGroup).forEach(list => {
-    list.sort((a, b) => a.startMin - b.startMin);
-    for (let i = 1; i < list.length; i++) {
-      if (list[i].startMin === list[i-1].startMin + list[i-1].durMin) continuations.add(list[i]._key);
-    }
-  });
-  return continuations;
-}
+const markMergedContinuations = (bookings) => mergedContinuations(bookings);
 
 function aggregateBuckets(buckets, bookings, getKey, svcs) {
   const map = {};
@@ -167,15 +153,17 @@ function computeTopStudents(bookings, sortBy = 'paid', svcs) {
   const map = {};
   bookings.filter(b => b.status === "confirmed" || b.status === "pending").forEach(b => {
     const name = b.studentName || b.name || "Без імені";
-    if (!map[name]) {
-      map[name] = {
+    const id = b._uid || name; // учень, а не імʼя: дві Марії — два рядки, перейменований — один
+    if (!map[id]) {
+      map[id] = {
         name, paid: 0, hours: 0,
         type: bkType(b),
         hue: Math.abs((name.charCodeAt(0)||0)*53 + (name.charCodeAt(1)||0)*17) % 360,
       };
     }
-    map[name].paid  += bkIncome(b, svcs);
-    map[name].hours += (b.durMin || (b.durationHours ? b.durationHours*60 : 60)) / 60;
+    if ((b.date || "") >= (map[id].at || "")) { map[id].at = b.date || ""; map[id].name = name; } // імʼя — з найновішого уроку
+    map[id].paid  += bkIncome(b, svcs);
+    map[id].hours += (b.durMin || (b.durationHours ? b.durationHours*60 : 60)) / 60;
   });
   return Object.values(map)
     .sort((a, b) => sortBy === 'lessons' ? b.hours - a.hours : b.paid - a.paid)
@@ -184,14 +172,14 @@ function computeTopStudents(bookings, sortBy = 'paid', svcs) {
 }
 
 function computePopularSlots(bookings, svcs) {
-  const map = {};
+  const map = {}, merged = markMergedContinuations(bookings);
   bookings.filter(b => (b.status === "confirmed" || b.status === "pending") && b.time).forEach(b => {
     const h = String(parseInt((b.time||'').split(':')[0], 10)).padStart(2,'0');
     if (!map[h]) map[h] = { hour: `${h}:00`, count: 0, income: 0 };
-    map[h].count++;
+    if (!merged.has(b._key)) map[h].count++; // друга година того ж уроку — не окремий урок
     map[h].income += bkIncome(b, svcs);
   });
-  return Object.values(map).sort((a, b) => b.count - a.count).slice(0, 6);
+  return Object.values(map).filter(x => x.count > 0).sort((a, b) => b.count - a.count).slice(0, 6);
 }
 
 
@@ -268,7 +256,7 @@ export default function StatsView() {
         if (!userBkgs) return;
         Object.entries(userBkgs).forEach(([bkId, raw]) => {
           if (!raw) return;
-          all.push({ ...raw, _uid: uid, _key: bkId,
+          all.push({ ...raw, ...lessonSpan(raw), _uid: uid, _key: bkId,
             userId: uid,
             name: raw.studentName || raw.name || "Без імені",
           });
