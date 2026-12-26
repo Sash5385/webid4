@@ -609,7 +609,7 @@ function StudentDetailSheet({ s, onClose, onUpdate, onDelete, onBlock, onRemoveB
               <StudentForm
                 initial={{name:s.name,phone:s.phone,email:s.email||"",discount:s.discount??0,customPrice:s.customPrice??"",notes:s.notes||"",type:s.type,isVip:s.isVip||false,noIntervalLimit:s.noIntervalLimit||false}}
                 onSave={patch=>{
-                  onUpdate(s.id,{...patch, customPrice:patch.customPrice?Number(patch.customPrice):null});
+                  onUpdate(s.id,{...patch, discount:Number(patch.discount)||0, customPrice:patch.customPrice?Number(patch.customPrice):null});
                   setEditMode(false);
                 }}
                 onCancel={()=>setEditMode(false)}

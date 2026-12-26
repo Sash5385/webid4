@@ -55,7 +55,8 @@ function planSlotReconcile(timeslots, bookingsRoot, fromDate, prev = {}) {
     const daySpans = spans[date] || [];
     const prefix = `timeslots/${date}/`;
 
-    // 1. «Зайняті» слоти без жодного запису → видаляємо (як ручна кнопка)
+    // 1. «Зайняті» слоти без жодного запису: phantom видаляємо, справжні знову відкриваємо.
+    // Слот, на який запис лише заходить (подія о 14:15 закриває й 14:00), — зайнятий по праву.
     for (const [id, node] of Object.entries(day)) {
       if (!node || typeof node !== "object" || node.available !== false) continue;
       if (node.adminBlocked || node.vipOnly || node.privateOnly || node.surcharge) continue;
@@ -63,10 +64,13 @@ function planSlotReconcile(timeslots, bookingsRoot, fromDate, prev = {}) {
       const mm = /^slot(\d{2})(\d{2})$/.exec(id);
       if (!mm) continue;
       const min = Number(mm[1]) * 60 + Number(mm[2]);
-      if (daySpans.some(s => s.start <= min && min < s.start + s.dur)) continue;
+      if (daySpans.some(s => s.start < min + 30 && min < s.start + s.dur)) continue;
       const key = `${date}/${id}`;
-      if (prev[key] === "free") { updates[`${prefix}${id}`] = null; freed++; }
-      else candidates[key] = "free";
+      if (prev[key] !== "free") { candidates[key] = "free"; continue; }
+      freed++;
+      if (node.phantom) { updates[`${prefix}${id}`] = null; continue; }
+      updates[`${prefix}${id}/available`] = true;
+      for (const f of ["bookingStart", "bookedBy", "personal"]) if (node[f] != null) updates[`${prefix}${id}/${f}`] = null;
     }
 
     // 2. Активні записи без позначки зайнятості → дописуємо (як ручна кнопка)

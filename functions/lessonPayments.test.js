@@ -128,11 +128,20 @@ test("пакети: списуємо з найстарішого, де вист�
 
 test("пакети: години назад при скасуванні", () => {
   const paid = { method: "package", status: "paid" };
-  assert.strictEqual(P.packageHoursBack({ cancelledBy: "admin", payment: paid }, LESSON, {}), true);
-  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledSrvAt: LESSON - 30 * H, payment: paid }, LESSON, {}), true);
-  assert.strictEqual(P.packageHoursBack({ cancelledBy: "student", cancelledSrvAt: LESSON - 10 * H, payment: paid }, LESSON, {}), false);
-  assert.strictEqual(P.packageHoursBack({ cancelledBy: "reschedule", payment: paid }, LESSON, {}), false);
-  assert.strictEqual(P.packageHoursBack({ cancelledBy: "admin", payment: { method: "monobank", status: "paid" } }, LESSON, {}), false);
+  assert.strictEqual(P.packageHoursBack({ status: "cancelled", cancelledBy: "admin", payment: paid }, LESSON, {}), true);
+  assert.strictEqual(P.packageHoursBack({ status: "cancelled", cancelledBy: "student", cancelledSrvAt: LESSON - 30 * H, payment: paid }, LESSON, {}), true);
+  assert.strictEqual(P.packageHoursBack({ status: "cancelled", cancelledBy: "student", cancelledSrvAt: LESSON - 10 * H, payment: paid }, LESSON, {}), false);
+  assert.strictEqual(P.packageHoursBack({ status: "cancelled", cancelledBy: "reschedule", payment: paid }, LESSON, {}), false);
+  assert.strictEqual(P.packageHoursBack({ status: "cancelled", cancelledBy: "admin", payment: { method: "monobank", status: "paid" } }, LESSON, {}), false);
+  // лише cancelledBy без самого скасування — урок живий, години не повертаємо
+  assert.strictEqual(P.packageHoursBack({ status: "confirmed", cancelledBy: "admin", payment: paid }, LESSON, {}), false);
+});
+
+test("пакети: розкладання годин по кількох пакетах", () => {
+  const p = (hoursLeft, paidAt) => ({ status: "active", hoursLeft, paidAt });
+  assert.deepStrictEqual(P.splitPackages({ a: p(1, 1), b: p(2, 2) }, 2), [{ id: "b", hours: 2 }]);
+  assert.deepStrictEqual(P.splitPackages({ a: p(1, 1), b: p(1.5, 2) }, 2), [{ id: "a", hours: 1 }, { id: "b", hours: 1 }]);
+  assert.deepStrictEqual(P.splitPackages({ a: p(1, 1) }, 2), []);
 });
 
 test("пакети: повернення пропорційно залишку", () => {

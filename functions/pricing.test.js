@@ -46,5 +46,8 @@ r = c({ booking: mk({ price: 1, rescheduledFrom: "x y" }), user: {}, services: s
   A.strictEqual(price({ slot0900: sl("09:00", { fixedPrice: 900, durMin: 120 }), slot0930: { time: "09:30", phantom: true }, slot1000: { time: "10:00", phantom: true } }).price, 900);
   A.strictEqual(price({ slot0900: sl("09:00", { fixedPrice: 500 }), slot1000: sl("10:00") }, {}, 1).price, 500);
   A.strictEqual(price({ slot0900: sl("09:00"), slot1000: sl("10:00", { surcharge: 100 }) }).price, 1300);
+  // знижка й індивідуальна ціна, збережені текстом
+  A.strictEqual(price({ slot0900: sl("09:00") }, { discount: "150" }, 1).price, 450);
+  A.strictEqual(price({ slot0900: sl("09:00") }, { customPrice: "500", discount: "" }, 1).price, 500);
 }
 console.log("pricing tests OK");

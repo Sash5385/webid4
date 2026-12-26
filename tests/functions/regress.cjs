@@ -25,7 +25,9 @@ const kyiv = (ms) => { const d = new Date(ms); return {
 const D = (n) => kyiv(Date.now() + n * 864e5).date;
 const slot = (o = {}) => ({ time: "10:00", available: false, bookedBy: "a", ...o });
 const SVC = [{ id: "s1", type: "school", duration: 60, price: 700, active: true, name: "Урок" }];
-const seed = (o) => db.ref().set({ admin_data: { services: SVC }, ...o });
+// Учні в черзі — справжні акаунти: якщо сценарій не задає users, створюємо їх самі
+const queueUsers = (o) => Object.fromEntries(Object.values(o.queue || {}).flatMap((q) => Object.keys(q.entries || {})).map((u) => [u, { isVip: false }]));
+const seed = (o) => db.ref().set({ admin_data: { services: SVC }, ...(o.users || !o.queue ? {} : { users: queueUsers(o) }), ...o });
 const wait = (uid, at, o = {}) => ({ uid, status: "waiting", studentType: "school", durationHours: 1, addedAt: at, ...o });
 const cancelBy = async (date, by = "admin") => {
   const b = { date, time: "10:00", durationHours: 1, status: "confirmed", studentName: "A" };
@@ -150,7 +152,7 @@ const T = {
     const free = (t) => ({ time: t, available: true });
     await seed({ admin_settings: { queueAutoFifo: false }, timeslots: { [d]: { slot1000: free("10:00"), slot1100: free("11:00"), slot1200: free("12:00") } },
       queue: { [k]: { entries: { q: wait("q", 1, { status: "offered", offerDurationHours: 2 }), r: wait("r", 2) } } },
-      slotFreedQueue: { [k]: { date: d, time: "10:00", sendAfter: 1 } }, studentTokens: { z: { dev: "tok" } }, users: { z: { fcmTokens: { dev: "tok" } } } });
+      slotFreedQueue: { [k]: { date: d, time: "10:00", sendAfter: 1 } }, studentTokens: { z: { dev: "tok" } }, users: { z: { fcmTokens: { dev: "tok" } }, q: { isVip: false }, r: { isVip: false } } });
     await F.onQueueInvite.run(ev(wait("q", 1), wait("q", 1, { status: "offered", offerDurationHours: 2 }), { uid: "q", slotKey: k }));
     const until = await get(`${day}/slot1000/hold/until`);
     assert.ok(until > Date.now()); assert.equal(await get(`${day}/slot1100/hold/slot`), "slot1000"); assert.equal(await get(`${day}/slot1200/hold`), null);
@@ -266,6 +268,62 @@ const T = {
       assert.equal(await get("lessonPackages/a/p1/hoursLeft"), 5);
     },
   } : {}),
+  async "скасування: повернутий урок не звільняється, cancelledBy без статусу ігнорується, свій новий запис лишається"() {
+    const d = D(3), p = { uid: "a", bookingId: "b1" }, b = { date: d, time: "10:00", durationHours: 1, status: "pending", studentName: "A" };
+    const q = { [`${d}_10:00`]: { entries: { q: wait("q", 1) } } }, day = { [d]: { slot1000: slot({ bookedBy: "a" }) } }, users = { q: { profile: { name: "Q" } }, a: { profile: { name: "A" } } };
+    const c = { ...b, status: "cancelled", cancelledBy: "admin" };
+    await seed({ users, bookings: { a: { b1: b } }, timeslots: day, queue: q }); // «↩ Відмінити» встигло раніше за подію
+    await F.onBookingChanged.run(ev(b, c, p)); assert.equal(await get(`timeslots/${d}/slot1000/available`), false); assert.equal(await get("bookings/q"), null);
+    await F.onBookingChanged.run(ev(c, b, p)); assert.ok((await titles("a")).includes("↩ Урок відновлено"));
+    const half = { ...b, status: "confirmed", cancelledBy: "student" };
+    await seed({ users, bookings: { a: { b1: half } }, timeslots: day, queue: q });
+    await F.onBookingChanged.run(ev({ ...b, status: "confirmed" }, half, p)); assert.equal(await get(`timeslots/${d}/slot1000/available`), false); assert.equal(await get("bookings/q"), null);
+    const s = { ...b, status: "cancelled", cancelledBy: "student" };
+    await seed({ users, bookings: { a: { b1: s, b2: b } }, timeslots: day, queue: q });
+    await F.onBookingChanged.run(ev(b, s, p)); assert.equal(await get(`timeslots/${d}/slot1000/bookedBy`), "a"); assert.equal(await get("bookings/q"), null);
+  },
+  async "закритий вручну слот після скасування лишається закритим і не йде в чергу"() {
+    const d = D(3), q = { [`${d}_10:00`]: { entries: { q: wait("q", 1) } } };
+    await seed({ users: { q: { profile: { name: "Q" } } }, timeslots: { [d]: { slot1000: slot({ adminBlocked: true }) } }, queue: q });
+    await cancelBy(d); assert.equal(await get(`timeslots/${d}/slot1000/available`), false); assert.equal(await get("bookings/q"), null);
+  },
+  async "черга: видалений, не VIP, не приватний і зачастий пропускаються"() {
+    const d = D(3), run = async (sl, users, extra = {}) => {
+      await seed({ users, timeslots: { [d]: { slot1000: slot(sl) } }, queue: { [`${d}_10:00`]: { entries: { x: wait("x", 1), y: wait("y", 2) } } }, ...extra });
+      await cancelBy(d); return Object.keys(await get("bookings") || {}).filter((k) => extra.bookings?.[k] == null || k === "y");
+    };
+    const u = (o = {}) => ({ profile: { name: "N", studentType: "school" }, ...o });
+    assert.deepEqual(await run({}, { y: u() }), ["y"]);
+    assert.deepEqual(await run({ vipOnly: true }, { x: u(), y: u({ isVip: true }) }), ["y"]);
+    assert.deepEqual(await run({ privateOnly: true }, { x: u(), y: { profile: { name: "Y", studentType: "private" } } }), ["y"]);
+    assert.deepEqual(await run({}, { x: u(), y: u() }, { admin_settings: { minBookingIntervalDays: 7 }, bookings: { x: { o: { date: D(4), time: "09:00", durationHours: 1, status: "confirmed" } } } }), ["y"]);
+  },
+  async "перенесення учнем: борг, мітка й нотатка переходять; запрошення на цей час зникає"() {
+    const d = D(5), old = { date: d, time: "10:00", durationHours: 1, status: "cancelled", cancelledBy: "reschedule", createdBy: "admin", debtAmount: 500, tag: "debt", note: "вокзал", createdAt: 1 };
+    const n = { date: d, time: "12:00", durationHours: 1, status: "pending", studentName: "A", rescheduledFrom: `${d} 10:00`, createdAt: 2 };
+    await seed({ users: { a: { profile: { name: "A" }, queueOffers: { [`${d}_12:00`]: { until: 1 } } } }, queue: { [`${d}_12:00`]: { entries: { a: wait("a", 1) } } }, bookings: { a: { o: old, n } } });
+    await F.onBookingChanged.run(ev(null, n, { uid: "a", bookingId: "n" }));
+    const b = await get("bookings/a/n"); assert.deepEqual([b.debtAmount, b.tag, b.note, b.origCreatedBy], [500, "debt", "вокзал", "admin"]);
+    assert.equal(await get("bookings/a/o/debtAmount"), null); assert.equal(await get(`users/a/queueOffers/${d}_12:00`), null); assert.equal(await get(`queue/${d}_12:00/entries/a/status`), "booked");
+  },
+  async "два швидкі перенесення не по черзі: день відповідає запису"() {
+    const d = D(5), at = (time) => ({ date: d, time, durationHours: 1, status: "confirmed", studentName: "A" }), p = { uid: "a", bookingId: "b" };
+    await seed({ users: { a: { profile: { name: "A" } } }, bookings: { a: { b: at("10:00") } }, timeslots: { [d]: { slot1000: slot({ bookedBy: "a" }), slot1100: slot({ time: "11:00", available: true }) } } });
+    await F.onBookingChanged.run(ev(at("11:00"), at("10:00"), p)); await F.onBookingChanged.run(ev(at("10:00"), at("11:00"), p));
+    assert.equal(await get(`timeslots/${d}/slot1000/available`), false); assert.equal(await get(`timeslots/${d}/slot1100/available`), true); assert.equal(await get("rescheduleQueue"), null);
+  },
+  async "ціна: без профілю й зі старим уроком не підробити; знижка уроку інструктора зберігається"() {
+    const d = D(5), run = async (n, user, o) => {
+      const b = { date: d, time: "12:00", durationHours: 1, status: "pending", serviceId: "s1", serviceType: "school", createdAt: Date.now(), ...n };
+      await seed({ users: { a: user }, bookings: { a: { n: b, ...(o ? { o } : {}) } }, timeslots: { [d]: { slot1200: { time: "12:00", available: false } } } });
+      await F.enforceBookingPrice.run({ params: { uid: "a", bookingId: "n" }, data: { val: () => b } }); return get("bookings/a/n/price");
+    };
+    const full = await run({ price: 1 }, { isVip: false }); assert.ok(full > 1);
+    const past = { date: D(-90), time: "10:00", durationHours: 1, serviceId: "s1", status: "confirmed", price: 100, manualPrice: 100 };
+    assert.equal(await run({ price: 100, rescheduledFrom: `${D(-90)} 10:00` }, { profile: { name: "A" } }, past), full);
+    const mine = { date: d, time: "10:00", durationHours: 1, serviceId: "s1", serviceType: "school", status: "cancelled", cancelledBy: "reschedule", createdBy: "admin" };
+    assert.equal(await run({ price: full, rescheduledFrom: `${d} 10:00` }, { profile: { name: "A" }, discount: 100 }, mine), full - 100);
+  },
   async "місце вже зайняв інший: ні подвійного запису, ні звільнення чужого слота; повтор події"() {
     const d = D(3), B = { x: { date: d, time: "10:00", durationHours: 1, status: "pending" } };
     const q = { [`${d}_10:00`]: { entries: { q: wait("q", 1), r: wait("r", 2) } } };

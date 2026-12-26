@@ -14,6 +14,8 @@ const pad2 = (n) => String(n).padStart(2, "0");
 const slotKeyAt = (min) => `slot${pad2(Math.floor(min / 60))}${pad2(min % 60)}`;
 const toMin = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+// Знижка й індивідуальна ціна в старих картках могли зберегтись текстом ("150") — читаємо і такі
+const numText = (v) => (typeof v === "string" && v.trim() !== "" ? num(Number(v)) : num(v));
 
 // Ціна послуги на дату (nextPrice/nextPriceFrom) — як effectivePrice у клієнтах.
 function effectivePrice(svc, dateStr) {
@@ -77,8 +79,8 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
   if (!b.date || !b.time || hours == null || hours <= 0) return { ok: false, reason: "bad-booking-fields" };
   const startMin = toMin(b.time);
   const flags = [];
-  const discount = num(user?.discount) || 0;
-  const customPrice = num(user?.customPrice) > 0 ? Number(user.customPrice) : null;
+  const discount = numText(user?.discount) || 0;
+  const customPrice = numText(user?.customPrice) > 0 ? Number(user.customPrice) : null;
 
   // ── Перенесення: знаходимо старий запис за "YYYY-MM-DD HH:MM"
   let old = null;
@@ -94,7 +96,9 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
   if (old) {
     const svcAny = services.find((s) => s.id === old.serviceId) || null;
     if (b.serviceId && old.serviceId && b.serviceId !== old.serviceId) flags.push("service-changed");
-    const discTot = (num(old.discountAmt) || 0) * hours;
+    // Урок інструктора без збереженої ціни — знижка учня з картки (як клієнт: BookingsTab)
+    const disc = numText(old.discountAmt) ?? (old.createdBy === "admin" && num(old.price) == null ? Math.max(0, discount) : 0);
+    const discTot = disc * hours;
     const newSurcharge = sumSurcharge(day, startMin, hours, true);
     const oldPrice = num(old.price);
     // Коректна ціна для тривалості (тариф × години + надбавка − знижка). Приймаємо ЛИШЕ її:
@@ -104,7 +108,7 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
     const delta = oldPrice != null ? Math.max(0, oldPrice + (newSurcharge - (num(old.surcharge) || 0))) : null;
     // Ціна слота: у нового часу своя фіксована; інакше зберігаємо погоджену вручну (або фіксовану) ціну уроку
     const hourPrice = (sur) => customPrice != null ? customPrice + sur
-      : svcAny ? Math.max(0, effectivePrice(svcAny, b.date) + sur - (num(old.discountAmt) || 0))
+      : svcAny ? Math.max(0, effectivePrice(svcAny, b.date) + sur - disc)
         : ((oldPrice || 0) - (num(old.surcharge) || 0)) / hours + sur;
     const manual = fixedTotal(day, startMin, hours, hourPrice) || num(old.manualPrice);
     if (manual != null) {
@@ -121,7 +125,7 @@ function computeExpectedBookingPrice({ booking, user, services: servicesVal, day
     const accepted = [price];
     return {
       ok: true,
-      expected: { price, manualPrice: null, surcharge: newSurcharge || null, discountAmt: num(old.discountAmt) || null },
+      expected: { price, manualPrice: null, surcharge: newSurcharge || null, discountAmt: disc || null },
       acceptedPrices: accepted,
       flags,
     };
