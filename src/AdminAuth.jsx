@@ -1,6 +1,6 @@
 import { RAD } from "./radius.js";
 import { useState, useEffect } from "react";
-import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "firebase/auth";
+import { signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "./firebase";
 
 const ADMIN_UID = "IjyqouYBDUg5KGzs3U27PUcs8Uj1";
@@ -43,9 +43,11 @@ export function LoginScreen() {
   const [password, setPassword] = useState("");
   const [error,    setError]    = useState("");
   const [loading,  setLoading]  = useState(false);
+  const [resetMsg, setResetMsg] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
 
   const login = async () => {
-    setError(""); setLoading(true);
+    setError(""); setResetMsg(""); setLoading(true);
     try {
       const cred = await signInWithEmailAndPassword(auth, email, password);
       if (cred.user.uid !== ADMIN_UID) { await signOut(auth); setError("Доступ заборонено"); }
@@ -55,6 +57,25 @@ export function LoginScreen() {
       else setError("Невірний email або пароль");
     }
     finally { setLoading(false); }
+  };
+
+  const resetPassword = async () => {
+    const to = email.trim();
+    setError(""); setResetMsg("");
+    if (!to) { setResetMsg("Спочатку введіть email"); return; }
+    setResetLoading(true);
+    const sent = `Якщо акаунт ${to} існує, лист для скидання пароля вже в дорозі. Перевірте й «Спам».`;
+    try {
+      auth.languageCode = "uk"; // мова листа
+      await sendPasswordResetEmail(auth, to);
+      setResetMsg(sent);
+    } catch (e) {
+      if (e.code === "auth/user-not-found") setResetMsg(sent); // не підказуємо, чи є такий акаунт
+      else if (e.code === "auth/invalid-email") setResetMsg("Перевірте email — у ньому помилка");
+      else if (e.code === "auth/network-request-failed") setResetMsg("Помилка мережі — перевірте з'єднання");
+      else if (e.code === "auth/too-many-requests") setResetMsg("Забагато спроб — спробуйте пізніше");
+      else setResetMsg("Не вдалося надіслати лист — спробуйте ще раз");
+    } finally { setResetLoading(false); }
   };
 
   return (
@@ -80,6 +101,13 @@ export function LoginScreen() {
           style={{ width:"100%", padding:"12px", borderRadius:RAD.md, background: loading||!email||!password ? "rgba(255,90,60,0.3)" : "linear-gradient(135deg,#ff7a5c,#ff5a3c)", border:"none", color:"#fff", fontSize:14, fontWeight:700, cursor: loading||!email||!password ? "default":"pointer" }}>
           {loading ? "Вхід..." : "Увійти"}
         </button>
+        <div style={{ textAlign:"center", marginTop:6 }}>
+          <button data-testid="reset-password" disabled={resetLoading} onClick={resetPassword}
+            style={{ background:"none", border:"none", padding:"12px 16px", fontSize:12, fontFamily:"inherit", color:DIM, cursor:resetLoading ? "default" : "pointer", textDecoration:"underline" }}>
+            {resetLoading ? "Надсилання…" : "Забули пароль?"}
+          </button>
+        </div>
+        {resetMsg && <div role="status" style={{ fontSize:12, lineHeight:1.4, color:DIM, textAlign:"center", overflowWrap:"anywhere", marginTop:4, padding:"8px", borderRadius:RAD.sm, background:"rgba(255,255,255,0.04)" }}>{resetMsg}</div>}
       </div>
     </div>
   );

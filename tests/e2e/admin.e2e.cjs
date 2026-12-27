@@ -136,6 +136,18 @@ const scenarios = {
     await p.screenshot({ path: 'dist-e2e/journal-diff.png' })
     await noErrors(errs, p); await p.close()
   },
+  async 'вхід: «Забули пароль?» надсилає лист на введений email'(browser) {
+    const errs = [], p = await newPage(browser, errs), sent = []
+    p.on('request', r => { if (r.url().includes('sendOobCode')) sent.push([r.postDataJSON(), r.headers()['x-firebase-locale']]) })
+    await p.goto(URL + '/'); const btn = p.getByTestId('reset-password'); await btn.click()
+    check(await p.getByText('Спочатку введіть email').count() === 1 && sent.length === 0, 'без email — підказка, лист не йде')
+    await p.locator('input[type=email]').fill(' ' + L.EMAIL); await btn.click(); await p.getByText(/лист для скидання/).waitFor({ timeout: 5000 })
+    check(sent.length === 1 && sent[0][0].requestType === 'PASSWORD_RESET' && sent[0][0].email === L.EMAIL && sent[0][1] === 'uk', 'один запит, українською')
+    await p.setViewportSize({ width: 320, height: 640 })
+    check(await p.evaluate(() => document.documentElement.scrollWidth) <= 320, 'на 320 px нічого не вилазить')
+    await p.screenshot({ path: 'dist-e2e/reset.png' })
+    await noErrors(errs, p); await p.close()
+  },
   async 'вихід: питає, прибирає токен пушів і локальну копію, показує вхід'(browser) {
     await L.seed(); const errs = [], d = L.dayPlus(2); await L.seedBooking(d, '10:00', 'b1')
     const p = await newPage(browser, errs); await login(p)
