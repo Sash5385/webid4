@@ -1241,7 +1241,8 @@ exports.onNewStudentRegistered = onValueCreated(
     const name  = profile?.name  || "Новий учень";
     const phone = profile?.phone || "";
     console.log(`onNewStudentRegistered: uid=${uid} name="${name}"`);
-    const hint = m?.candidate ? " · схожий на існуючого учня — перевірте картку" : "";
+    const hint = (m?.candidate ? " · схожий на існуючого учня — перевірте картку" : "")
+      + (profile?.guest ? " · швидкий запис, номер не підтверджено" : "");
     await pushAdmin("🎉 Новий учень", (phone ? `${name} · ${phone}` : name) + hint, {
       url: buildAdminLink("https://admin.id4drive.pro", { uid }),
     });

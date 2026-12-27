@@ -322,6 +322,7 @@ function StudentCard({ s, onSelect, settings }) {
       <div style={{position:"relative",zIndex:2,flex:1,minWidth:0}}>
         <div style={{fontSize:12.5,fontWeight:800,color:"#fff",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
           {s.isVip && "👑 "}{s.name}{s.blocked && <span style={{fontSize:9,marginLeft:6}}>🚫</span>}
+          {s.guest && <span title="Швидкий запис: номер не підтверджено" style={{fontSize:9,marginLeft:6,opacity:0.9}}>⚡</span>}
         </div>
         <div style={{fontSize:10,color:"rgba(255,255,255,0.8)",fontWeight:700,marginTop:1}}>{typeLabel}</div>
       </div>
@@ -1043,7 +1044,7 @@ export default function StudentsView({ studentJump, onStudentJumpHandled, bookin
         return {
           id:uid, name:p.name||u.name||"Учень", phone:p.phone||u.phone||"", email:p.email||u.email||"",
           type:p.studentType||p.type||u.type||"private",
-          registered:!!u.profile, hours:0, hoursOffset:u.hoursOffset||0,
+          registered:!!u.profile, guest:p.guest===true, hours:0, hoursOffset:u.hoursOffset||0,
           discount:u.discount||0, customPrice:u.customPrice??null, notes:u.notes||"", blocked:u.blocked||false, isVip:u.isVip||false, payRequired:u.payRequired===true,
           noIntervalLimit:u.noIntervalLimit||false,
           filmingConsent:p.filmingConsent,
