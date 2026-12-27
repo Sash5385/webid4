@@ -8,6 +8,7 @@ import { ThemeContext } from "../theme.js";
 import { useBackClose } from "../ui";
 import { dbFail } from "../errorReporter.js";
 import { MonthCalendarSheet } from "./schedule/monthCalendar.jsx";
+import { buildFunnel, FUNNEL_DAYS } from "../visitFunnel.js";
 
 export const JOURNAL_READ_KEY = "journal_read_at";
 
@@ -136,9 +137,11 @@ const LOGIN_READ_KEY = "journal_logins_read_at";
 function getLoginReadAt() { return parseInt(localStorage.getItem(LOGIN_READ_KEY) || "0", 10); }
 function setLoginReadAtStorage() { localStorage.setItem(LOGIN_READ_KEY, Date.now().toString()); }
 
-function LoginsSheet({ events, prevReadAt, onClose, theme }) {
+function LoginsSheet({ events, bookings, prevReadAt, onClose, theme }) {
   const [closing, setClosing] = useState(false);
   const [kind, setKind] = useState("all");
+  const [fDays, setFDays] = useState(30);
+  const funnel = React.useMemo(() => buildFunnel(events, bookings, fDays), [events, bookings, fDays]);
   const shade = a => `rgba(${theme.SHADE},${a})`;
   const glow  = a => `rgba(${theme.GLOW},${a})`;
   const _close = () => setClosing(true);
@@ -195,6 +198,34 @@ function LoginsSheet({ events, prevReadAt, onClose, theme }) {
                 );
               })}
             </div>
+          </div>
+          <div data-testid="visit-funnel" style={{margin:"12px 14px 4px",padding:"12px 14px",borderRadius:RAD.md,background:glow(0.04),border:`1px solid ${theme.BORDER}`}}>
+            <div style={{fontSize:13,fontWeight:800,color:"#fff"}}>Хто дійшов до запису</div>
+            <div style={{display:"flex",gap:6,marginTop:8}}>
+              {FUNNEL_DAYS.map(d => {
+                const on = fDays === d;
+                return (
+                  <button key={d} data-testid={`funnel-${d}`} onClick={() => setFDays(d)} style={{
+                    flex:1, minWidth:0, padding:"6px 4px", borderRadius:RAD.sm, cursor:"pointer", fontSize:12, fontWeight:700, fontFamily:"inherit", whiteSpace:"nowrap",
+                    border:`1px solid ${on ? `color-mix(in srgb,${theme.PURPLE} 45%,transparent)` : theme.BORDER}`,
+                    background: on ? `color-mix(in srgb,${theme.PURPLE} 22%,${theme.BG_DEEP})` : "transparent",
+                    color: on ? "#fff" : theme.DIM,
+                  }}>{d} днів</button>
+                );
+              })}
+            </div>
+            {funnel.map((st, i) => (
+              <div key={st.id} data-testid={`funnel-step-${st.id}`} style={{marginTop:10}}>
+                <div style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:12.5,color:"#fff"}}>
+                  <span style={{fontWeight:700,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{st.label}</span>
+                  <span style={{fontVariantNumeric:"tabular-nums",fontWeight:800,flexShrink:0}}>{st.n}{i > 0 ? ` · ${st.pct}%` : ""}</span>
+                </div>
+                <div style={{height:6,borderRadius:3,marginTop:4,background:glow(0.08),overflow:"hidden"}}>
+                  <div style={{height:"100%",width:`${funnel[0].n ? Math.max(st.n ? 3 : 0, Math.round(st.n / funnel[0].n * 100)) : 0}%`,background:theme.PURPLE,borderRadius:3}} />
+                </div>
+              </div>
+            ))}
+            <div style={{fontSize:11,color:theme.DIM,marginTop:8}}>Гості без входу записатись самі не можуть, тому третій крок рахує лише учнів. Записи, які створив ти або FindDrive, не враховано.</div>
           </div>
           <div style={{padding:"10px 14px 24px"}}>
             {shown.length === 0 && (
@@ -654,6 +685,7 @@ export default function JournalView() {
       {showLogins && (
         <LoginsSheet
           events={loginEvents}
+          bookings={bookings}
           prevReadAt={prevLoginReadAt}
           onClose={() => setShowLogins(false)}
           theme={theme}
