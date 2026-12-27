@@ -1183,6 +1183,14 @@ async function moveStudentNotes() {
   return moved;
 }
 
+// Відвідування застосунку (visits, пише клієнт) старші за 90 днів — прибираємо
+async function pruneVisits(now = Date.now()) {
+  const all = (await db.ref("visits").get()).val() || {};
+  const upd = Object.fromEntries(Object.entries(all).filter(([, v]) => !(Number(v?.last) > now - 90 * 864e5)).map(([k]) => [`visits/${k}`, null]));
+  if (Object.keys(upd).length) await db.ref().update(upd);
+  return Object.keys(upd).length;
+}
+
 // Переносить «заглушку» адміна (users/{oldKey} без profile) у зареєстрований акаунт uid
 async function mergeStubInto(uid, oldKey) {
   const old = (await db.ref(`users/${oldKey}`).get()).val();
@@ -2547,7 +2555,7 @@ exports.mergeStudent = onRequest({ region: "europe-west1", cors: true }, async (
 
 exports.backupDatabase = onSchedule(
   { schedule: "17 3 * * *", timeZone: "Europe/Kyiv", region: "europe-west1", memory: "1GiB", timeoutSeconds: 540 },
-  async () => { await runBackup("schedule"); await moveStudentNotes(); }
+  async () => { await runBackup("schedule"); await moveStudentNotes(); await pruneVisits().catch((e) => console.error("pruneVisits:", e)); }
 );
 
 // ─── Онлайн-оплата уроків: інтернет-еквайринг Monobank (plata by mono) ───────────

@@ -205,6 +205,20 @@ await spec({ privateOnly: true, type: "private" }); await t("private student boo
 await spec({}); await t("ordinary slot control", A, () => book(S1));
 await t("student reads instructor notes", X, () => get(R(S1, "admin_data/studentNotes/stu1")));
 await t("admin writes instructor notes", A, () => set(R(ADM, "admin_data/studentNotes/stu1"), "x"));
+// Відвідування («глазок»): пише будь-хто, лише свій запис і в межах формату; читає лише адмін
+const VN = (o = {}) => ({ first: NOW - DAY, last: Date.now(), n: 1, dev: "iPhone · Safari", ...o });
+await t("guest writes visit", A, () => set(R(ANON, "visits/vabcdefghijkl1"), VN({ tr: { n: 2, ok: 1, last: Date.now(), r: 4 } })));
+await t("guest reads visits", X, () => get(R(ANON, "visits")));
+await t("student reads visits", X, () => get(R(S1, "visits")));
+await t("admin reads visits", A, () => get(R(ADM, "visits")));
+await t("guest deletes visit", X, () => remove(R(ANON, "visits/vabcdefghijkl1")));
+await t("visit with bad id", X, () => set(R(ANON, "visits/x"), VN()));
+await t("visit with extra field", X, () => set(R(ANON, "visits/vabcdefghijkl2"), VN({ ip: "1.2.3.4" })));
+await t("visit with stale last", X, () => set(R(ANON, "visits/vabcdefghijkl2"), VN({ last: Date.now() - DAY })));
+await t("guest claims student uid", X, () => set(R(ANON, "visits/vabcdefghijkl2"), VN({ uid: "stu1" })));
+await t("student writes own uid", A, () => set(R(S1, "visits/vabcdefghijkl3"), VN({ uid: "stu1" })));
+await t("after logout uid stays", A, () => set(R(ANON, "visits/vabcdefghijkl3"), VN({ uid: "stu1", n: 2 })));
+await t("another student logs in on the same device", A, () => set(R(S2, "visits/vabcdefghijkl3"), VN({ uid: "stu2" })));
 await t("free own slot (clears bookedBy)", A, () => update(R(S2, slotPath("slot1500")), { available: true, bookingStart: null, bookedBy: null }));
 await t("free slot but leave bookedBy behind", X, () => update(R(S1, slotPath("slot1000")), { bookedBy: "stu1", available: true }));
 await t("free slot sets bookedBy while available:true", X, () => update(R(S1, slotPath("slot2000")), { available: true, bookedBy: "stu1" }));

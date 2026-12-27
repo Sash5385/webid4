@@ -54,6 +54,16 @@ const T = {
       assert.equal(u.notes, undefined); assert.equal(await get("admin_data/studentNotes/u"), "важливо\nз картки"); assert.equal(u.maneuverCounts.parking90, 3); assert.ok(u.badges.m1);
     } finally { auth.getUser = orig; }
   },
+  async "відвідування: після бекапу прибираються старші за 90 днів"() {
+    const file = { save: async () => {} }, bucket = { exists: async () => [true], file: () => file, getFiles: async () => [[]] };
+    const st = admin.storage(), orig = st.bucket; st.bucket = () => bucket;
+    try {
+      const now = Date.now();
+      await seed({ admin_data: { services: SVC }, visits: { vold: { first: 1, last: now - 91 * 864e5, n: 1 }, vnew: { first: 1, last: now - 89 * 864e5, n: 2 } } });
+      await F.backupDatabase.run({});
+      assert.deepEqual(Object.keys(await get("visits")), ["vnew"]);
+    } finally { st.bucket = orig; }
+  },
   async "журнал змін: перенесення пишеться один раз, повернення назад прибирає рядок"() {
     const d = D(3), a = { date: d, time: "10:00", durationHours: 1, price: 600, status: "confirmed", studentName: "A", createdAt: 1 }, z = { ...a, time: "12:00" };
     const at = Date.now(), run = (x, y, id, ms) => F.onBookingChanged.run({ ...ev(x, y, { uid: "a", bookingId: "b1" }), id, time: new Date(at + ms).toISOString() });

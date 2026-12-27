@@ -148,6 +148,28 @@ const scenarios = {
     await p.screenshot({ path: 'dist-e2e/reset.png' })
     await noErrors(errs, p); await p.close()
   },
+  async 'журнал: «глазок» показує учнів, гостей і 3D-маршрути з датою й часом'(browser) {
+    await L.seed(); const errs = [], now = Date.now()
+    await L.put(`users/${L.STUDENT}/firstLoginAt`, now - 5 * 864e5)
+    await L.put(`users/${L.STUDENT}/trainerRuns/r1`, { route: 4, mode: 'exam', passed: true, time: 300, at: now - 3600e3 })
+    await L.put('visits', {
+      vaaaaaaaaaaaa1: { first: now - 5 * 864e5, last: now - 7200e3, n: 3, dev: 'iPhone · Safari', uid: L.STUDENT },
+      vaaaaaaaaaaaa2: { first: now - 864e5, last: now - 600e3, n: 2, dev: 'Android · Chrome', uid: L.STUDENT },
+      vbbbbbbbbbbbb1: { first: now - 120e3, last: now - 60e3, n: 1, dev: 'Windows · Chrome', tr: { n: 3, ok: 0, last: now - 60e3, r: 7 } },
+      vcccccccccccc1: { first: now - 2 * 864e5, last: now - 2 * 864e5, n: 1, dev: 'Mac · Safari' } })
+    const p = await newPage(browser, errs); await login(p)
+    await p.evaluate(() => localStorage.setItem('admin_tab', 'journal')); await p.reload(); await p.waitForTimeout(2500)
+    await p.getByTestId('visits-open').click(); await p.waitForTimeout(700)
+    const rows = await p.getByTestId('visit-row').allInnerTexts()
+    check(rows.length === 3, `учень одним рядком, гості окремо: ${rows.length}`)
+    check(/Гість/.test(rows[0]) && /Windows · Chrome/.test(rows[0]) && /3D: 3 спроби · складено 0 · М7/.test(rows[0]), 'гість із 3D — першим (найсвіжіший)')
+    check(/Петро Учень/.test(rows[1]) && /iPhone · Safari, Android · Chrome|Android · Chrome, iPhone · Safari/.test(rows[1]) && /Заходів: 5/.test(rows[1]) && /3D: 1 спроба · складено 1 · М4/.test(rows[1]), 'учень: обидва пристрої, заходи й тренажер')
+    check(/Mac · Safari/.test(rows[2]) && rows[2].includes(new Date(now - 2 * 864e5).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' })), 'старіший захід — з датою')
+    await p.getByTestId('visits-guest').click(); check(await p.getByTestId('visit-row').count() === 2, 'фільтр «Гості»')
+    await p.getByTestId('visits-3d').click(); check(await p.getByTestId('visit-row').count() === 2, 'фільтр «3D»')
+    await p.getByTestId('visits-all').click(); await p.screenshot({ path: 'dist-e2e/visits.png' })
+    await noErrors(errs, p); await p.close()
+  },
   async 'вихід: питає, прибирає токен пушів і локальну копію, показує вхід'(browser) {
     await L.seed(); const errs = [], d = L.dayPlus(2); await L.seedBooking(d, '10:00', 'b1')
     const p = await newPage(browser, errs); await login(p)

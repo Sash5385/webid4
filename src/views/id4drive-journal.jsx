@@ -96,19 +96,40 @@ function buildStudentEvents(data) {
   return evs;
 }
 
-// Перші входи в клієнтський застосунок (users/{uid}/firstLoginAt) — окремо
-// від реєстрації: людина могла зайти й нічого не заповнити, але адмін хоче
-// бачити сам факт заходу, а не лише завершену реєстрацію.
-function buildLoginEvents(data) {
-  const evs = [];
-  if (!data) return evs;
-  Object.entries(data).forEach(([uid, u]) => {
-    if (!u || !u.firstLoginAt) return;
-    const name  = u.profile?.name  || u.name  || "";
-    const phone = u.profile?.phone || u.phone || "";
-    evs.push({ id: uid, ts: u.firstLoginAt, name, phone });
+// Відвідування клієнтського застосунку: visits/{пристрій} (пише клієнт, utils/visits.js) + firstLoginAt і
+// trainerRuns учнів. Пристрої одного учня зливаються в один рядок; гість — кожен пристрій окремо.
+const routeName = r => r >= 8041 ? `ТСЦ8041·${Math.round((r - 8041) * 10)}` : `М${r}`;
+function buildVisitors(users, visits) {
+  const by = new Map();
+  const get = (key, uid) => {
+    if (!by.has(key)) by.set(key, { id: key, uid, first: Infinity, last: 0, n: 0, devs: new Set(), tr: null });
+    return by.get(key);
+  };
+  const addTr = (e, t) => {
+    if (!t?.n) return;
+    const o = e.tr || { n: 0, ok: 0, last: 0 };
+    e.tr = { n: o.n + t.n, ok: o.ok + (t.ok || 0), last: Math.max(o.last, t.last || 0), r: (t.last || 0) >= o.last ? t.r : o.r };
+  };
+  Object.entries(visits || {}).forEach(([vid, v]) => {
+    if (!v || !v.last) return;
+    const e = get(v.uid ? `u_${v.uid}` : vid, v.uid || null);
+    e.first = Math.min(e.first, v.first || v.last); e.last = Math.max(e.last, v.last); e.n += v.n || 0;
+    if (v.dev) e.devs.add(v.dev);
+    if (!v.uid) addTr(e, v.tr);
   });
-  return evs.sort((a, b) => b.ts - a.ts);
+  Object.entries(users || {}).forEach(([uid, u]) => {
+    if (!u) return;
+    const runs = Object.values(u.trainerRuns || {}).filter(r => r?.at);
+    if (!u.firstLoginAt && !runs.length && !by.has(`u_${uid}`)) return;
+    const e = get(`u_${uid}`, uid);
+    if (u.firstLoginAt) { e.first = Math.min(e.first, u.firstLoginAt); e.last = Math.max(e.last, u.firstLoginAt); }
+    if (runs.length) {
+      const lastRun = runs.reduce((x, y) => (y.at > x.at ? y : x));
+      e.tr = { n: runs.length, ok: runs.filter(r => r.passed).length, last: lastRun.at, r: lastRun.route };
+    }
+    e.name = u.profile?.name || u.name || ""; e.phone = u.profile?.phone || u.phone || "";
+  });
+  return [...by.values()].map(e => ({ ...e, last: Math.max(e.last, e.tr?.last || 0), devs: [...e.devs] })).sort((x, y) => y.last - x.last);
 }
 
 const LOGIN_READ_KEY = "journal_logins_read_at";
@@ -117,10 +138,15 @@ function setLoginReadAtStorage() { localStorage.setItem(LOGIN_READ_KEY, Date.now
 
 function LoginsSheet({ events, prevReadAt, onClose, theme }) {
   const [closing, setClosing] = useState(false);
+  const [kind, setKind] = useState("all");
   const shade = a => `rgba(${theme.SHADE},${a})`;
   const glow  = a => `rgba(${theme.GLOW},${a})`;
   const _close = () => setClosing(true);
   useBackClose(true, _close);
+  const KINDS = [["all", "Усі", () => true], ["stu", "Учні", e => !!e.uid], ["guest", "Гості", e => !e.uid], ["3d", "🚦 3D", e => !!e.tr]];
+  const shown = events.filter(KINDS.find(k => k[0] === kind)[2]);
+  const day = ts => { const d = new Date(ts); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const sub = { fontSize:11.5, marginTop:2, color:"rgba(255,255,255,0.7)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" };
 
   return (
     <>
@@ -141,10 +167,11 @@ function LoginsSheet({ events, prevReadAt, onClose, theme }) {
         }}
       >
         <div
+          data-testid="visits-sheet"
           onClick={e => e.stopPropagation()}
           onAnimationEnd={closing ? () => { setClosing(false); onClose(); } : undefined}
           style={{
-            width:"100%",maxWidth:480,maxHeight:"70vh",overflowY:"auto",
+            width:"100%",maxWidth:480,maxHeight:"80vh",overflowY:"auto",
             background:theme.BG_DEEP,
             borderRadius:"24px 24px 0 0",
             boxShadow:`0 -2px 0 ${glow(0.08)},0 -16px 60px ${shade(0.8)}`,
@@ -153,35 +180,50 @@ function LoginsSheet({ events, prevReadAt, onClose, theme }) {
           }}
         >
           <div style={{width:36,height:4,borderRadius:2,background:glow(0.15),margin:"10px auto 0"}} />
-          <div style={{padding:"16px 20px 14px",borderBottom:`1px solid ${theme.BORDER}`}}>
-            <div style={{fontSize:15,fontWeight:800,color:theme.PURPLE}}>Нові входи в застосунок</div>
+          <div style={{padding:"16px 20px 12px",borderBottom:`1px solid ${theme.BORDER}`}}>
+            <div style={{fontSize:15,fontWeight:800,color:theme.PURPLE}}>Відвідування застосунку</div>
+            <div style={{display:"flex",gap:6,marginTop:10}}>
+              {KINDS.map(([id, lbl, fn]) => {
+                const on = kind === id;
+                return (
+                  <button key={id} data-testid={`visits-${id}`} onClick={() => setKind(id)} style={{
+                    flex:1, minWidth:0, padding:"6px 4px", borderRadius:RAD.sm, cursor:"pointer", fontSize:12, fontWeight:700, fontFamily:"inherit", whiteSpace:"nowrap",
+                    border:`1px solid ${on ? `color-mix(in srgb,${theme.PURPLE} 45%,transparent)` : theme.BORDER}`,
+                    background: on ? `color-mix(in srgb,${theme.PURPLE} 22%,${theme.BG_DEEP})` : "transparent",
+                    color: on ? "#fff" : theme.DIM,
+                  }}>{lbl} · {events.filter(fn).length}</button>
+                );
+              })}
+            </div>
           </div>
           <div style={{padding:"10px 14px 24px"}}>
-            {events.length === 0 && (
-              <div style={{textAlign:"center",color:theme.DIM,fontSize:13,padding:"20px 0"}}>Ще ніхто не заходив</div>
+            {shown.length === 0 && (
+              <div style={{textAlign:"center",color:theme.DIM,fontSize:13,padding:"20px 0"}}>Поки нікого</div>
             )}
-            {events.map(ev => {
-              const isNew = ev.ts > prevReadAt;
+            {shown.map(ev => {
+              const isNew = ev.last > prevReadAt;
+              const title = ev.uid ? (ev.name || ev.phone || "Учень") : "Гість";
+              const info = [ev.uid && ev.name ? ev.phone : "", ev.devs.join(", ")].filter(Boolean).join(" · ");
+              const visits = ev.n ? `Заходів: ${ev.n} · перший ${day(ev.first)}` : `Перший вхід ${formatDT(ev.first)}`;
               return (
-                <div key={ev.id} style={{
+                <div key={ev.id} data-testid="visit-row" style={{
                   display:"flex",alignItems:"center",gap:10,padding:"10px 12px",
                   borderRadius:RAD.md,marginBottom:6,
                   background:glow(0.04),
                   border:`1px solid ${theme.BORDER}`,
                 }}>
-                  <div style={{fontSize:13,fontWeight:800,color:"#fff",width:52,textAlign:"center",flexShrink:0,fontVariantNumeric:"tabular-nums"}}>
-                    {formatTime(ev.ts)}
+                  <div style={{width:56,textAlign:"center",flexShrink:0,fontVariantNumeric:"tabular-nums",color:"#fff"}}>
+                    <div style={{fontSize:13,fontWeight:800}}>{formatTime(ev.last)}</div>
+                    <div style={{fontSize:11,opacity:0.7}}>{formatDT(ev.last).replace(/\s*\d\d:\d\d$/, "") || "сьогодні"}</div>
                   </div>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{display:"flex",alignItems:"center",gap:5}}>
-                      <span style={{fontSize:12.5,fontWeight:700,color:"#fff",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                        {ev.name || ev.phone || "Новий відвідувач"}
-                      </span>
+                      <span style={{fontSize:12.5,fontWeight:700,color:ev.uid ? "#fff" : theme.DIM,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{title}</span>
                       {isNew && <div style={{width:5,height:5,borderRadius:"50%",flexShrink:0,background:"#fff",boxShadow:"0 0 4px #fff"}}/>}
                     </div>
-                    {ev.name && ev.phone && (
-                      <div style={{fontSize:10.5,marginTop:2,color:"rgba(255,255,255,0.7)"}}>{ev.phone}</div>
-                    )}
+                    {info && <div style={sub}>{info}</div>}
+                    <div style={sub}>{visits}</div>
+                    {ev.tr && <div style={{...sub,color:theme.GOLD,fontWeight:700}}>🚦 3D: {ev.tr.n} {plural(ev.tr.n, "спроба", "спроби", "спроб")} · складено {ev.tr.ok}{ev.tr.r ? ` · ${routeName(ev.tr.r)}` : ""} · {formatDT(ev.tr.last)}</div>}
                   </div>
                 </div>
               );
@@ -369,11 +411,13 @@ export default function JournalView() {
   const [calOpenKey, setCalOpenKey] = useState(0);
   const openMonthCal = () => { setCalOpenKey(k => k + 1); setShowMonthCal(true); };
 
-  const [loginEvents, setLoginEvents] = useState([]);
+  const [visitUsers, setVisitUsers] = useState(null);
+  const [visits, setVisits] = useState(null);
+  const loginEvents = React.useMemo(() => buildVisitors(visitUsers, visits), [visitUsers, visits]);
   const [prevLoginReadAt] = useState(getLoginReadAt);
   const [loginsSeen, setLoginsSeen] = useState(false);
   const [showLogins, setShowLogins] = useState(false);
-  const loginBadge = loginsSeen ? 0 : loginEvents.filter(e => e.ts > prevLoginReadAt).length;
+  const loginBadge = loginsSeen ? 0 : loginEvents.filter(e => e.first > prevLoginReadAt).length;
   const openLogins = () => { setShowLogins(true); setLoginsSeen(true); setLoginReadAtStorage(); };
 
   useEffect(() => { setKeyPortalEl(document.getElementById('topbar-key-portal')); }, []);
@@ -392,9 +436,10 @@ export default function JournalView() {
     const unsub = onValue(ref(db, "users"), snap => {
       const val = snap.val();
       setStudentEvents(buildStudentEvents(val));
-      setLoginEvents(buildLoginEvents(val));
+      setVisitUsers(val);
     });
-    return unsub;
+    const unV = onValue(ref(db, "visits"), snap => setVisits(snap.val()), dbFail("journal:visits"));
+    return () => { unsub(); unV(); };
   }, []);
 
   // Адаптер для MonthCalendarSheet — той самий компонент, що і в Розкладі,
@@ -563,7 +608,7 @@ export default function JournalView() {
         <div style={{display:"flex",alignItems:"center",gap:6}}>
           <button
             onClick={openLogins}
-            title="Нові входи в застосунок"
+            title="Відвідування застосунку" data-testid="visits-open"
             style={{
               position:"relative",
               width:32, height:32, borderRadius:RAD.sm, cursor:"pointer",
