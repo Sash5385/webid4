@@ -1453,11 +1453,9 @@ exports.onSlotFreed = onValueWritten(
     const { date, slotId } = event.params;
     if (!openToAll(date, after)) return;
 
-    // Тільки найближчі 10 днів
-    const slotDate = new Date(date + "T00:00:00");
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((slotDate - today) / 86400000);
+    // Тільки найближчі 10 днів (рахуємо від київської дати: сервер живе в UTC, уночі це ще «вчора»)
+    const todayKyiv = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kiev" }).format(new Date());
+    const diffDays = Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(todayKyiv + "T00:00:00Z")) / 86400000);
     if (diffDays < 0 || diffDays > 10) return;
 
     const time = after.time;
