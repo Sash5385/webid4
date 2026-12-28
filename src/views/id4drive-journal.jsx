@@ -129,7 +129,11 @@ function buildVisitors(users, visits) {
     }
     e.name = u.profile?.name || u.name || ""; e.phone = u.profile?.phone || u.phone || "";
   });
-  return [...by.values()].map(e => ({ ...e, last: Math.max(e.last, e.tr?.last || 0), devs: [...e.devs] })).sort((x, y) => y.last - x.last);
+  return [...by.values()].map(e => {
+    const last = Math.max(e.last, e.tr?.last || 0);
+    // старий акаунт без firstLoginAt, лише з тренажером — «перший» = найраніше відоме
+    return { ...e, last, first: Number.isFinite(e.first) ? e.first : last, devs: [...e.devs] };
+  }).sort((x, y) => y.last - x.last);
 }
 
 const LOGIN_READ_KEY = "journal_logins_read_at";
