@@ -126,6 +126,18 @@ const T = {
     assert.equal(await get("push_tasks/p/status"), "sent");
     assert.equal((await titles("a")).length, 1); assert.deepEqual(await titles("b"), []);
   },
+  async "розсилка «Є вільний слот»: мертвий токен (перевстановили застосунок) прибирається, живий лишається"() {
+    await seed({ users: { a: { name: "A", fcmTokens: { d1: "dead", d2: "live" } } }, studentTokens: { a: { d1: "dead", d2: "live" } }, push_tasks: { p: { status: "pending" } } });
+    const m = admin.messaging(), orig = m.sendEachForMulticast;
+    m.sendEachForMulticast = async ({ tokens }) => ({ successCount: tokens.filter((t) => t !== "dead").length, failureCount: 1,
+      responses: tokens.map((t) => (t === "dead" ? { success: false, error: { code: "messaging/registration-token-not-registered" } } : { success: true })) });
+    try {
+      const task = { date: D(2), slots: ["10:00"], createdAt: Date.now(), status: "pending" };
+      await F.onPushTask.run({ params: { taskId: "p" }, data: { val: () => task, ref: db.ref("push_tasks/p") } });
+      assert.deepEqual(await get("studentTokens/a"), { d2: "live" }); assert.deepEqual(await get("users/a/fcmTokens"), { d2: "live" });
+      assert.equal(await get("push_tasks/p/sentCount"), 1);
+    } finally { m.sendEachForMulticast = orig; }
+  },
   async "шаблони: вимкнений мовчить, інструктор і ціна підставляються; push з картки учня"() {
     const d = D(3), tpl = (o) => ({ id: "t", channel: "chat", active: true, body: "{ім'я}: {послуга} {ціна}, {інструктор}", ...o });
     const run = async (active) => {
