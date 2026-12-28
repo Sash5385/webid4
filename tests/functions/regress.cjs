@@ -153,6 +153,27 @@ const T = {
     assert.match((await get("rescheduleQueue/a/b")).body, /о 14:00 \(було .* о 10:00\)/);
     await e({ ...b, time: "14:00" }, b); assert.equal(await get("rescheduleQueue"), null);
   },
+  async "відвідування: сервер приймає, ставить свій час, uid лише з токена, межі спаму"() {
+    await seed({});
+    const auth = admin.auth(), orig = auth.verifyIdToken; auth.verifyIdToken = async (t) => { if (t === "good") return { uid: "stu1" }; throw new Error("bad"); };
+    const send = (body, { ip = "10.1.1.1", tok } = {}) => new Promise((ok) => { const res = { status(c) { res.c = c; return res; }, json() { ok(res.c); }, setHeader() {}, getHeader() {}, on() {}, end() { ok(res.c); } };
+      F.recordVisit({ method: "POST", body, headers: { "x-forwarded-for": ip }, get: (h) => (h.toLowerCase() === "authorization" && tok ? `Bearer ${tok}` : ""), ip: "1" }, res); });
+    try {
+      const t0 = Date.now();
+      assert.equal(await send({ id: "bad" }), 400);
+      assert.equal(await send({ id: "vaaaaaaaaaaaa1", first: t0 - 864e5, n: 999, dev: "iPhone · Safari", uid: "stu2" }), 200);
+      let v = await get("visits/vaaaaaaaaaaaa1");
+      assert.ok(v.last >= t0 && v.n === 3 && !v.uid && v.dev === "iPhone · Safari", JSON.stringify(v));
+      assert.equal(await send({ id: "vaaaaaaaaaaaa1", n: 4, tr: { n: 50, ok: 50, r: 4 } }, { tok: "forged" }), 200);
+      v = await get("visits/vaaaaaaaaaaaa1");
+      assert.ok(!v.uid && v.tr.n === 1 && v.tr.ok === 1 && v.tr.r === 4, JSON.stringify(v));
+      assert.equal(await send({ id: "vaaaaaaaaaaaa1", n: 4 }, { tok: "good" }), 200);
+      assert.equal((await get("visits/vaaaaaaaaaaaa1")).uid, "stu1");
+      const codes = []; for (let i = 0; i < 52; i++) codes.push(await send({ id: `vbbbbbbbbbbb${String(i).padStart(2, "0")}`, n: 1 }, { ip: "10.9.9.9" }));
+      assert.equal(codes.filter((c) => c === 429).length, 2, "з однієї адреси — не більше 50 нових пристроїв на добу");
+      assert.equal(await send({ id: "vbbbbbbbbbbb00", n: 2, tr: { n: 1, ok: 0, r: 7 } }, { ip: "10.9.9.9" }), 200, "уже відомий пристрій не впирається в межу");
+    } finally { auth.verifyIdToken = orig; }
+  },
   async "журнал помилок: загальний ліміт; прибирання службових позначок"() {
     await seed({});
     const send = (i) => new Promise((ok) => { const res = { status(c) { res.c = c; return res; }, json() { ok(res.c); }, setHeader() {}, getHeader() {}, on() {}, end() { ok(res.c); } };

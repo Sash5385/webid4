@@ -2306,6 +2306,64 @@ exports.reportError = onRequest({ region: "europe-west1", cors: true }, async (r
   }
 });
 
+// ─── Відвідування застосунку для «глазка» (visits) ───
+// Клієнт шле сюди (через rewrite /api/visit), а не пише в базу сам: так сервер обмежує спам фейковими «гостями».
+// Межі: нових пристроїв — до 50 на адресу і до 1000 на всіх за добу; один пристрій — не частіше разу на 20 с.
+// uid учня — лише з перевіреного ID-токена; час — серверний.
+const VISIT_ID = /^v[a-z0-9]{12,24}$/;
+const VISIT_ROUTES = new Set([1, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15, 8041.1, 8041.2, 8041.3, 8041.4, 8041.5]);
+async function visitBudget(key, max, day) {
+  const r = await db.ref(`system/visitRate/${key}`).transaction((cur) => {
+    const c = cur && cur.d === day ? cur : { d: day, n: 0 };
+    if (c.n >= max) return;
+    c.n += 1;
+    return c;
+  });
+  return r.committed;
+}
+exports.recordVisit = onRequest({ region: "europe-west1", cors: true }, async (req, res) => {
+  if (req.method !== "POST") { res.status(405).json({ ok: false }); return; }
+  try {
+    let b = req.body || {};
+    if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = {}; } }
+    const id = String(b.id || "");
+    if (!VISIT_ID.test(id)) { res.status(400).json({ ok: false }); return; }
+    const now = Date.now();
+    const num = (v, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : lo; };
+    let uid = null;
+    const tok = String(req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    if (tok) { try { uid = (await admin.auth().verifyIdToken(tok)).uid; } catch { uid = null; } }
+    const ref = db.ref(`visits/${id}`);
+    const old = (await ref.get()).val();
+    if (old && now - (Number(old.last) || 0) < 20000 && !b.tr && (!uid || old.uid === uid)) { res.status(200).json({ ok: true }); return; }
+    if (!old) {
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kiev" }).format(new Date(now));
+      const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+      const ipHash = crypto.createHash("sha256").update(ip).digest("hex").slice(0, 16);
+      if (!(await visitBudget("_all", 1000, day)) || !(await visitBudget(ipHash, 50, day))) { res.status(429).json({ ok: false }); return; }
+    }
+    const prevN = Number(old?.n) || 0;
+    const node = {
+      first: Math.min(Number(old?.first) || now, num(b.first, 1700000000000, now)),
+      last: now,
+      n: Math.max(1, prevN, Math.min(num(b.n, 1, 1e6), prevN + 3)), // лічильник заходів не можна накрутити одним запитом
+      dev: String(b.dev || "").slice(0, 40),
+    };
+    const u = uid || old?.uid; if (u) node.uid = u;
+    const t = b.tr, ot = old?.tr;
+    if (t && typeof t === "object" && VISIT_ROUTES.has(Number(t.r))) {
+      const on = Number(ot?.n) || 0, ok0 = Number(ot?.ok) || 0;
+      const n = Math.max(on, Math.min(num(t.n, 0, 1e6), on + 1));
+      node.tr = { n, ok: Math.min(n, Math.max(ok0, Math.min(num(t.ok, 0, 1e6), ok0 + 1))), last: now, r: Number(t.r) };
+    } else if (ot) node.tr = ot;
+    await ref.set(node);
+    res.status(200).json({ ok: true });
+  } catch (e) {
+    console.error("recordVisit error:", e);
+    if (!res.headersSent) res.status(500).json({ ok: false });
+  }
+});
+
 // ─── Підписка учня на календар (.ics) ───
 // calendarLink: учень (ID-токен Firebase) отримує своє секретне посилання; reset — відкликати старе й видати нове.
 // calendarFeed: /cal/<токен>.ics — календар учня; викликається через rewrite хостингу клієнта.
