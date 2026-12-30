@@ -2636,7 +2636,7 @@ function ScheduleView({ settings, setSettings, onSlotClick, onEmptySlotClick, bo
                   overflow:"hidden", whiteSpace:"nowrap", maxWidth:"100%", textOverflow:"ellipsis",
                 }}>
                   {/* Вузькі колонки (6–7 днів на телефоні): «Пн / 7 гру» замість обрізаного «Пон… / 7 гр…» */}
-                  {COL_W < 74 ? (COL_W < 50 ? day.num : `${day.num} ${day.month}`) : `${day.num} ${day.monthFull}`}{day.year !== currentYear ? ` ${day.year}` : ""}
+                  {COL_W < 74 ? (COL_W < 50 ? day.num : `${day.num} ${day.month}`) : `${day.num} ${day.monthFull}`}{day.year !== currentYear && COL_W >= 74 ? ` ${day.year}` : ""}
                 </div>
                 {/* Погода: на телефоні лише при 3–5 днях (на 6–7 не влазить у заголовок); широкі колонки — завжди */}
                 {weekWeather[dateStrCol] && ((settings.daysShown ?? 6) <= 5 || COL_W >= 90) && (

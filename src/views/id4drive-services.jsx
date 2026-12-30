@@ -38,7 +38,7 @@ const INIT_SERVICES = [
   { id:"sv4", name:"Приватний 2 год", type:"private", duration:120, price:2000, colorId:"yellow", active:true,  archived:false, description:"", accessCats:["cat-all"], lessons:0, income:0, instructions:"" },
 ];
 
-const fmtDur = min => { const h=Math.floor(min/60),m=min%60; return m?`${h}г ${m}хв`:`${h} год`; };
+const fmtDur = min => { const h=Math.floor(min/60),m=min%60; return m ? (h ? `${h} год ${m} хв` : `${m} хв`) : `${h} год`; };
 
 // ─── ICONS ──────────────────────────────────────────────────────
 const I3 = ({children,gr,s=40,r=14})=>(
