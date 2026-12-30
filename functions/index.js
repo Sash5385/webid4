@@ -22,6 +22,21 @@ const OFFER_WINDOW_MS = 30 * 60 * 1000; // 30 хвилин
 // Хелпер: перевести "YYYY-MM-DDTHH:MM" за київським часом у абсолютні мс.
 // На відміну від фіксованого зсуву "+03:00", коректно враховує DST
 // (Київ — UTC+2 взимку, UTC+3 влітку).
+// Скасування учнем в обхід налаштувань («Заборона відміни/переносу», minChangeHours).
+// Сайт таких не дозволяє — отже, писали в базу напряму або сторінка була давно відкрита.
+// Повертає текст для push адміну або "" (порушення немає).
+async function cancelBreachNote(date, time, cancelMs) {
+  if (!date || !time || date === "—" || time === "—") return "";
+  const [can, minH] = await Promise.all([
+    db.ref("admin_settings/studentCanCancel").get().then((s) => s.val()).catch(() => null),
+    db.ref("admin_settings/minChangeHours").get().then((s) => s.val()).catch(() => null),
+  ]);
+  const limit = Number.isFinite(Number(minH)) && minH !== null ? Number(minH) : 24;
+  const hoursLeft = (kyivLocalToMs(date, time) - cancelMs) / 3600000;
+  if (can === false) return "\n🚫 Скасування учнем вимкнено в налаштуваннях";
+  if (hoursLeft < limit) return `\n🚫 Скасовано за ${hoursLeft < 1 ? "<1" : Math.round(hoursLeft)} год — дозволено не пізніше ніж за ${limit} год`;
+  return "";
+}
 function kyivLocalToMs(dateStr, timeStr) {
   const guessMs = new Date(`${dateStr}T${timeStr}:00Z`).getTime();
   if (Number.isNaN(guessMs)) return NaN; // битий запис («99:99») не має зупиняти нагадування всім іншим
@@ -797,7 +812,9 @@ exports.onBookingChanged = onValueWritten(
           ? `\n💳 Оплачено ${what} — повернеться автоматично`
           : `\n💳 Оплачено ${what}, скасовано пізно — підтверди повернення в Налаштування → Оплата`;
       }
-      await pushAdmin("❌ Урок скасовано", `${name} · ${date} о ${time}${paidNote}`, { url: adminLink() });
+      const breach = await cancelBreachNote(date, time, cancelMs);
+      if (breach) await db.ref(`bookings/${uid}/${bookingId}/cancelBreach`).set(true).catch(() => {});
+      await pushAdmin(breach ? "🚫 Скасовано в обхід правил" : "❌ Урок скасовано", `${name} · ${date} о ${time}${breach}${paidNote}`, { url: adminLink() });
       if (date !== "—" && time !== "—") {
         const freedDurationHours = before.durationHours || (before.durMin ? before.durMin / 60 : 1);
         await inviteNextInQueue(`${date}_${time}`, [uid], freedDurationHours).catch(() => {});

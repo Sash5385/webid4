@@ -253,6 +253,7 @@ await t("admin deletes direct chat", A, () => remove(R(ADM, `chats/stu1/${adm1.k
 await t("markDirectChatRead", A, () => set(R(S1, "chatMeta/stu1/unreadForStudent"), 0));
 await t("general chat message (client payload)", A, () => push(R(S1, "chats/general"), { uid: "stu1", name: "S1", from: "student", text: "hello", time: "10:00", ts: NOW }));
 await t("general chat as other uid", X, () => push(R(S1, "chats/general"), { uid: "stu2", name: "S2", from: "student", text: "hello", time: "10:00", ts: NOW }));
+await t("general chat: заблокований учень не пише", X, () => push(R(as("stuB"), "chats/general"), { uid: "stuB", name: "B", from: "student", text: "hello", time: "10:00", ts: NOW }));
 await t("general chat from:admin by student", X, () => push(R(S1, "chats/general"), { uid: "stu1", name: "S1", from: "admin", text: "hello", time: "10:00", ts: NOW }));
 await t("general chat 5000 chars", X, () => push(R(S1, "chats/general"), { uid: "stu1", text: "x".repeat(5000), ts: NOW }));
 await t("general chat wipe", X, () => remove(R(S1, "chats/general")));

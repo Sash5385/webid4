@@ -36,6 +36,19 @@ const cancelBy = async (date, by = "admin") => {
 const titles = async (uid) => Object.values(await get(`notifications/${uid}`) || {}).map((n) => n.title);
 
 const T = {
+  async "скасування учнем в обхід налаштувань — позначка cancelBreach і окремий push адміну"() {
+    const soon = kyiv(Date.now() + 3 * 3600e3), far = { date: D(5), time: "10:00" };
+    const run = async (when, st) => {
+      const b = { ...when, durationHours: 1, status: "confirmed", studentName: "A" };
+      await seed({ admin_settings: st, bookings: { a: { b1: { ...b, status: "cancelled", cancelledBy: "student" } } } });
+      await F.onBookingChanged.run(ev(b, { ...b, status: "cancelled", cancelledBy: "student" }, { uid: "a", bookingId: "b1" }));
+      return await get("bookings/a/b1/cancelBreach");
+    };
+    assert.equal(await run(soon, { minChangeHours: 24 }), true);
+    assert.equal(await run(far, { minChangeHours: 24 }), null);
+    assert.equal(await run(soon, { minChangeHours: 2 }), null);
+    assert.equal(await run(far, { studentCanCancel: false }), true);
+  },
   async "реєстрація: дві картки з підтвердженим номером зливаються обидві; порожнє не затирає заповнене; зіпсоване запрошення не заважає"() {
     const d = D(5), b = (time) => ({ date: d, time, durationHours: 1, status: "confirmed", studentName: "Оля", serviceType: "school" });
     const auth = admin.auth(), orig = auth.getUser; auth.getUser = async () => ({ phoneNumber: "+380501112233" });
