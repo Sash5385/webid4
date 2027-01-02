@@ -4,8 +4,10 @@ import './index.css'
 import App from './App.jsx'
 import { initErrorReporter } from './errorReporter.js'
 import { initDeadClickWatch } from './actionGuard.js'
+import { initRoundHit } from './roundHit.js'
 
 initErrorReporter()
+initRoundHit() // тап у кут поза заокругленням кнопки не спрацьовує
 initDeadClickWatch() // «натиснув — нічого не сталося» → звіт у «Помилки»
 
 // Після деплою старі файли застосунку зникають із сервера: відкрита (або закешована) стара версія просить «чанк», якого вже немає,
